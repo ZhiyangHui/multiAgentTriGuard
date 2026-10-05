@@ -1,0 +1,24 @@
+# 工具执行协议与生命周期
+
+`workers/tool_runner/runtime/`
+
+接收受控请求、校验协议、调度工具并返回大小受限的结果。
+
+## 计划存放
+
+请求解析、超时协作、输出上限、退出码、清理与异常封装。
+
+## 职责边界
+
+内部请求对象本身不证明授权；执行通道需有信任边界，OS 资源限制由隔离环境落实。
+
+## 协作关系
+
+- [`workers/tool_runner/tools/`](../tools/README.md)：工具实际实现。
+- [`backend/app/security/sandbox/`](../../../backend/app/security/sandbox/README.md)：L3 隔离环境管理。
+
+## 当前状态
+
+当前仅建立目录与职责说明。以上内容是后续实现约定，不表示相关功能或安全措施已经实现。
+
+[返回项目说明](../../../README.md)
