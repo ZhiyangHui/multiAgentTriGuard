@@ -8,7 +8,13 @@ IEMS5910 多智能体三层协同安全研究项目。围绕通信检查、工�
 本次按已确认的目录结构建立文件夹及中文职责说明，包含前后端、数据库、Agent、
 三层防护、后台执行、数据集、脚本、测试和文档。每个目录均有 README.md。
 
-**当前没有业务代码、可运行服务、数据库迁移或 CI 工作流。具体技术栈及实现另行讨论。**
+**当前已进入 M1 基础原型开发。** 已实现任务 API、数据库迁移、后台任务入口、Vue 页面、
+SSE 事件及防护基线。demo 输出是确定性资料预览，不是大模型生成，也不代表完整防护已完成。
+
+- [功能模块与验收计划](docs/requirements/modules.md)
+- [本地启动与验证](docs/development/getting-started.md)
+- [当前运行架构与限制](docs/architecture/runtime.md)
+- [验证记录](docs/development/verification.md)
 根目录 workers/ 按本次确认的结构保留；task_runner 复用后端编排，tool_runner 在隔离环境执行。
 
 ## 顶层导航

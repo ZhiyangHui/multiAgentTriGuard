@@ -35,6 +35,8 @@ API 不直接操作底层工具；领域规则不依赖具体 Web、模型或数
 
 ## 当前状态
 
-当前仅建立目录与职责说明。以上内容是后续实现约定，不表示相关功能或安全措施已经实现。
+已实现 FastAPI 入口及任务接口；真实模型与完整研究流程尚未实现。
+
+实现范围与限制见根目录 docs/requirements/modules.md；验证状态见 docs/development/verification.md。
 
 [返回项目说明](../../README.md)

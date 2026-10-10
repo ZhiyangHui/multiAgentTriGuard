@@ -20,6 +20,8 @@
 
 ## 当前状态
 
-当前仅建立目录与职责说明。以上内容是后续实现约定，不表示相关功能或安全措施已经实现。
+已实现规则检测和本地 PyTorch/Transformers 分类器适配器；没有提供已训练检测模型。
+
+实现范围与限制见根目录 docs/requirements/modules.md；验证状态见 docs/development/verification.md。
 
 [返回项目说明](../../../../README.md)

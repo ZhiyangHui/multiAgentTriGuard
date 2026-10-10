@@ -2,8 +2,8 @@
 
 ## 当前阶段
 
-仓库目前是已确认的目录结构与职责说明，技术栈和具体实现后续讨论。
-本文约束后续贡献方式，不表示已有启动命令、依赖安装方案或可执行测试。
+仓库已进入 M1 基础原型开发。已实现范围、待办和验证状态见 docs/requirements/modules.md
+及 docs/development/verification.md；启动步骤见 docs/development/getting-started.md。
 
 ## 修改前
 

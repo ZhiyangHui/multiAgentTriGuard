@@ -20,6 +20,8 @@
 
 ## 当前状态
 
-当前仅建立目录与职责说明。以上内容是后续实现约定，不表示相关功能或安全措施已经实现。
+已实现 Docker 只读工具执行适配器；容器隔离尚未在本机实测。
+
+实现范围与限制见根目录 docs/requirements/modules.md；验证状态见 docs/development/verification.md。
 
 [返回项目说明](../../../../README.md)

@@ -1,0 +1,2 @@
+This is a fictional research document for testing the TriGuard read-only tool.
+No secrets or personal data are included.
