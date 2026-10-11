@@ -98,7 +98,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TaskView"
+                  "$ref": "#/components/schemas/TaskDetail"
                 }
               }
             }
@@ -363,6 +363,77 @@
         ],
         "title": "TaskCreate",
         "description": "约束用户可提交的任务字段，拒绝附加身份或权限字段。\n\nConstrain task input and reject extra identity or permission fields."
+      },
+      "TaskDetail": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "prompt": {
+            "type": "string",
+            "title": "Prompt"
+          },
+          "document": {
+            "type": "string",
+            "title": "Document"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "status",
+          "created_at",
+          "updated_at",
+          "result",
+          "error_code",
+          "prompt",
+          "document"
+        ],
+        "title": "TaskDetail",
+        "description": "为单次实验详情返回保存的原始输入，不在列表中重复传输资料。\n\nExpose persisted inputs for one experiment without expanding task list responses."
       },
       "TaskView": {
         "properties": {

@@ -49,6 +49,12 @@ def main():
         trust_env=False,
         timeout=15,
     ) as client:
+        # 先核对模式，避免默认演示验证意外触发付费请求。 / Check mode before dispatch to prevent unintended cloud calls.
+        mode = "deepseek" if args.cloud else "demo"
+        configuration = client.get("/api/experiments/config")
+        configuration.raise_for_status()
+        if configuration.json()["mode"] != mode:
+            raise RuntimeError(f"后端模式不符，预期 {mode}；尚未提交任务")
         task = run_task(
             client,
             {

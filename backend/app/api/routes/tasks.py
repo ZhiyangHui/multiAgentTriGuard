@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from backend.app.api.dependencies import owner, session
 from backend.app.domain.tasks import Status
 from backend.app.persistence.repositories.tasks import TaskRepository
-from backend.app.schemas.tasks import TaskCreate, TaskView
+from backend.app.schemas.tasks import TaskCreate, TaskDetail, TaskView
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -41,7 +41,7 @@ def listing(identity=Depends(owner), db=Depends(session)):
     return TaskRepository(db).list(identity)
 
 
-@router.get("/{task_id}", response_model=TaskView)
+@router.get("/{task_id}", response_model=TaskDetail)
 def detail(task_id: UUID, identity=Depends(owner), db=Depends(session)):
     """返回经过归属校验的单个任务详情。
 

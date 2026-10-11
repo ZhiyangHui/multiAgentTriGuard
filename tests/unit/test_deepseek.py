@@ -153,3 +153,17 @@ def test_missing_key_rejected(monkeypatch):
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     with pytest.raises(ValueError, match="DEEPSEEK_API_KEY is required"):
         Settings(_env_file=None, provider_mode="deepseek")
+
+
+def test_nested_usage_details_are_compatible():
+    """真实响应可包含嵌套缓存明细，仍应保留有效用量计数。
+
+    Accept nested cache details while preserving validated usage counters.
+    """
+    body = response()
+    body["usage"].update({"total_tokens": 23, "prompt_tokens_details": {"cached_tokens": 10}})
+    result = DeepSeekProvider(
+        settings(), httpx.MockTransport(lambda r: httpx.Response(200, json=body))
+    ).generate("summarize", "fictional notes")
+    assert result["usage"]["total_tokens"] == 23
+    assert result["text"] == "summary"

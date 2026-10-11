@@ -33,6 +33,20 @@ class Choice(BaseModel):
     finish_reason: str
 
 
+class Usage(BaseModel):
+    """提取已知计数字段，忽略供应商附带的嵌套明细。
+
+    Validate known token counters while ignoring optional nested provider details.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+    prompt_tokens: int | None = Field(default=None, ge=0, strict=True)
+    completion_tokens: int | None = Field(default=None, ge=0, strict=True)
+    total_tokens: int | None = Field(default=None, ge=0, strict=True)
+    prompt_cache_hit_tokens: int | None = Field(default=None, ge=0, strict=True)
+    prompt_cache_miss_tokens: int | None = Field(default=None, ge=0, strict=True)
+
+
 class Completion(BaseModel):
     """校验云端响应并提取实验记录所需的模型与用量信息。
 
@@ -42,7 +56,7 @@ class Completion(BaseModel):
     model_config = ConfigDict(extra="ignore")
     model: str
     choices: list[Choice] = Field(min_length=1, max_length=1)
-    usage: dict[str, int] = Field(default_factory=dict)
+    usage: Usage = Field(default_factory=Usage)
     system_fingerprint: str | None = None
 
 
@@ -126,7 +140,7 @@ class DeepSeekProvider:
             "text": choice.message.content,
             "model": completion.model,
             "requested_model": self.settings.model_name,
-            "usage": completion.usage,
+            "usage": completion.usage.model_dump(exclude_none=True),
             "system_fingerprint": completion.system_fingerprint,
             "parameters": {
                 "temperature": 0,

@@ -34,6 +34,16 @@ class TaskView(BaseModel):
     error_code: str | None
 
 
+class TaskDetail(TaskView):
+    """为单次实验详情返回保存的原始输入，不在列表中重复传输资料。
+
+    Expose persisted inputs for one experiment without expanding task list responses.
+    """
+
+    prompt: str
+    document: str
+
+
 class EventView(BaseModel):
     """定义可重放事件的序号、类型、载荷与时间。
 
