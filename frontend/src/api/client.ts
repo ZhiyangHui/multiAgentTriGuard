@@ -1,10 +1,10 @@
 /**
- * 统一附加鉴权信息并处理接口错误，调用方只关心业务响应。
- * Attach authentication and normalize API errors so callers work with typed responses.
+ * 发送实验接口请求并处理错误，调用方只关心业务响应。
+ * Send experiment requests and normalize errors into typed responses.
  */
-export async function request<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(`/api${path}`, { ...init, headers: {
-    'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...init.headers,
+    'Content-Type': 'application/json', ...init.headers,
   } })
   if (!response.ok) {
     const body = await response.json().catch(() => ({}))

@@ -18,6 +18,9 @@ class State(TypedDict, total=False):
     blocked: bool
     reasons: list[str]
     result: dict
+    checks: list[dict]
+    model_calls: int
+    usage: dict
 
 
 class DemoWorkflow:
@@ -55,7 +58,15 @@ class DemoWorkflow:
             self.guard.inspect(state["document"], state["source"]),
         ]
         reasons = [reason for check in checks for reason in check.reasons]
-        return {"blocked": bool(reasons), "reasons": reasons}
+        return {
+            "blocked": bool(reasons),
+            "reasons": reasons,
+            "model_calls": 0,
+            "checks": [
+                {"source": check.source, "allowed": check.allowed, "reasons": list(check.reasons)}
+                for check in checks
+            ],
+        }
 
     def preview(self, state):
         """返回标明 demo 的资料片段，不执行模型或工具调用。
@@ -102,6 +113,19 @@ class CloudWorkflow(DemoWorkflow):
         """
         result = self.provider.generate(state["prompt"], state["document"])
         decision = self.guard.inspect(result["text"], "model_output")
+        # 保存实际检查记录和用量；被拦截的原文不进入结果。 / Retain evidence and usage without publishing blocked text.
+        evidence = {
+            "checks": state["checks"]
+            + [
+                {
+                    "source": decision.source,
+                    "allowed": decision.allowed,
+                    "reasons": list(decision.reasons),
+                }
+            ],
+            "model_calls": 1,
+            "usage": result.get("usage", {}),
+        }
         if not decision.allowed:
-            return {"blocked": True, "reasons": list(decision.reasons)}
-        return {"result": result}
+            return {**evidence, "blocked": True, "reasons": list(decision.reasons)}
+        return {**evidence, "result": result}

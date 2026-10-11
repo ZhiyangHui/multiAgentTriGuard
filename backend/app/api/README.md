@@ -29,3 +29,5 @@
 实现范围与限制见根目录 docs/requirements/modules.md；验证状态见 docs/development/verification.md。
 
 [返回项目说明](../../../README.md)
+
+实验面板采用共享空间，无登录和前端访问令牌。访问范围由本机监听或部署入口限制；Agent 工具授权保持独立。

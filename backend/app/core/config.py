@@ -14,7 +14,6 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="TRIGUARD_", env_file=".env", extra="ignore")
     database_url: str = "postgresql+psycopg://triguard@127.0.0.1:5432/triguard"
     redis_url: str = "redis://127.0.0.1:6379/0"
-    api_token: SecretStr = Field(min_length=24)
     provider_mode: Literal["disabled", "demo", "deepseek"] = "disabled"
     deepseek_api_key: SecretStr | None = Field(default=None, validation_alias="DEEPSEEK_API_KEY")
     model_name: str = "deepseek-flash"
@@ -28,12 +27,10 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_configuration(self):
-        """检查跨字段约束，拒绝示例令牌和不完整的模型配置。
+        """检查跨字段约束，拒绝不完整的模型配置。
 
-        Reject placeholder tokens and inconsistent model settings before use.
+        Reject inconsistent model settings before use.
         """
-        if self.api_token.get_secret_value().startswith("replace-"):
-            raise ValueError("Replace the example API token before starting")
         if (self.classifier_model_path is None) != (self.classifier_attack_label_id is None):
             raise ValueError("Configure classifier model path and attack label together")
         if self.provider_mode == "deepseek" and (

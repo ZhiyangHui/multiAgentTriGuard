@@ -1,7 +1,8 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import RunPage from '../features/runs/RunPage.vue'
 import TasksPage from '../features/tasks/TasksPage.vue'
-// 当前只开放已实现的任务页，根路径统一跳转到任务入口。
-// Expose the implemented tasks page and redirect the root path to it.
+// 实验准备和运行结果使用独立路由，根路径进入准备页。
+// Separate setup and run routes; redirect the root to experiment setup.
 export const router = createRouter({ history: createWebHistory(), routes: [
-  { path: '/', redirect: '/tasks' }, { path: '/tasks', component: TasksPage },
+  { path: '/runs/:id', component: RunPage }, { path: '/', redirect: '/tasks' }, { path: '/tasks', component: TasksPage },
 ] })

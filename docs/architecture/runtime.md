@@ -2,7 +2,7 @@
 
 浏览器 -> FastAPI -> PostgreSQL 任务/事件。
 用户显式开始 -> Redis/Celery -> task_runner -> LangGraph -> LangChain Runnable -> L1 -> demo 结果。
-前端通过携带 Authorization 的 Fetch 读取 SSE；令牌仅在内存，不放 URL/localStorage。
+前端通过同源 Fetch 读取 SSE，无登录或访问令牌。所有操作者共用实验空间；部署入口负责限制访问。Agent 工具权限独立保留。
 
 ## 状态与一致性
 

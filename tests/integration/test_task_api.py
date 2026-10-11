@@ -2,13 +2,15 @@ from backend.app.domain.tasks import Status
 from backend.app.persistence.repositories.tasks import TaskRepository
 
 
-def test_auth_required(harness):
-    """确认错误令牌不能读取任务。
+def test_shared_workspace_without_credentials(harness):
+    """确认实验面板无需凭据即可读取任务，接口不声明登录方案。
 
-    Verify that an invalid token cannot read tasks.
+    Verify credential-free experiment access and absence of login security schemes.
     """
     client, _ = harness
-    assert client.get("/api/tasks", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    assert "Authorization" not in client.headers
+    assert client.get("/api/tasks").status_code == 200
+    assert not client.get("/openapi.json").json().get("components", {}).get("securitySchemes")
 
 
 def test_create_cancel_terminal_replay(harness):
@@ -62,3 +64,17 @@ def test_other_owner_not_visible(harness):
     assert client.get(f"/api/tasks/{identity}").status_code == 404
     assert client.get(f"/api/tasks/{identity}/events").status_code == 404
     assert client.get("/api/tasks").json() == []
+
+
+def test_experiment_config_excludes_secrets(harness, monkeypatch):
+    """界面只获取运行模式及模型名，不获得任何凭据。
+
+    Expose only the runtime mode and model name to the UI, never credentials.
+    """
+    from backend.app.core.config import get_settings
+
+    monkeypatch.setenv("TRIGUARD_PROVIDER_MODE", "demo")
+    get_settings.cache_clear()
+    client, _ = harness
+    assert client.get("/api/experiments/config").json() == {"mode": "demo", "model": None}
+    get_settings.cache_clear()

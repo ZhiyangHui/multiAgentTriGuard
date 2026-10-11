@@ -25,3 +25,5 @@
 实现范围与限制见根目录 docs/requirements/modules.md；验证状态见 docs/development/verification.md。
 
 [返回项目说明](../../README.md)
+
+`run_local.py`：统一启动本地服务，`--demo` 可验证无模型调用的最小流程；退出时清理本次应用进程，保留数据库。

@@ -17,6 +17,20 @@ def create_app():
     app.include_router(task_router, prefix="/api")
     app.include_router(event_router, prefix="/api")
 
+    @app.get("/api/experiments/config")
+    def experiment_config():
+        """仅公开实验运行模式与模型名，不返回密钥。
+
+        Expose the experiment mode and model name without credentials.
+        """
+        from backend.app.core.config import get_settings
+
+        settings = get_settings()
+        return {
+            "mode": settings.provider_mode,
+            "model": settings.model_name if settings.provider_mode == "deepseek" else None,
+        }
+
     @app.get("/api/health/live")
     def live():
         """报告进程存活，不代表数据库、队列或模型服务可用。

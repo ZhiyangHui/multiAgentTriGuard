@@ -30,3 +30,11 @@
 实现范围与限制见根目录 docs/requirements/modules.md；验证状态见 docs/development/verification.md。
 
 [返回项目说明](../README.md)
+
+实验面板采用共享空间，无登录和前端访问令牌。访问范围由本机监听或部署入口限制；Agent 工具授权保持独立。
+
+实验准备位于 `/tasks`：导入单个 JSON（title、prompt、可选 document），预览并一键执行。
+结果位于 `/runs/:id`：真实事件、当前防护边界、结果与已采集的用量；支持刷新、取消和补投。
+示例文件为 `public/example-task.json`，页面提供下载。防护组合尚不可切换，不伪造多 Agent 轨迹或研究指标。
+
+结果报告包含实验概览、防护证据、输出成本三个分区。研究指标目前显示待评测及计算口径；后端尚无批量标注与违规证据汇总接口，不从任务状态推算比例。

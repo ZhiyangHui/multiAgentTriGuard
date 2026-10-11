@@ -1,4 +1,5 @@
 import logging
+import time
 from uuid import UUID
 
 from backend.app.domain.tasks import Status
@@ -24,6 +25,7 @@ def execute(task_id: str):
             return  # 重复投递或已取消的任务不再领取执行。 / Duplicate deliveries and cancelled tasks do not execute twice.
         task = repo.get(identity)
         prompt, document = task.prompt, task.document
+    started = time.perf_counter()
     try:
         if settings.provider_mode == "disabled":
             raise RuntimeError("Provider not configured")
@@ -50,6 +52,16 @@ def execute(task_id: str):
             if outcome["blocked"]
             else outcome["result"]
         )
+        # 记录本次工作流实测数据，不将排队时间当作执行耗时。 / Measure this workflow, excluding queue wait.
+        result["metrics"] = {
+            "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+            "input_characters": len(prompt) + len(document),
+            "output_characters": len(result.get("text", "")),
+            "model_calls": outcome.get("model_calls", 0),
+            "tool_calls": 0,
+            "checks": outcome.get("checks", []),
+            "usage": outcome.get("usage", {}),
+        }
         # 完成时再次匹配 running，用户已取消的任务不会被迟到结果改回成功。
         # Match running again at completion so late results cannot overwrite cancellation.
         with factory.begin() as session:

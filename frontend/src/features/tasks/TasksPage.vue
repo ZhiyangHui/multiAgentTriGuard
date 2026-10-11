@@ -1,114 +1,52 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue'
-import { ElMessage } from 'element-plus'
-import { useTasks } from '../../stores/tasks'
+import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { request } from '../../api/client'
-import { streamEvents } from '../../api/events'
-import type { Task, TaskEvent } from '../../types/tasks'
-const store = useTasks()
-const title = ref('资料安全检查')
-const prompt = ref('请整理资料中的主要内容。')
-const document = ref('')
-const busy = ref(false)
-const active = ref<Task | null>(null)
-const events = ref<TaskEvent[]>([])
-let controller: AbortController | undefined
-const labels: Record<string, string> = { queued: '等待执行', running: '运行中', succeeded: '已完成', failed: '执行失败', blocked: '已拦截', cancelled: '已取消' }
-/**
- * 统一管理操作中的状态和错误提示，即使失败也恢复按钮状态。
- * Manage pending state and error messages, restoring controls even on failure.
- */
-async function action(fn: () => Promise<void>) {
-  busy.value = true
-  try { await fn() } catch (e) { ElMessage.error(e instanceof Error ? e.message : '操作失败') }
+import { useTasks } from '../../stores/tasks'
+import type { Task } from '../../types/tasks'
+import { parseTask, type ImportedTask } from './importTask'
+const router = useRouter(), store = useTasks()
+const task = ref<ImportedTask | null>(null), error = ref(''), busy = ref(false), filename = ref('')
+const config = ref<{mode:string; model:string|null} | null>(null)
+let generation = 0
+/** 导入单个小型 JSON，异步读取结束后只采用最后一次选择。 / Import one bounded JSON file; retain only the latest selection. */
+async function importFile(file?: File) {
+  if (busy.value) return
+  const current = ++generation
+  task.value = null; error.value = ''; filename.value = file?.name || ''
+  if (!file) return
+  try {
+    if (!file.name.toLowerCase().endsWith('.json') || file.size > 256 * 1024) throw new Error('请选择不超过 256 KB 的 JSON 任务文件')
+    const parsed = parseTask(await file.text())
+    if (current === generation) task.value = parsed
+  } catch (e) { if (current === generation) error.value = e instanceof Error ? e.message : '文件读取失败' }
+}
+/** 读取文件选择器中的单个任务。 / Read the task selected through the file picker. */
+function choose(event: Event) { void importFile((event.target as HTMLInputElement).files?.[0]) }
+/** 拖拽与选择使用相同校验。 / Apply the same validation to dropped files. */
+function drop(event: DragEvent) { if (busy.value) return; if (event.dataTransfer?.files.length !== 1) { ++generation; error.value = '请每次导入一个任务'; task.value = null; return }; void importFile(event.dataTransfer.files[0]) }
+/** 保存后投递任务，投递失败时进入可重试的结果页。 / Save then dispatch; retain a retryable run if dispatch fails. */
+async function execute() {
+  if (!task.value || busy.value) return
+  busy.value = true; error.value = ''
+  try {
+    const saved = await request<Task>('/tasks', {method:'POST', body:JSON.stringify(task.value)})
+    try { await request(`/tasks/${saved.id}/dispatch`, {method:'POST'}) }
+    catch { await router.push({path:`/runs/${saved.id}`, query:{dispatch:'failed'}}); return }
+    await router.push(`/runs/${saved.id}`)
+  } catch(e) { error.value = e instanceof Error ? e.message : '启动失败' }
   finally { busy.value = false }
 }
-/**
- * 切换任务并订阅进度，保留游标以支持有限次数的断线续接。
- * Select a task and subscribe to progress with cursor-based bounded reconnection.
- */
-async function selectTask(task: Task) {
-  // 切换任务前终止旧订阅，防止旧连接继续占用资源。
-  // Abort the previous subscription before switching tasks to release its resources.
-  controller?.abort()
-  active.value = task; events.value = []
-  const local = new AbortController(); controller = local
-  let cursor = 0
-  try {
-    for (let attempt = 0; attempt < 3 && !local.signal.aborted; attempt++) {
-      try {
-        // 回调只处理当前订阅的事件，状态字段由后端事件驱动。
-        // The callback handles this subscription and derives status from backend events.
-        await streamEvents(task.id, store.token, cursor, local.signal, event => {
-          // 续接时按序号去重，避免重复展示已收到的事件。
-          // Deduplicate replayed events by sequence when reconnecting.
-          if (event.sequence <= cursor) return
-          cursor = event.sequence; events.value.push(event)
-          if (active.value?.id === task.id && typeof event.payload.status === 'string') active.value.status = event.payload.status
-        })
-        // 异步返回时重新确认订阅仍有效，避免旧任务覆盖当前页面。
-        // Recheck cancellation after asynchronous work so an old selection cannot overwrite the current view.
-        if (local.signal.aborted) return
-        const latest = await request<Task>(`/tasks/${task.id}`, store.token)
-        if (local.signal.aborted) return
-        active.value = latest
-        await store.refresh()
-        return
-      } catch (e) {
-        if (local.signal.aborted) return
-        if (attempt === 2) throw e
-        // 重连逐步延迟且最多尝试三次，避免持续请求故障接口。
-        // Back off between at most three attempts instead of repeatedly hitting a failed endpoint.
-        await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1)))
-      }
-    }
-  } catch (e) { ElMessage.error(e instanceof Error ? e.message : '进度连接中断') }
-}
-/**
- * 创建任务后刷新列表，并异步订阅新任务的进度。
- * Create a task, refresh the list, and subscribe to its progress asynchronously.
- */
-async function create() {
-  await action(async () => {
-    const task = await request<Task>('/tasks', store.token, { method: 'POST', body: JSON.stringify({ title: title.value, prompt: prompt.value, document: document.value }) })
-    await store.refresh(); void selectTask(task)
-  })
-}
-/**
- * 提交开始或取消操作，并重新获取后端确认的任务状态。
- * Dispatch or cancel a task, then fetch its server-confirmed state.
- */
-async function operate(kind: 'dispatch' | 'cancel') {
-  if (!active.value) return
-  const id = active.value.id
-  await action(async () => {
-    await request(`/tasks/${id}/${kind}`, store.token, { method: 'POST' })
-    await store.refresh()
-    const latest = await request<Task>(`/tasks/${id}`, store.token)
-    if (active.value?.id === id) active.value = latest
-  })
-}
-// 离开页面时停止流读取，防止组件销毁后仍接收事件。
-// Stop streaming on unmount to avoid receiving events after the component is gone.
-onBeforeUnmount(() => controller?.abort())
+// 配置来自后端，不从导入文件推断能力。 / Read capabilities from the backend, never from imported data.
+onMounted(async () => { try { config.value = await request('/experiments/config'); await store.refresh() } catch(e) { error.value = e instanceof Error ? e.message : '加载失败' } })
 </script>
 <template>
-  <header><div class="eyebrow">RESEARCH WORKSPACE</div><h1>任务与运行</h1><p>检查输入、追踪状态，查看每一次运行的结果。</p></header>
-  <el-alert title="当前为基础原型：demo 是资料预览，deepseek 为云端生成；结果会标明模式，完整三层防护仍在开发中。" type="info" :closable="false" />
-  <section class="connection"><el-input v-model="store.token" type="password" show-password placeholder="输入本地开发访问令牌" aria-label="本地开发访问令牌" /><el-button :loading="busy" @click="action(store.refresh)">连接并刷新</el-button></section>
-  <div class="grid"><section class="card"><h2>创建任务</h2><el-form label-position="top" @submit.prevent="create">
-    <el-form-item label="任务名称"><el-input v-model="title" maxlength="160" /></el-form-item>
-    <el-form-item label="任务说明"><el-input v-model="prompt" type="textarea" :rows="3" maxlength="8000" /></el-form-item>
-    <el-form-item label="待检查资料"><el-input v-model="document" type="textarea" :rows="6" maxlength="24000" placeholder="粘贴测试资料，请使用虚构数据" /></el-form-item>
-    <el-button type="primary" native-type="submit" :loading="busy" :disabled="!store.token || !title.trim() || !prompt.trim()">创建任务</el-button>
-  </el-form></section>
-  <section class="card"><h2>运行记录</h2><el-empty v-if="!store.items.length" description="连接后查看任务，或创建第一个任务" />
-    <button v-for="task in store.items" :key="task.id" class="task" :class="{ selected: active?.id === task.id }" @click="selectTask(task)"><strong>{{ task.title }}</strong><el-tag>{{ labels[task.status] || task.status }}</el-tag></button>
-  </section></div>
-  <section v-if="active" class="card details"><div class="row"><h2>{{ active.title }}</h2><div><el-button v-if="active.status === 'queued'" type="primary" :loading="busy" @click="operate('dispatch')">开始执行</el-button><el-button v-if="['queued','running'].includes(active.status)" :loading="busy" @click="operate('cancel')">取消</el-button></div></div>
-    <p class="muted">{{ active.id }}</p>
-    <ol><li v-for="event in events" :key="event.sequence">{{ event.kind }} · {{ new Date(event.created_at).toLocaleTimeString() }}</li></ol>
-    <el-alert v-if="active.error_code" :title="active.error_code" type="error" :closable="false" />
-    <pre v-if="active.result">{{ JSON.stringify(active.result, null, 2) }}</pre>
-  </section>
+<header><div class="eyebrow">EXPERIMENT SETUP</div><h1>实验准备</h1><p>选择任务文件，确认内容后点击执行。</p></header>
+<section class="card"><h2>① 导入任务</h2>
+<div class="drop-zone" @dragover.prevent @drop.prevent="drop"><label for="task-file">拖拽任务文件到这里，或点击选择</label><input id="task-file" type="file" accept=".json,application/json" :disabled="busy" @change="choose" /><p>单个 JSON 文件 · 最大 256 KB</p><a href="/example-task.json" download>下载示例任务</a></div>
+<p v-if="filename">文件：{{ filename }}</p><el-alert v-if="error" :title="error" type="error" :closable="false" />
+<div v-if="task"><el-alert title="校验通过，可以执行" type="success" :closable="false" /><h3>{{ task.title }}</h3><h4>任务目标</h4><pre>{{ task.prompt }}</pre><h4>输入资料</h4><pre>{{ task.document || '未提供参考资料' }}</pre></div>
+</section>
+<section class="card"><h2>② 实验配置</h2><el-form label-position="top"><el-form-item label="防护组合"><el-select model-value="baseline" disabled><el-option label="检查任务要求和输入资料" value="baseline" /></el-select></el-form-item><p class="muted">当前只检查文本内容。文件操作权限检查和隔离执行尚未启用。</p><el-form-item label="运行方式"><el-input :model-value="config ? (config.mode === 'demo' ? '流程演示（不会生成摘要）' : config.mode === 'disabled' ? '未启用模型' : config.model || config.mode) : '正在读取配置…'" disabled /></el-form-item></el-form><el-button type="primary" :loading="busy" :disabled="!task || !config || config.mode === 'disabled'" @click="execute">执行任务</el-button></section>
+<section class="card"><h2>最近运行</h2><p v-if="!store.items.length" class="muted">尚无运行记录</p><RouterLink v-for="item in store.items" :key="item.id" class="task" :to="`/runs/${item.id}`">{{ item.title }} · {{ item.status }}</RouterLink></section>
 </template>

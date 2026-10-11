@@ -24,6 +24,13 @@ def test_worker_demo_and_duplicate_delivery(harness, monkeypatch):
         task = repo.get(identity)
         assert task.status == Status.SUCCEEDED
         assert task.result["mode"] == "demo"
+        metrics = task.result["metrics"]
+        assert metrics["duration_ms"] >= 0
+        assert metrics["model_calls"] == metrics["tool_calls"] == 0
+        assert metrics["input_characters"] == len("summarize") + len("notes")
+        assert metrics["output_characters"] == len("notes")
+        assert len(metrics["checks"]) == 2
+        assert all(check["allowed"] for check in metrics["checks"])
         assert [e.kind for e in repo.events(identity)] == [
             "task.queued",
             "task.running",

@@ -1,6 +1,4 @@
 import type { TaskEvent } from '../types/tasks'
-// Fetch 可携带鉴权请求头，令牌不放在可能被记录的 URL 中。
-// Fetch supports bearer headers; credentials are never put into an SSE query string.
 /**
  * 读取一帧 SSE 的数据字段；心跳无数据时返回空值。
  * Read the data fields from an SSE frame; return null for data-free heartbeats.
@@ -15,8 +13,8 @@ export function parseFrame(frame: string): TaskEvent | null {
  * 从指定序号接收任务事件，由调用方控制取消和重连。
  * Read task events after a sequence; the caller controls cancellation and reconnection.
  */
-export async function streamEvents(id: string, token: string, after: number, signal: AbortSignal, receive: (event: TaskEvent) => void) {
-  const response = await fetch(`/api/tasks/${id}/events?after=${after}`, { signal, headers: { Authorization: `Bearer ${token}` } })
+export async function streamEvents(id: string, after: number, signal: AbortSignal, receive: (event: TaskEvent) => void) {
+  const response = await fetch(`/api/tasks/${id}/events?after=${after}`, { signal })
   if (!response.ok || !response.body) throw new Error(`进度连接失败 (${response.status})`)
   const reader = response.body.getReader()
   const decoder = new TextDecoder()

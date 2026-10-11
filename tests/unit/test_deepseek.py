@@ -15,7 +15,6 @@ def settings():
     """
     return Settings(
         _env_file=None,
-        api_token="unit-test-access-token-123456",
         provider_mode="deepseek",
         DEEPSEEK_API_KEY="fake-test-key",
     )
@@ -153,6 +152,4 @@ def test_missing_key_rejected(monkeypatch):
     """
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     with pytest.raises(ValueError, match="DEEPSEEK_API_KEY is required"):
-        Settings(
-            _env_file=None, api_token="unit-test-access-token-123456", provider_mode="deepseek"
-        )
+        Settings(_env_file=None, provider_mode="deepseek")

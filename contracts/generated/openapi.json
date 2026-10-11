@@ -29,12 +29,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       },
       "post": {
         "tags": [
@@ -74,12 +69,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/api/tasks/{task_id}": {
@@ -90,11 +80,6 @@
         "summary": "Detail",
         "description": "返回经过归属校验的单个任务详情。\n\nReturn one task after checking ownership.",
         "operationId": "detail_api_tasks__task_id__get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "task_id",
@@ -139,11 +124,6 @@
         "summary": "Dispatch",
         "description": "将等待中的任务发往队列；投递失败时保留任务供再次尝试。\n\nDispatch a queued task while retaining its record if the broker is unavailable.",
         "operationId": "dispatch_api_tasks__task_id__dispatch_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "task_id",
@@ -186,11 +166,6 @@
         "summary": "Cancel",
         "description": "原子地取消可取消的任务，状态竞争交给调用方刷新处理。\n\nCancel an eligible task atomically and report concurrent state changes to the caller.",
         "operationId": "cancel_api_tasks__task_id__cancel_post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "task_id",
@@ -235,11 +210,6 @@
         "summary": "Events",
         "description": "校验任务归属后建立事件流，支持从上次收到的序号继续读取。\n\nAuthorize task access and stream events after the last received sequence.",
         "operationId": "events_api_tasks__task_id__events_get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
         "parameters": [
           {
             "name": "task_id",
@@ -295,6 +265,23 @@
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/experiments/config": {
+      "get": {
+        "summary": "Experiment Config",
+        "description": "仅公开实验运行模式与模型名，不返回密钥。\n\nExpose the experiment mode and model name without credentials.",
+        "operationId": "experiment_config_api_experiments_config_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           }
@@ -477,12 +464,6 @@
           "type"
         ],
         "title": "ValidationError"
-      }
-    },
-    "securitySchemes": {
-      "HTTPBearer": {
-        "type": "http",
-        "scheme": "bearer"
       }
     }
   }
