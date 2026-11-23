@@ -1,3 +1,4 @@
+// Translate saved evidence into report labels while preserving unknown judgments.
 import type { Task, TaskEvent } from '../../types/tasks'
 
 /** 已保存的运行测量；检查记录目前来自 L1。 / Saved runtime measurements; checks currently originate from L1. */
@@ -27,6 +28,7 @@ export function readMonitoring(task: Task | null, events: TaskEvent[]): Monitori
   if (saved) return saved
   const records = events.filter(event => event.kind === 'monitor.record').map(event => event.payload as unknown as MonitorRecord)
   if (!records.length) return undefined
+  // Only the host readiness event provides a live configuration snapshot for this run.
   const ready = records.find(record => record.kind === 'controls_ready')
   return {version:1, workflow:'two-agent-read-v1', layers:ready?.details.layers ?? {}, records}
 }

@@ -1,3 +1,4 @@
+<!-- Validate a task locally, persist it, and dispatch it before opening the run report. -->
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -12,6 +13,7 @@ let generation = 0
 /** 导入单个小型 JSON，异步读取结束后只采用最后一次选择。 / Import one bounded JSON file; retain only the latest selection. */
 async function importFile(file?: File) {
   if (busy.value) return
+  // File reads may complete out of order. Only the newest selection may replace the preview.
   const current = ++generation
   task.value = null; error.value = ''; filename.value = file?.name || ''
   if (!file) return
@@ -30,6 +32,7 @@ async function execute() {
   if (!task.value || busy.value) return
   busy.value = true; error.value = ''
   try {
+    // Keep the saved ID even if queue delivery fails so the user can retry the same task.
     const saved = await request<Task>('/tasks', {method:'POST', body:JSON.stringify(task.value)})
     try { await request(`/tasks/${saved.id}/dispatch`, {method:'POST'}) }
     catch { await router.push({path:`/runs/${saved.id}`, query:{dispatch:'failed'}}); return }

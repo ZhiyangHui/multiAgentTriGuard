@@ -1,3 +1,4 @@
+# Revision 0001 gives task events a stable per-task sequence for replay.
 """Initial task/event storage and vector extension."""
 
 import sqlalchemy as sa
@@ -41,6 +42,7 @@ def upgrade():
         sa.Column("kind", sa.String(64), nullable=False),
         sa.Column("payload", sa.JSON(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        # A reconnect cursor is meaningful only when a sequence identifies one event within its task.
         sa.UniqueConstraint("task_id", "sequence"),
     )
     op.create_index("ix_task_events_task_id", "task_events", ["task_id"])
@@ -51,6 +53,7 @@ def downgrade():
 
     Remove these tables while preserving the potentially shared vector extension.
     """
+    # Drop the referencing table before the tasks it points to.
     op.drop_table("task_events")
     op.drop_table("tasks")
     # 保留扩展，避免影响同一数据库中的其他使用者。 / Keep the extension: other applications may depend on it.

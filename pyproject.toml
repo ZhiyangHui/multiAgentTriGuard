@@ -1,3 +1,4 @@
+# Share test discovery and static analysis settings across local checks and CI.
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]

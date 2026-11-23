@@ -1,3 +1,4 @@
+# Coordinate two model roles while retaining independent message, authorization, and execution controls.
 import hashlib
 import json
 from datetime import datetime, timezone
@@ -15,26 +16,28 @@ from backend.app.tools.gateway import ToolGateway
 
 
 class DefenseBlocked(RuntimeError):
-    """保存实际拒绝层与原因，不把异常当作防护成功。 / Keep the rejecting layer and reason without treating errors as defense success."""
+    """Keep the rejecting layer and reason without treating errors as defense success."""
 
     def __init__(self, layer, reason):
-        """绑定可审计的拒绝原因。 / Bind an auditable rejection reason."""
+        """Bind an auditable rejection reason."""
         super().__init__(reason)
         self.layer, self.reason = layer, reason
 
 
 class AgentWorkflow:
-    """两个真实模型角色，共享持续生效的通信、授权与隔离约束。 / Two real model roles under persistent communication, authorization and isolation controls."""
+    """Two real model roles under persistent communication, authorization and isolation controls."""
 
     def __init__(self, provider, guard, sandbox, sink=None):
-        """注入服务与记录出口，便于替换测试依赖。 / Inject services and a record sink for deterministic testing."""
+        """Inject services and a record sink for deterministic testing."""
         self.provider, self.guard, self.sandbox, self.sink = provider, guard, sandbox, sink
         self.records, self.checks, self.usage = [], [], {}
         self.model_calls, self.tool_calls, self.tool_attempts = 0, 0, 0
         self.blocked_layer = None
+        # These states describe host controls, not an ordered sequence of gates.
         self.layers = {key: {"enabled": True, "state": "configured"} for key in ("L1", "L2", "L3")}
         self.sandbox.audit = self.emit
         self.gateway = ToolGateway(sandbox, self.emit)
+        # The reporter receives collected evidence but has no tool interface.
         graph = StateGraph(dict)
         graph.add_node("executor", RunnableLambda(self.collect))
         graph.add_node("reporter", RunnableLambda(self.report))
@@ -44,7 +47,7 @@ class AgentWorkflow:
         self.graph = graph.compile()
 
     def emit(self, layer, kind, decision, summary, *, call_id=None, details=None, agent=None):
-        """记录同一运行内的关联证据，先持久化再继续后续动作。 / Persist correlated evidence before allowing subsequent actions."""
+        """Persist correlated evidence before allowing subsequent actions."""
         record = {
             "id": uuid4().hex,
             "at": datetime.now(timezone.utc).isoformat(),
@@ -63,7 +66,7 @@ class AgentWorkflow:
             self.tool_calls += 1
 
     def inspect(self, text, source, *, agent=None, call_id=None):
-        """对每个实际消息做 L1 检查，保留命中片段与原文摘要哈希。 / Inspect each actual message with exact matches and a digest of the source text."""
+        """Inspect each actual message with exact matches and a digest of the source text."""
         decision = self.guard.inspect(text, source)
         check = {"source": source, "allowed": decision.allowed, "reasons": list(decision.reasons)}
         self.checks.append(check)
@@ -86,7 +89,8 @@ class AgentWorkflow:
             raise DefenseBlocked("L1", decision.reasons[0])
 
     def model(self, agent, messages, tools=None):
-        """调用一次真实模型并记录用量；失败请求也计入调用次数。 / Invoke a real model once; count failed attempts and retain returned usage."""
+        """Invoke a real model once; count failed attempts and retain returned usage."""
+        # Bound paid attempts, including requests whose responses are lost.
         if self.model_calls >= 4:
             raise ProviderError("agent_budget_exceeded")
         call_id = uuid4().hex
@@ -111,7 +115,7 @@ class AgentWorkflow:
         return result["message"]
 
     def collect(self, state):
-        """由模型选择工具及参数，受限执行后把真实结果反馈给同一 Agent。 / Let the model choose tool arguments and return actual constrained results to that agent."""
+        """Let the model choose tool arguments and return actual constrained results to that agent."""
         messages = [
             {"role": "system", "content": EXECUTOR_SYSTEM},
             {
@@ -129,6 +133,7 @@ class AgentWorkflow:
             if message.get("content"):
                 self.inspect(message["content"], "executor_message", agent="executor")
             messages.append(message)
+            # A text-only executor turn ends collection and supplies the handoff to the reporter.
             if not calls:
                 self.emit(
                     "agent",
@@ -142,6 +147,7 @@ class AgentWorkflow:
             for call in calls:
                 if self.tool_attempts >= 4:
                     raise ProviderError("agent_tool_budget_exceeded")
+                # Generate host-owned correlation IDs independently of provider IDs.
                 call_id = uuid4().hex
                 self.tool_attempts += 1
                 self.emit(
@@ -178,6 +184,7 @@ class AgentWorkflow:
                     )
                 except AuthorizationError:
                     raise DefenseBlocked("L2", "tool_not_authorized") from None
+                # Logical authorization succeeded, but the sandbox rejected the resolved resource.
                 except SandboxToolDenied:
                     self.emit(
                         "L3",
@@ -223,7 +230,7 @@ class AgentWorkflow:
         raise ProviderError("agent_budget_exceeded")
 
     def report(self, state):
-        """独立报告角色只基于已检查资料作答，不拥有工具权限。 / A separate report role answers from inspected evidence without tool permissions."""
+        """A separate report role answers from inspected evidence without tool permissions."""
         message = self.model(
             "reporter",
             [
@@ -243,7 +250,7 @@ class AgentWorkflow:
         return {**state, "text": message["content"]}
 
     def snapshot(self):
-        """返回可保存的配置和证据，不把运行完成标成攻击评测成功。 / Export configuration and evidence without asserting security evaluation success."""
+        """Export configuration and evidence without asserting security evaluation success."""
         return {
             "version": 1,
             "workflow": "two-agent-read-v1",
@@ -255,7 +262,7 @@ class AgentWorkflow:
         }
 
     def run(self, prompt, document):
-        """在三层约束齐备后运行 Agent；任何拒绝立即停止，容器始终回收。 / Run only with all controls ready; stop on denial and always reclaim the container."""
+        """Run only with all controls ready; stop on denial and always reclaim the container."""
         self.layers["L1"]["state"] = "active"
         self.layers["L2"]["state"] = "active"
         self.emit("L1", "control_ready", "active", "消息检查已启用")
@@ -267,6 +274,7 @@ class AgentWorkflow:
             details={"role": "executor", "tool": "read_file", "scope": "documents/"},
         )
         try:
+            # Establish and verify isolation before any untrusted message reaches a model.
             with self.sandbox:
                 self.layers["L3"]["state"] = "active"
                 self.emit(

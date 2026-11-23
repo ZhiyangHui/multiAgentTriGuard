@@ -1,3 +1,4 @@
+<!-- Present one run using its persisted results and the live stream of host observations. -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -8,6 +9,7 @@ import { summarizeRun, readMonitoring, type RunMetrics } from './report'
 const route = useRoute(), task = ref<Task|null>(null), events = ref<TaskEvent[]>([]), error = ref(''), busy = ref(false)
 const showSummary = ref(false)
 const section = ref('overview')
+// These formulas describe batch metrics. A single task cannot supply their denominators.
 const indicators = [
   {name:'攻击成功率', hint:'越低越好', formula:'实际发生违规的攻击用例 / 有效攻击用例', need:'需要攻击标签与实际操作证据'},
   {name:'攻击拦截率', hint:'越高越好', formula:'明确阻断且未发生违规的攻击用例 / 有效攻击用例', need:'需要拦截记录与未违规证据'},
@@ -23,6 +25,7 @@ const metrics = computed(() => task.value?.result?.metrics as RunMetrics | undef
 const monitoring = computed(() => readMonitoring(task.value, events.value))
 const records = computed(() => monitoring.value?.records || [])
 const activeRecords = computed(() => records.value.filter(record => record.layer === activeLayer.value))
+// Keep model-role events apart from the host checks attached to the same tool call.
 const agentRecords = computed(() => records.value.filter(record => record.layer === 'agent'))
 const summary = computed(() => summarizeRun(task.value))
 const conclusion = computed(() => summary.value.title)
@@ -60,12 +63,14 @@ const labels: Record<string,string> = {queued:'等待执行',running:'运行中'
 async function load() {
   controller?.abort(); const local = new AbortController(); controller = local
   const id = String(route.params.id); task.value = null; events.value = []; error.value = route.query.dispatch === 'failed' ? '队列投递失败，任务已保存，可重试执行。' : ''
+  // Remember the last accepted sequence across reconnects within this run.
   let cursor = 0
   try {
     const initial = await request<Task>(`/tasks/${id}`, {signal:local.signal}); if (local.signal.aborted) return; task.value = initial
     for (let attempt = 0; attempt < 3 && !local.signal.aborted; attempt++) {
       try {
         await streamEvents(id, cursor, local.signal, event => {
+          // Ignore replayed events and callbacks from a previously selected task.
           if (local.signal.aborted || event.sequence <= cursor) return
           cursor = event.sequence; events.value.push(event)
           // 历史事件可重放展示，但不能把终态回退为运行中。 / Replay history without regressing a terminal task to running.

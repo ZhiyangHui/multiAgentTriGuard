@@ -1,3 +1,4 @@
+# Provide persistent local PostgreSQL and Redis services for the API and task worker.
 services:
   postgres:
     image: pgvector/pgvector:pg17
@@ -22,6 +23,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+# Named volumes retain local service data across container recreation.
 volumes:
   postgres_data:
   redis_data:

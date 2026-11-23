@@ -23,3 +23,7 @@
 当前仅建立目录与职责说明。以上内容是后续实现约定，不表示相关功能或安全措施已经实现。
 
 [返回项目说明](../../README.md)
+
+## Offline evaluation implemented
+
+Run `python -m scripts.experiments.summarize input.json output.json` with a JSON list of JudgedRun records. Output files must not already exist. This computes explicit outcome judgments; it does not launch experiments or infer safety from task status.

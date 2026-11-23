@@ -1,3 +1,4 @@
+// Verify SSE data frames, heartbeat handling, and invalid payload behavior.
 import { describe, expect, it } from 'vitest'
 import { parseFrame } from './events'
 // 验证事件解析的正常和错误分支，不建立真实网络连接。

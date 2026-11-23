@@ -25,3 +25,7 @@
 实现范围与限制见根目录 docs/requirements/modules.md；验证状态见 docs/development/verification.md。
 
 [返回项目说明](../../README.md)
+
+## File notes
+
+- [openapi.json](openapi.json) — Generated API contract. Re-export from FastAPI after changes to routes or public schemas.

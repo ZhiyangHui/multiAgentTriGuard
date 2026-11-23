@@ -1,3 +1,4 @@
+# Opt-in integration check for filesystem and network restrictions inside a real container.
 import os
 
 import pytest

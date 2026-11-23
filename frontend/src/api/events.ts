@@ -1,3 +1,4 @@
+// Decode a streaming UTF-8 response into complete, ordered task events.
 import type { TaskEvent } from '../types/tasks'
 /**
  * 读取一帧 SSE 的数据字段；心跳无数据时返回空值。

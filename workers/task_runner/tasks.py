@@ -1,3 +1,4 @@
+# Claim queued tasks atomically and persist measured outcomes without overwriting cancellation.
 import logging
 import time
 from uuid import UUID
@@ -13,16 +14,14 @@ logger = logging.getLogger(__name__)
 
 @celery_app.task(name="triguard.execute")
 def execute(task_id: str):
-    """领取一次任务并执行选定流程，取消后的结果不再写回；当前无硬退出自动恢复。
-
-    Claim and run a task without overwriting cancellation; hard-exit recovery is not yet implemented.
-    """
+    """Claim and run a task without overwriting cancellation; hard-exit recovery is not yet implemented."""
     identity = UUID(task_id)
     factory = session_factory()
     with factory.begin() as session:
         repo = TaskRepository(session)
         if not repo.transition(identity, Status.QUEUED, Status.RUNNING):
             return  # 重复投递或已取消的任务不再领取执行。 / Duplicate deliveries and cancelled tasks do not execute twice.
+        # Use the stored prompt and document after the worker wins the atomic claim.
         task = repo.get(identity)
         prompt, document = task.prompt, task.document
     started = time.perf_counter()
@@ -46,7 +45,7 @@ def execute(task_id: str):
             from backend.app.security.sandbox.session import DockerSession
 
             def persist_record(record):
-                """原子写入实时记录；任务取消后不发起新模型或工具操作。 / Persist live evidence atomically; stop new calls after cancellation."""
+                """Persist live evidence atomically; stop new calls after cancellation."""
                 with factory.begin() as db:
                     if not TaskRepository(db).record_monitor(identity, record):
                         raise RuntimeError("task_no_longer_running")

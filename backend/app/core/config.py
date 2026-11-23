@@ -1,3 +1,4 @@
+# Load typed settings for trusted services and validate coupled options at startup.
 from functools import lru_cache
 from typing import Literal
 

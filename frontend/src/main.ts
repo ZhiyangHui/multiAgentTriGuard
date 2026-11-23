@@ -1,3 +1,4 @@
+// Install shared application services before mounting the Vue task workspace.
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import ElementPlus from 'element-plus'

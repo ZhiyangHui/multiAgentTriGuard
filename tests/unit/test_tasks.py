@@ -1,3 +1,4 @@
+# Check task validation and permitted transitions independently of persistence.
 import pytest
 
 from backend.app.domain.tasks import Status, validate_transition

@@ -1,3 +1,4 @@
+# Exercise the task lifecycle through HTTP, including event replay and ownership checks.
 from backend.app.domain.tasks import Status
 from backend.app.persistence.repositories.tasks import TaskRepository
 

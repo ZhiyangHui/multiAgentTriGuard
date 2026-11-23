@@ -1,3 +1,4 @@
+# Run this test against a migrated disposable database to exercise the PostgreSQL persistence path.
 """Explicitly enabled against a dedicated migrated test database, never production."""
 
 import os

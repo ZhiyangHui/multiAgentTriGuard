@@ -1,3 +1,4 @@
+# Generate the checked-in OpenAPI contract from the same FastAPI app that serves task requests.
 """Run from the repository root: python -m scripts.dev.export_contracts."""
 
 import json

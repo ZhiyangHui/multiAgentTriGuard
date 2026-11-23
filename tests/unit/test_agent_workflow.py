@@ -1,3 +1,4 @@
+# Exercise role handoff and independent protection decisions with synthetic model responses.
 import copy
 import json
 

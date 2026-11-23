@@ -1,2 +1,3 @@
+# Allow the esbuild installation step required by the frontend build toolchain.
 allowBuilds:
   esbuild: true

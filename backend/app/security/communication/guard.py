@@ -1,3 +1,4 @@
+# Combine message inspection decisions and retain source labels for audit records.
 import re
 from dataclasses import dataclass
 from typing import Protocol
@@ -55,6 +56,7 @@ class CommunicationGuard:
 
         Combine rule and model decisions, blocking on detector errors or invalid scores.
         """
+        # Offsets refer to this exact message. Keep them with the source label for the report.
         matches = tuple(
             {
                 "rule": f"communication-{index + 1}",

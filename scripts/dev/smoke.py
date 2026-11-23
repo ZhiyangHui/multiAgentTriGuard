@@ -1,3 +1,4 @@
+# Exercise the public API and wait for persisted results before checking the replayable event stream.
 """验证真实 HTTP、数据库、队列和 SSE 链路；--cloud 运行真实双 Agent，用例最多四次模型请求。
 
 Verify HTTP, database, queue, and SSE integration; --cloud runs two real agents with at most four model requests.

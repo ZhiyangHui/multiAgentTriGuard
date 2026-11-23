@@ -1,3 +1,4 @@
+# Check host-assigned roles and logical resource paths before a tool can reach its runtime.
 from pathlib import PurePosixPath
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -31,6 +32,7 @@ def authorize(role: str, request: ToolRequest) -> None:
     """
     if role != "executor" or request.tool != "read_file":
         raise AuthorizationError("Tool not granted to role")
+    # This checks the requested path. The tool runtime must still resolve links inside its own filesystem.
     path = PurePosixPath(request.path)
     if (
         path.is_absolute()

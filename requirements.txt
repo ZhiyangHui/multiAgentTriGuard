@@ -1,3 +1,4 @@
+# Python packages for the host application, research tooling, and test environment.
 # multiAgentTriGuard：Python 开发与实验依赖清单
 # 安装：python -m pip install -r requirements.txt
 # 当前为选型清单，尚未锁定版本或完成依赖兼容性验证。

@@ -1,3 +1,4 @@
+# Exclude machine-local state, credentials, caches, and rebuildable artifacts from commits.
 .venv/
 .env
 .env.*

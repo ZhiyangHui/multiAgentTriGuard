@@ -1,5 +1,7 @@
+# Check the Python services and the frontend independently on pushes and pull requests.
 name: checks
 on: [push, pull_request]
+# Both jobs read the checkout and require no repository write access.
 permissions:
   contents: read
 jobs:

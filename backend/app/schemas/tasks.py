@@ -1,3 +1,4 @@
+# Keep submitted task inputs separate from public task, detail, and event representations.
 from datetime import datetime
 from uuid import UUID
 

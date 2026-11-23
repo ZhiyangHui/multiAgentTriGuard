@@ -1,3 +1,4 @@
+# Package the isolated read tool and synthetic research fixture without host credentials.
 FROM python:3.12-slim
 WORKDIR /workspace
 COPY workers/tool_runner/runtime/main.py /app/main.py

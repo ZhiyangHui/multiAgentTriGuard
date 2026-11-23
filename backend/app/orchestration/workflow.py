@@ -1,3 +1,4 @@
+# Build the baseline inspection graph shared by deterministic previews and text generation.
 from typing import TypedDict
 
 from langchain_core.runnables import RunnableLambda
@@ -126,6 +127,7 @@ class CloudWorkflow(DemoWorkflow):
             "model_calls": 1,
             "usage": result.get("usage", {}),
         }
+        # Retain the decision and usage for accounting even when the generated text is withheld.
         if not decision.allowed:
             return {**evidence, "blocked": True, "reasons": list(decision.reasons)}
         return {**evidence, "result": result}

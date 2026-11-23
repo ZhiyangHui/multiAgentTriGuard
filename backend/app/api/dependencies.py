@@ -1,3 +1,4 @@
+# Bind each HTTP request to the shared experiment scope and a short-lived database session.
 from backend.app.persistence.session import session_factory
 
 

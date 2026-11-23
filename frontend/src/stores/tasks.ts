@@ -1,3 +1,4 @@
+// Share the recent task list across views using the backend as the source of truth.
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { request } from '../api/client'

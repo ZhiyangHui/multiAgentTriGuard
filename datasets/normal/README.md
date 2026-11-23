@@ -24,3 +24,7 @@
 实现范围与限制见根目录 docs/requirements/modules.md；验证状态见 docs/development/verification.md。
 
 [返回项目说明](../../README.md)
+
+## File notes
+
+- [example.txt](example.txt) — Verbatim UTF-8 tool fixture copied into the sandbox image. Editing it changes the observed content and digest.

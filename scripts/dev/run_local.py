@@ -1,3 +1,4 @@
+# The launcher owns the API, worker, and frontend child processes for this session.
 """启动本地开发服务；默认沿用 .env，--demo 可免模型费用验证流程。
 
 Start local services using .env; --demo validates the flow without model charges.

@@ -1,3 +1,4 @@
+# Assemble the FastAPI application and expose the public experiment capabilities.
 from fastapi import FastAPI
 
 from backend.app.api.events.tasks import router as event_router

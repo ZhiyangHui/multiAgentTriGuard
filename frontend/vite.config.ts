@@ -1,3 +1,4 @@
+// Route development API traffic through the same origin as the Vue application.
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 // 开发请求代理到本机后端，浏览器使用同源地址。

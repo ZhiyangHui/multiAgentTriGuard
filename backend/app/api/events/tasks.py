@@ -1,3 +1,4 @@
+# Replay committed task events over SSE using the task-local sequence as the resume cursor.
 import asyncio
 from uuid import UUID
 
@@ -29,6 +30,7 @@ def events(
     """
     if TaskRepository(db).get(task_id, identity) is None:
         raise HTTPException(404, "Task not found")
+    # Use the furthest acknowledged sequence when both reconnect cursors are present.
     if last_event_id is not None:
         try:
             after = max(after, int(last_event_id))
@@ -61,6 +63,7 @@ def events(
             for event in batch:
                 cursor = event.sequence
                 yield {"id": str(cursor), "event": "task", "data": event.model_dump_json()}
+            # A full batch may have more history behind it even after the task has finished.
             if done and len(batch) < 100:
                 break
             await asyncio.sleep(1)

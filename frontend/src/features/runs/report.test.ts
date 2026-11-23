@@ -1,3 +1,4 @@
+// Exercise report conclusions for incomplete evidence, historical runs, and live events.
 import { describe, expect, it } from 'vitest'
 import { summarizeRun, readMonitoring } from './report'
 import type { Task } from '../../types/tasks'

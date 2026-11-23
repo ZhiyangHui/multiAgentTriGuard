@@ -1,3 +1,4 @@
+# Verify policy rejection, message provenance, and fail-closed sandbox behavior.
 import subprocess
 from unittest.mock import Mock, patch
 

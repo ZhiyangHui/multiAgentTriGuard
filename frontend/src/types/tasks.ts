@@ -1,3 +1,4 @@
+// Describe API payloads shared by task setup, run reports, and event consumers.
 /**
  * 任务的前端视图，对应后端公开字段。
  * Frontend task view matching the backend public fields.

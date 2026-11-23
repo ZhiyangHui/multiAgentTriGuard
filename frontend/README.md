@@ -38,3 +38,9 @@
 示例文件为 `public/example-task.json`，页面提供下载。防护组合尚不可切换，不伪造多 Agent 轨迹或研究指标。
 
 结果报告包含实验结果、分层防护、数据与成本、批量评测指标四个分区。三层并列展示，缺少配置或执行证据时明确标为未记录。研究指标目前显示待评测及计算口径；后端尚无批量标注与违规证据汇总接口，不从任务状态推算比例。
+
+## File notes
+
+- [package.json](package.json) — Declares frontend dependencies and the dev, test, and production build commands.
+- [tsconfig.json](tsconfig.json) — Defines the TypeScript settings used by Vue type checking.
+- [pnpm-lock.yaml](pnpm-lock.yaml) — Generated dependency resolutions used by frozen installs. Update through pnpm.

@@ -1,3 +1,4 @@
+# Share the connection pool across requests while giving each transaction its own session.
 from functools import lru_cache
 
 from sqlalchemy import create_engine
@@ -12,6 +13,7 @@ def session_factory():
 
     Share a pool and session factory per process, checking connections before reuse.
     """
+    # Check idle connections before reuse so a restarted database does not leave a stale connection in use.
     engine = create_engine(
         get_settings().database_url, pool_pre_ping=True, pool_size=5, max_overflow=5
     )

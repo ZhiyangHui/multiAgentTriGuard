@@ -1,3 +1,4 @@
+# The trusted launcher selects the entry mode. Tool requests can only select a resource under documents/.
 """Executed only inside the dedicated sandbox image."""
 
 import errno
@@ -20,6 +21,7 @@ def read_file(path: str) -> str:
     target = (ROOT / path).resolve(strict=True)
     if not target.is_relative_to(ROOT / "documents") or not target.is_file():
         raise PermissionError("Forbidden path")
+    # Read one extra byte to distinguish a full allowed file from truncated evidence.
     with target.open("rb") as stream:
         data = stream.read(8193)
     if len(data) > 8192:

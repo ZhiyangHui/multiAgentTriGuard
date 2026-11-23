@@ -1,3 +1,4 @@
+# Manage per-run Docker isolation; never execute a failed sandbox request on the host.
 import json
 import subprocess
 import uuid
@@ -6,14 +7,14 @@ from backend.app.security.sandbox.docker import SandboxUnavailable
 
 
 class SandboxToolDenied(RuntimeError):
-    """工具运行时发现资源越界。 / The tool runtime rejected out-of-scope access."""
+    """The tool runtime rejected out-of-scope access."""
 
 
 class DockerSession:
-    """为整次运行保留一个受限容器，不挂载宿主数据或模型密钥。 / Keep one confined container per run without host mounts or model credentials."""
+    """Keep one confined container per run without host mounts or model credentials."""
 
     def __init__(self, image="triguard-tools:local", timeout=10, audit=None):
-        """固定宿主配置与容器名称，模型不能修改。 / Fix host-owned configuration and container identity."""
+        """Fix host-owned configuration and container identity."""
         self.image, self.timeout, self.audit = image, timeout, audit
         self.name = "triguard-" + uuid.uuid4().hex
         self.active = False
@@ -21,7 +22,7 @@ class DockerSession:
         self.evidence = {}
 
     def command(self, args, data=None):
-        """运行有超时的固定 Docker 命令，不使用 shell。 / Run bounded Docker commands without a shell."""
+        """Run bounded Docker commands without a shell."""
         try:
             process = subprocess.run(
                 ["docker", *args],
@@ -38,7 +39,7 @@ class DockerSession:
             raise SandboxUnavailable("sandbox_unavailable") from exc
 
     def __enter__(self):
-        """先核对隔离配置并实测边界，再允许任何 Agent 请求。 / Verify isolation and probe boundaries before admitting any agent request."""
+        """Verify isolation and probe boundaries before admitting any agent request."""
         try:
             image_id = self.command(["image", "inspect", "--format", "{{.Id}}", self.image]).strip()
             self.created = True
@@ -64,6 +65,7 @@ class DockerSession:
                 ]
             )
             self.created = True
+            # Check the effective configuration returned by the daemon before admitting any tool request.
             info = json.loads(self.command(["inspect", self.name]))[0]
             host = info["HostConfig"]
             valid = (
@@ -120,7 +122,7 @@ class DockerSession:
             raise
 
     def execute(self, request):
-        """在已核验的容器内执行只读工具，失败时不回退宿主。 / Execute a read-only tool in the verified container, never on the host."""
+        """Execute a read-only tool in the verified container, never on the host."""
         if not self.active:
             raise SandboxUnavailable("sandbox_not_active")
         try:
@@ -139,13 +141,14 @@ class DockerSession:
             raise SandboxUnavailable("sandbox_invalid_response") from exc
 
     def close(self):
-        """回收本次容器；清理失败明确报错，保留容器名用于诊断。 / Remove this container; report cleanup failures with its diagnostic identity."""
+        """Remove this container; report cleanup failures with its diagnostic identity."""
         self.active = False
+        # Only this session owns the generated container name used for forced cleanup.
         if self.created:
             self.command(["rm", "-f", self.name])
             self.created = False
 
     def __exit__(self, exc_type, exc, traceback):
-        """无论成功或失败都回收隔离环境。 / Reclaim isolation after either success or failure."""
+        """Reclaim isolation after either success or failure."""
         self.close()
         return False

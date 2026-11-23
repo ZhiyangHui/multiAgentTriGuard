@@ -1,3 +1,4 @@
+# Persist each run and its ordered events under a single task identifier.
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 

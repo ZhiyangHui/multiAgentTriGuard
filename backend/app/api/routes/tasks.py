@@ -1,3 +1,4 @@
+# Expose task lifecycle operations and keep queue delivery separate from task creation.
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException

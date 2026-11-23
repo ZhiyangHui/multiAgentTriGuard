@@ -1,3 +1,4 @@
+<!-- Keep navigation mounted while the router swaps the setup and report views. -->
 <template>
   <div class="shell"><aside><div class="brand">TRI<span>GUARD</span></div><p>多智能体安全研究平台</p>
   <nav><RouterLink to="/tasks">实验准备</RouterLink></nav>

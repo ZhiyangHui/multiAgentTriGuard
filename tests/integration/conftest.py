@@ -1,3 +1,4 @@
+# Give every test its own application and database while sharing that database with the event reader.
 """SQLite is only a fast test double here; it does not validate PostgreSQL behavior."""
 
 import pytest
@@ -20,6 +21,7 @@ def harness(monkeypatch):
     from backend.app.core.config import get_settings
 
     get_settings.cache_clear()
+    # Check idle connections before reuse so a restarted database does not leave a stale connection in use.
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
     )

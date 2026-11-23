@@ -1,3 +1,4 @@
+# Verify provider protocol handling with mock HTTP responses and no paid model calls.
 import json
 
 import httpx

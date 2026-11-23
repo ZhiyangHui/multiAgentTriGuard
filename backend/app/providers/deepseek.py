@@ -1,3 +1,4 @@
+# Keep credentials and transport errors inside the provider boundary. Workers receive validated messages and usage counters.
 """受信后端的模型适配器；工具请求由独立网关执行。 / Host provider; tool calls execute through a separate gateway."""
 
 import json
@@ -159,6 +160,7 @@ class DeepSeekProvider:
                         + self.settings.deepseek_api_key.get_secret_value()
                     },
                 )
+                # Expose a stable error code to the caller without logging the upstream body.
                 if response.status_code != 200:
                     code = (
                         "model_auth_failed"
@@ -192,6 +194,7 @@ class DeepSeekProvider:
         choice = completion.choices[0]
         calls = choice.message.tool_calls
         if calls:
+            # A role with no advertised tools cannot turn a text response into a tool action.
             if not tools or choice.finish_reason != "tool_calls":
                 raise ProviderError("model_invalid_tool_response")
         elif choice.finish_reason != "stop" or not choice.message.content:

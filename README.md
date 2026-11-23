@@ -154,3 +154,7 @@ SSE 事件及防护基线。demo 输出是确定性资料预览，不是大模�
 
 本项目适用现有 [LICENSE](LICENSE)。本次目录整理未修改许可证。
 第三方依赖和素材应分别遵守其适用条款。
+
+## File notes
+
+- [LICENSE](LICENSE) — Authoritative terms governing use of the repository.

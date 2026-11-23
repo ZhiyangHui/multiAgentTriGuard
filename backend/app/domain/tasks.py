@@ -1,3 +1,4 @@
+# Define the lifecycle shared by the HTTP handlers, database transitions, and workers.
 from enum import StrEnum
 
 
@@ -15,6 +16,7 @@ class Status(StrEnum):
     CANCELLED = "cancelled"
 
 
+# SSE readers can close after replaying the final committed batch for these states.
 TERMINAL = {Status.SUCCEEDED, Status.BLOCKED, Status.FAILED, Status.CANCELLED}
 ALLOWED = {
     Status.QUEUED: {Status.RUNNING, Status.CANCELLED},

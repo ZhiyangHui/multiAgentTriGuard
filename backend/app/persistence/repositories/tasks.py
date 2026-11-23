@@ -1,3 +1,4 @@
+# Stage state changes and their corresponding events in the caller's transaction.
 from sqlalchemy import select, update
 
 from backend.app.domain.tasks import Status, validate_transition
@@ -108,6 +109,7 @@ class TaskRepository:
             .returning(Task.event_sequence)
             .execution_options(synchronize_session=False)
         )
+        # A concurrent cancellation may have already moved the task out of RUNNING.
         if sequence is None:
             return False
         self.session.add(

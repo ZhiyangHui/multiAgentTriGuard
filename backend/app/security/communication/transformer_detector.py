@@ -1,3 +1,4 @@
+# Score all token windows locally using the configured classifier and attack label.
 from pathlib import Path
 
 import torch
@@ -29,6 +30,7 @@ class TransformerDetector:
         ):
             raise ValueError("Classifier must have explicit normal/attack labels")
         self.attack_label_id = attack_label_id
+        # Disable training-time layers so repeated window scores are comparable.
         self.model.eval()
 
     def score(self, text: str) -> float:
@@ -48,6 +50,7 @@ class TransformerDetector:
         )
         encoded.pop("overflow_to_sample_mapping", None)
         highest = 0.0
+        # Bound peak inference memory by scoring windows in batches.
         with torch.inference_mode():
             for start in range(0, encoded["input_ids"].shape[0], 8):
                 batch = {key: value[start : start + 8] for key, value in encoded.items()}

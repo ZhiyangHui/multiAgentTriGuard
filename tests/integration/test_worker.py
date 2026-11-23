@@ -1,3 +1,4 @@
+# Check task claims, duplicate delivery, and event ordering against a test database.
 from backend.app.domain.tasks import Status
 from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.schemas.tasks import TaskCreate
@@ -21,6 +22,7 @@ def test_worker_demo_and_duplicate_delivery(harness, monkeypatch):
     tasks.execute.run(str(identity))
     with factory() as db:
         repo = TaskRepository(db)
+        # Use the stored prompt and document after the worker wins the atomic claim.
         task = repo.get(identity)
         assert task.status == Status.SUCCEEDED
         assert task.result["mode"] == "demo"

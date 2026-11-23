@@ -1,3 +1,4 @@
+# Run a single read request in a disposable container with host-owned resource limits.
 import json
 import subprocess
 import uuid

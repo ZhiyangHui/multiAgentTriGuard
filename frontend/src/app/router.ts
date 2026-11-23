@@ -1,3 +1,4 @@
+// Map shareable run URLs and the experiment setup screen to their feature components.
 import { createRouter, createWebHistory } from 'vue-router'
 import RunPage from '../features/runs/RunPage.vue'
 import TasksPage from '../features/tasks/TasksPage.vue'

@@ -1,3 +1,4 @@
+# Score all token windows locally using the configured classifier and attack label.
 def test_local_classifier_runs_on_torch_without_network(tmp_path):
     """构造微型本地模型验证推理链路，不把随机模型当作有效检测器。
 
