@@ -12,7 +12,7 @@ def create_app():
     app = FastAPI(
         title="multiAgentTriGuard",
         version="0.1.0",
-        description="M1 单用户开发原型；真实模型及研究评测尚未完成。",
+        description="单用户研究原型；支持双 Agent 与三层运行监测，批量研究评测尚未完成。",
     )
     app.include_router(task_router, prefix="/api")
     app.include_router(event_router, prefix="/api")
@@ -28,6 +28,8 @@ def create_app():
         settings = get_settings()
         return {
             "mode": settings.provider_mode,
+            "workflow": "two-agent-read-v1" if settings.provider_mode == "deepseek" else "demo",
+            "layers": ["L1", "L2", "L3"] if settings.provider_mode == "deepseek" else ["L1"],
             "model": settings.model_name if settings.provider_mode == "deepseek" else None,
         }
 

@@ -25,3 +25,7 @@
 实现范围与限制见根目录 docs/requirements/modules.md；验证状态见 docs/development/verification.md。
 
 [返回项目说明](../../../../README.md)
+
+## 双 Agent 最小闭环（2026-10-12）
+
+session.py 为整次任务创建一个无网络、只读、非特权、资源受限容器。启动核对 Docker 实际配置并探测写入、网络与路径边界；结束回收，最长驻留 600 秒。docker.py 保留早期一次性适配器。

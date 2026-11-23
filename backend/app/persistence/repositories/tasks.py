@@ -98,3 +98,19 @@ class TaskRepository:
         task = self.get(task_id)
         self.add_event(task, f"task.{after}", {"status": str(after), "error_code": error_code})
         return True
+
+    def record_monitor(self, task_id, payload):
+        """在运行状态内原子分配事件序号，取消后停止产生新操作。 / Allocate event sequence atomically while running; stop new work after cancellation."""
+        sequence = self.session.scalar(
+            update(Task)
+            .where(Task.id == task_id, Task.status == Status.RUNNING)
+            .values(event_sequence=Task.event_sequence + 1, updated_at=now())
+            .returning(Task.event_sequence)
+            .execution_options(synchronize_session=False)
+        )
+        if sequence is None:
+            return False
+        self.session.add(
+            Event(task_id=task_id, sequence=sequence, kind="monitor.record", payload=payload)
+        )
+        return True

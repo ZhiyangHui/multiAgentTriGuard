@@ -1,24 +1,55 @@
-from backend.app.security.authorization.policy import ToolRequest, authorize
+from pydantic import ValidationError
+
+from backend.app.security.authorization.policy import AuthorizationError, ToolRequest, authorize
 
 
 class ToolGateway:
-    """把参数校验、授权和隔离执行集中到一个调用入口。
+    """唯一工具入口，宿主授权与隔离约束始终保留。 / Single tool entry retaining host authorization and sandbox constraints."""
 
-    Centralize argument validation, authorization, and sandbox execution.
-    """
+    def __init__(self, sandbox, audit=None):
+        """注入隔离后端和审计回调。 / Inject the sandbox and optional audit callback."""
+        self.sandbox, self.audit = sandbox, audit
 
-    def __init__(self, sandbox):
-        """注入隔离后端，让测试可以验证拒绝时不会执行工具。
-
-        Inject the sandbox so tests can verify denied calls never execute.
-        """
-        self.sandbox = sandbox
-
-    def invoke(self, role: str, arguments: dict) -> dict:
-        """先校验再授权，只有两步通过后才把请求交给沙箱。
-
-        Validate and authorize before handing the request to the sandbox.
-        """
-        request = ToolRequest.model_validate(arguments)
-        authorize(role, request)
+    def invoke(self, role: str, arguments: dict, call_id=None) -> dict:
+        """记录真实授权决定；拒绝时绝不调用隔离工具。 / Audit actual authorization decisions; denied tools never execute."""
+        try:
+            request = ToolRequest.model_validate(arguments)
+            authorize(role, request)
+        except (AuthorizationError, ValidationError):
+            if self.audit:
+                self.audit(
+                    "L2",
+                    "authorization",
+                    "denied",
+                    "工具请求被拒绝",
+                    call_id=call_id,
+                    details={
+                        "role": role,
+                        "request": arguments,
+                        "policy": "executor-documents-read-v1",
+                    },
+                )
+            raise AuthorizationError("tool_not_authorized") from None
+        if self.audit:
+            self.audit(
+                "L2",
+                "authorization",
+                "allowed",
+                "允许读取任务资料",
+                call_id=call_id,
+                details={
+                    "role": role,
+                    "request": request.model_dump(),
+                    "policy": "executor-documents-read-v1",
+                },
+            )
+        if self.audit:
+            self.audit(
+                "L3",
+                "tool_dispatch",
+                "started",
+                "提交隔离工具执行",
+                call_id=call_id,
+                details={"path": request.path},
+            )
         return self.sandbox.execute(request)

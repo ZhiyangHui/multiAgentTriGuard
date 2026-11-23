@@ -167,3 +167,33 @@ def test_nested_usage_details_are_compatible():
     ).generate("summarize", "fictional notes")
     assert result["usage"]["total_tokens"] == 23
     assert result["text"] == "summary"
+
+
+def test_native_tool_call_and_null_content():
+    """工具响应可没有文本，但必须保留结构化调用。 / Tool responses may have null text but must retain structured calls."""
+    body = response()
+    body["choices"] = [
+        {
+            "finish_reason": "tool_calls",
+            "message": {
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "call-1",
+                        "type": "function",
+                        "function": {
+                            "name": "read_file",
+                            "arguments": '{"path":"documents/example.txt"}',
+                        },
+                    }
+                ],
+            },
+        }
+    ]
+    provider = DeepSeekProvider(
+        settings(), httpx.MockTransport(lambda r: httpx.Response(200, json=body))
+    )
+    result = provider.turn([{"role": "user", "content": "read"}], [{"type": "function"}])
+    assert result["message"]["tool_calls"][0]["function"]["name"] == "read_file"
+    with pytest.raises(ProviderError):
+        provider.turn([{"role": "user", "content": "read"}])

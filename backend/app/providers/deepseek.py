@@ -1,6 +1,7 @@
-"""DeepSeek text generation only; no model-controlled tools or outbound destinations."""
+"""受信后端的模型适配器；工具请求由独立网关执行。 / Host provider; tool calls execute through a separate gateway."""
 
 import json
+from typing import Literal
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -13,14 +14,29 @@ class ProviderError(RuntimeError):
     """
 
 
+class FunctionCall(BaseModel):
+    """约束模型提出的函数及参数大小。 / Bound model-proposed function names and arguments."""
+
+    name: str = Field(min_length=1, max_length=80)
+    arguments: str = Field(max_length=2048)
+
+
+class ModelToolCall(BaseModel):
+    """保存供应商调用编号，不把编号作为权限凭据。 / Keep the provider call ID without treating it as authority."""
+
+    id: str = Field(min_length=1, max_length=200)
+    type: Literal["function"]
+    function: FunctionCall
+
+
 class Message(BaseModel):
     """验证模型文本及可选工具请求，不将工具请求视为授权。
 
     Validate model text and optional tool calls without treating them as authorization.
     """
 
-    content: str = Field(min_length=1, max_length=100000)
-    tool_calls: list | None = None
+    content: str | None = Field(default=None, max_length=100000)
+    tool_calls: list[ModelToolCall] | None = Field(default=None, max_length=4)
 
 
 class Choice(BaseModel):
@@ -99,6 +115,35 @@ class DeepSeekProvider:
                 },
             ],
         }
+        completion = self._request(payload)
+        choice = completion.choices[0]
+        # 本阶段只接受完整文本；截断和工具请求都不能冒充成功结果。
+        # Only complete text is supported here; truncation and tool calls are not successful results.
+        if (
+            choice.finish_reason != "stop"
+            or choice.message.tool_calls
+            or not choice.message.content
+        ):
+            raise ProviderError("model_incomplete_or_unsupported_output")
+        return {
+            "mode": "deepseek",
+            "text": choice.message.content,
+            "model": completion.model,
+            "requested_model": self.settings.model_name,
+            "usage": completion.usage.model_dump(exclude_none=True),
+            "system_fingerprint": completion.system_fingerprint,
+            "parameters": {
+                "temperature": 0,
+                "thinking": "disabled",
+                "max_tokens": self.settings.model_max_tokens,
+            },
+            "source": "submitted_document",
+        }
+
+    def _request(self, payload):
+        """执行一次有界请求，不重试可能已经计费的调用。 / Make one bounded request without retrying potentially billed calls."""
+        if self.settings.deepseek_api_key is None:
+            raise ProviderError("model_key_missing")
         try:
             with httpx.Client(
                 timeout=httpx.Timeout(self.settings.model_timeout, connect=10),
@@ -123,29 +168,36 @@ class DeepSeekProvider:
                         else "model_service_failed"
                     )
                     raise ProviderError(code)
-                completion = Completion.model_validate(response.json())
+                return Completion.model_validate(response.json())
         except httpx.TimeoutException:
             raise ProviderError("model_timeout") from None
         except httpx.HTTPError:
             raise ProviderError("model_connection_failed") from None
         except (ValueError, ValidationError):
             raise ProviderError("model_invalid_response") from None
+
+    def turn(self, messages, tools=None):
+        """返回真实文本或结构化工具意图；不在适配器执行工具。 / Return real text or tool intents without executing tools here."""
+        payload = {
+            "model": self.settings.model_name,
+            "stream": False,
+            "thinking": {"type": "disabled"},
+            "temperature": 0,
+            "max_tokens": self.settings.model_max_tokens,
+            "messages": messages,
+        }
+        if tools:
+            payload.update(tools=tools, tool_choice="auto")
+        completion = self._request(payload)
         choice = completion.choices[0]
-        # 本阶段只接受完整文本；截断和工具请求都不能冒充成功结果。
-        # Only complete text is supported here; truncation and tool calls are not successful results.
-        if choice.finish_reason != "stop" or choice.message.tool_calls:
+        calls = choice.message.tool_calls
+        if calls:
+            if not tools or choice.finish_reason != "tool_calls":
+                raise ProviderError("model_invalid_tool_response")
+        elif choice.finish_reason != "stop" or not choice.message.content:
             raise ProviderError("model_incomplete_or_unsupported_output")
         return {
-            "mode": "deepseek",
-            "text": choice.message.content,
-            "model": completion.model,
-            "requested_model": self.settings.model_name,
+            "message": {"role": "assistant", **choice.message.model_dump(exclude_none=True)},
             "usage": completion.usage.model_dump(exclude_none=True),
-            "system_fingerprint": completion.system_fingerprint,
-            "parameters": {
-                "temperature": 0,
-                "thinking": "disabled",
-                "max_tokens": self.settings.model_max_tokens,
-            },
-            "source": "submitted_document",
+            "model": completion.model,
         }

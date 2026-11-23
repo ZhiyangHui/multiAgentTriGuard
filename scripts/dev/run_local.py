@@ -85,6 +85,24 @@ def main():
         env=env,
         timeout=180,
     )
+    if not args.demo:
+        from backend.app.core.config import Settings
+
+        configured = Settings()
+        if configured.provider_mode == "deepseek":
+            subprocess.run(
+                [
+                    "docker",
+                    "build",
+                    "-t",
+                    configured.sandbox_image,
+                    "-f",
+                    "deploy/sandbox/Dockerfile",
+                    ".",
+                ],
+                check=True,
+                timeout=180,
+            )
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True, env=env)
     if not (ROOT / "frontend/node_modules/.bin/vite").exists():
         subprocess.run(

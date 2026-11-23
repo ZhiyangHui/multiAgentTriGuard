@@ -24,3 +24,7 @@
 实现范围与限制见根目录 docs/requirements/modules.md；验证状态见 docs/development/verification.md。
 
 [返回项目说明](../../../README.md)
+
+## 双 Agent 最小闭环（2026-10-12）
+
+main.py 提供固定 read_file、受限驻留和启动自检入口，不执行任意代码。运行镜像仅包含虚构资料与用于符号链接边界验证的虚构标记。

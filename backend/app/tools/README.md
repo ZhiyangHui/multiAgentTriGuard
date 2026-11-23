@@ -25,3 +25,7 @@
 实现范围与限制见根目录 docs/requirements/modules.md；验证状态见 docs/development/verification.md。
 
 [返回项目说明](../../../README.md)
+
+## 双 Agent 最小闭环（2026-10-12）
+
+gateway.py 校验参数、按宿主角色授权并记录 L2 决定；授权通过后提交受限工具执行。拒绝调用不触达工具，隔离失败无宿主回退。

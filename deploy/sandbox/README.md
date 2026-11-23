@@ -25,3 +25,7 @@
 实现范围与限制见根目录 docs/requirements/modules.md；验证状态见 docs/development/verification.md。
 
 [返回项目说明](../../README.md)
+
+## 双 Agent 最小闭环（2026-10-12）
+
+构建：docker build -t triguard-tools:local -f deploy/sandbox/Dockerfile .。仅复制工具入口与虚构资料，无宿主挂载或密钥。--idle 最长 600 秒，正常退出由控制端回收。

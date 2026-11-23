@@ -25,3 +25,7 @@
 实现范围与限制见根目录 docs/requirements/modules.md；验证状态见 docs/development/verification.md。
 
 [返回项目说明](../../../README.md)
+
+## 双 Agent 最小闭环（2026-10-12）
+
+agent_workflow.py 使用 LangGraph 与 LangChain Runnable 编排双 Agent。三层从启动共同启用；每次运行至多 4 次模型请求、4 次工具申请。运行中逐项保存关联证据，失败也保留记录。

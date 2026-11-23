@@ -56,3 +56,22 @@ def test_unconfigured_provider_fails_closed(harness, monkeypatch):
         task = TaskRepository(db).get(identity)
         assert task.status == Status.FAILED
         assert task.result is None
+
+
+def test_monitor_events_are_ordered_and_cancel_stops_further_records(harness):
+    """监测与状态事件共用序号，取消后不再接受操作记录。 / Monitoring shares state-event ordering and rejects new records after cancellation."""
+    _, factory = harness
+    with factory.begin() as db:
+        repo = TaskRepository(db)
+        task = repo.create("local-developer", TaskCreate(title="monitor", prompt="read"))
+        identity = task.id
+        assert repo.transition(identity, Status.QUEUED, Status.RUNNING)
+        assert repo.record_monitor(identity, {"layer": "L1"})
+    with factory.begin() as db:
+        repo = TaskRepository(db)
+        assert repo.transition(identity, Status.RUNNING, Status.CANCELLED)
+        assert not repo.record_monitor(identity, {"layer": "L2"})
+    with factory() as db:
+        events = TaskRepository(db).events(identity)
+        assert [event.sequence for event in events] == [1, 2, 3, 4]
+        assert events[2].kind == "monitor.record"

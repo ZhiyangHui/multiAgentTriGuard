@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { summarizeRun } from './report'
+import { summarizeRun, readMonitoring } from './report'
 import type { Task } from '../../types/tasks'
 
 /** 构造报告状态，不访问模型或真实运行服务。 / Build report states without model or live service access. */
@@ -37,4 +37,19 @@ describe('experiment conclusions', () => {
     expect(summarizeRun(run('running')).taskOutcome).toBe('待完成')
     expect(summarizeRun(null).action).toBe('待更新')
   })
+})
+
+// 实时记录与终态快照共用同一来源，不能将 L2/L3 拒绝写成 L1。 / Live records and final snapshots share provenance; L2/L3 denials are not L1 decisions.
+it('retains layer-specific blocking and legacy unknown states', () => {
+  expect(readMonitoring(run('succeeded'), [])).toBeUndefined()
+  const monitoring = {version:1, workflow:'two-agent-read-v1', layers:{L2:{enabled:true,state:'active'}}, records:[], blocked_layer:'L2'}
+  const task = run('blocked', {monitoring})
+  expect(summarizeRun(task).action).toBe('L2 拒绝操作')
+  expect(readMonitoring(task, [])).toBe(monitoring)
+})
+// 在完成前呈现真实事件，完成后优先使用完整快照。 / Display real events before completion and prefer final snapshots afterward.
+it('reads live controls without inventing missing layer states', () => {
+  const events = [{sequence:1, kind:'monitor.record', created_at:'', payload:{id:'one', layer:'L1', kind:'control_ready', details:{}}}]
+  expect(readMonitoring(run('running'), events)?.records).toHaveLength(1)
+  expect(readMonitoring(run('running'), events)?.layers).toEqual({})
 })

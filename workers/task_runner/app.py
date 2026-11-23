@@ -11,7 +11,7 @@ celery_app.conf.update(
     task_ignore_result=True,
     worker_prefetch_multiplier=1,
     task_acks_late=True,
-    task_time_limit=120,
-    task_soft_time_limit=110,
+    task_time_limit=270,
+    task_soft_time_limit=240,
     broker_connection_retry_on_startup=True,
 )

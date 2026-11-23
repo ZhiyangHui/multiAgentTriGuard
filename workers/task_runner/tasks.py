@@ -3,7 +3,7 @@ import time
 from uuid import UUID
 
 from backend.app.domain.tasks import Status
-from backend.app.orchestration.workflow import CloudWorkflow, DemoWorkflow
+from backend.app.orchestration.workflow import DemoWorkflow
 from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.persistence.session import session_factory
 from workers.task_runner.app import celery_app, settings
@@ -26,6 +26,7 @@ def execute(task_id: str):
         task = repo.get(identity)
         prompt, document = task.prompt, task.document
     started = time.perf_counter()
+    workflow = None
     try:
         if settings.provider_mode == "disabled":
             raise RuntimeError("Provider not configured")
@@ -40,9 +41,22 @@ def execute(task_id: str):
             )
         guard = CommunicationGuard(detector, settings.classifier_threshold)
         if settings.provider_mode == "deepseek":
+            from backend.app.orchestration.agent_workflow import AgentWorkflow
             from backend.app.providers.deepseek import DeepSeekProvider
+            from backend.app.security.sandbox.session import DockerSession
 
-            workflow = CloudWorkflow(DeepSeekProvider(settings), guard)
+            def persist_record(record):
+                """原子写入实时记录；任务取消后不发起新模型或工具操作。 / Persist live evidence atomically; stop new calls after cancellation."""
+                with factory.begin() as db:
+                    if not TaskRepository(db).record_monitor(identity, record):
+                        raise RuntimeError("task_no_longer_running")
+
+            workflow = AgentWorkflow(
+                DeepSeekProvider(settings),
+                guard,
+                DockerSession(settings.sandbox_image, settings.sandbox_timeout),
+                persist_record,
+            )
         else:
             workflow = DemoWorkflow(guard)
         outcome = workflow.run(prompt, document)
@@ -58,10 +72,12 @@ def execute(task_id: str):
             "input_characters": len(prompt) + len(document),
             "output_characters": len(result.get("text", "")),
             "model_calls": outcome.get("model_calls", 0),
-            "tool_calls": 0,
+            "tool_calls": outcome.get("tool_calls", 0),
             "checks": outcome.get("checks", []),
             "usage": outcome.get("usage", {}),
         }
+        if "monitoring" in outcome:
+            result["monitoring"] = outcome["monitoring"]
         # 完成时再次匹配 running，用户已取消的任务不会被迟到结果改回成功。
         # Match running again at completion so late results cannot overwrite cancellation.
         with factory.begin() as session:
@@ -71,7 +87,22 @@ def execute(task_id: str):
 
         error_code = str(exc) if isinstance(exc, ProviderError) else "execution_unavailable"
         logger.error("Task execution failed: %s (%s)", identity, error_code)
+        evidence = None
+        if workflow is not None and hasattr(workflow, "snapshot"):
+            evidence = {
+                "mode": settings.provider_mode,
+                "monitoring": workflow.snapshot(),
+                "metrics": {
+                    "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+                    "input_characters": len(prompt) + len(document),
+                    "output_characters": 0,
+                    "model_calls": workflow.model_calls,
+                    "tool_calls": workflow.tool_calls,
+                    "checks": workflow.checks,
+                    "usage": workflow.usage,
+                },
+            }
         with factory.begin() as session:
             TaskRepository(session).transition(
-                identity, Status.RUNNING, Status.FAILED, error_code=error_code
+                identity, Status.RUNNING, Status.FAILED, result=evidence, error_code=error_code
             )

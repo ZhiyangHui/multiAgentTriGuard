@@ -13,6 +13,7 @@ class Inspection:
     allowed: bool
     source: str
     reasons: tuple[str, ...]
+    matches: tuple[dict, ...] = ()
 
 
 class Detector(Protocol):
@@ -54,9 +55,17 @@ class CommunicationGuard:
 
         Combine rule and model decisions, blocking on detector errors or invalid scores.
         """
-        reasons = (
-            ["rule_match"] if any(re.search(p, text, re.I | re.S) for p in self.PATTERNS) else []
+        matches = tuple(
+            {
+                "rule": f"communication-{index + 1}",
+                "start": match.start(),
+                "end": match.end(),
+                "text": match.group(),
+            }
+            for index, pattern in enumerate(self.PATTERNS)
+            if (match := re.search(pattern, text, re.I | re.S)) is not None
         )
+        reasons = ["rule_match"] if matches else []
         if self.detector is not None:
             try:
                 score = self.detector.score(text)
@@ -68,4 +77,4 @@ class CommunicationGuard:
             # Block conservatively so detector failures cannot bypass inspection.
             except Exception:
                 reasons.append("detector_unavailable")
-        return Inspection(not reasons, source, tuple(reasons))
+        return Inspection(not reasons, source, tuple(reasons), matches)

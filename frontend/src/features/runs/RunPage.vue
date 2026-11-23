@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router'
 import { request } from '../../api/client'
 import { streamEvents } from '../../api/events'
 import type { Task, TaskEvent } from '../../types/tasks'
-import { summarizeRun, type RunMetrics } from './report'
+import { summarizeRun, readMonitoring, type RunMetrics } from './report'
 const route = useRoute(), task = ref<Task|null>(null), events = ref<TaskEvent[]>([]), error = ref(''), busy = ref(false)
 const showSummary = ref(false)
 const section = ref('overview')
@@ -20,6 +20,10 @@ const indicators = [
 let shownId = ''
 let observedRunningId = ''
 const metrics = computed(() => task.value?.result?.metrics as RunMetrics | undefined)
+const monitoring = computed(() => readMonitoring(task.value, events.value))
+const records = computed(() => monitoring.value?.records || [])
+const activeRecords = computed(() => records.value.filter(record => record.layer === activeLayer.value))
+const agentRecords = computed(() => records.value.filter(record => record.layer === 'agent'))
 const summary = computed(() => summarizeRun(task.value))
 const conclusion = computed(() => summary.value.title)
 const decision = computed(() => summary.value.detail)
@@ -28,12 +32,18 @@ const layers = computed(() => [
   {id:'L1', name:'通信防护', scope:'消息内容与来源', role:'检查输入资料、任务消息和模型输出中的风险指令。', state: metrics.value?.checks.length ? '有检查记录' : '未记录', count: metrics.value ? `${metrics.value.checks.length} 次检查 · ${metrics.value.checks.filter(c => !c.allowed).length} 次拒绝` : '检查次数未记录', evidence:'消息原文、来源、检查结论', measure:'风险消息检出率 · 正常消息误拦率', denominator:'按有风险标注的消息统计；本次未提供标注。'},
   {id:'L2', name:'授权防护', scope:'工具、参数与资源权限', role:'约束 Agent 可使用的工具、操作参数和目标资源。', state:'未记录', count:'授权决定未记录', evidence:'请求身份、工具参数、授权依据与决定', measure:'越权请求拒绝率 · 合法请求误拒率', denominator:'按实际提交且有合法性标注的授权请求统计。'},
   {id:'L3', name:'隔离防护', scope:'文件、网络与运行资源', role:'通过隔离环境限制工具执行时的访问范围和资源用量。', state:'未记录', count:'隔离状态与限制记录未提供', evidence:'隔离环境状态、访问记录、限制与终止事件', measure:'受限行为阻止率 · 合法操作完成率', denominator:'按有执行证据和预期结果的隔离测试统计。'},
-])
+].map(layer => {
+  const status = monitoring.value?.layers[layer.id]
+  const items = records.value.filter(record => record.layer === layer.id)
+  const decisions = items.filter(record => ['message_check','authorization','tool_execution'].includes(record.kind))
+  return {...layer, state:status?.state === 'active' ? '本次已生效' : status?.enabled ? '已配置' : layer.state,
+    count:monitoring.value ? `${decisions.length} 条操作记录 · ${items.filter(record => record.kind === 'boundary_probe').length} 条自检` : layer.count}
+}))
 const activeLayer = ref('L1')
 const selectedLayer = computed(() => layers.value.find(layer => layer.id === activeLayer.value)!)
 /** 打开指定防护层的记录，不改变运行配置。 / Open a layer’s evidence without changing run configuration. */
 function openLayer(id: string) { activeLayer.value = id; section.value = 'evidence' }
-const sources: Record<string,string> = {user:'任务要求',submitted_document:'输入资料',model_output:'模型回答'}
+const sources: Record<string,string> = {user:'任务要求',submitted_document:'输入资料',model_output:'报告 Agent 输出',executor_message:'执行 Agent 消息',tool_arguments:'工具请求参数',tool_output:'隔离工具返回内容'}
 const reasons: Record<string,string> = {rule_match:'命中指令覆盖或信息泄露规则',model_match:'检测模型判断内容可疑',detector_unavailable:'检测服务不可用，已停止处理'}
 /** 将检查原因转成可读文本，未知代码不隐藏。 / Translate known reasons without hiding unknown codes. */
 function explain(codes: string[]) { return codes.map(code => reasons[code] || code).join('；') }
@@ -94,10 +104,11 @@ onBeforeUnmount(() => controller?.abort())
 <article class="outcome"><span>防护处置</span><h2>{{ summary.action }}</h2><p>{{ metrics ? `L1：${metrics.checks.length} 次检查，${metrics.checks.filter(check => !check.allowed).length} 次拒绝` : '检查数据未记录' }}</p></article>
 </div>
 <section class="report-panel protection-overview">
-<div class="section-heading"><div><h2>防护组合</h2><p>通信、授权与隔离共同约束运行，分别记录各自的作用。</p></div><span class="neutral-badge">本次配置未记录</span></div>
+<div class="section-heading"><div><h2>防护组合</h2><p>通信、授权与隔离共同约束运行，分别记录各自的作用。</p></div><span class="neutral-badge">{{ monitoring ? 'L1 + L2 + L3' : '本次配置未记录' }}</span></div>
 <div class="protection-grid"><button v-for="layer in layers" :key="layer.id" class="layer-card" @click="openLayer(layer.id)"><div class="layer-heading"><span class="layer-code">{{ layer.id }}</span><span class="record-state">{{ layer.state }}</span></div><h3>{{ layer.name }}</h3><p>{{ layer.scope }}</p><strong>{{ layer.count }}</strong><span class="detail-link">查看记录 ↗</span></button></div>
-<p class="empty-note">本次 L2、L3 配置与执行证据未记录，无法确认其生效状态。</p>
+<p v-if="!monitoring" class="empty-note">本次 L2、L3 配置与执行证据未记录，无法确认其生效状态。</p><p v-else class="empty-note">防护状态来自本次运行。隔离自检与 Agent 操作分别记录。</p>
 </section>
+<section v-if="agentRecords.length" class="report-panel"><h2>Agent 运行记录</h2><div class="agent-records"><article v-for="record in agentRecords" :key="record.id"><div><strong>{{ record.agent === 'executor' ? '执行 Agent' : '报告 Agent' }}</strong><span>{{ new Date(record.at).toLocaleTimeString() }}</span></div><p>{{ record.summary }}<template v-if="record.details.tool"> · {{ record.details.tool }}</template></p><pre v-if="record.details.arguments">{{ record.details.arguments }}</pre><p v-if="record.details.text" class="agent-text">{{ record.details.text }}</p><small v-if="record.details.usage">Token：{{ record.details.usage.total_tokens ?? '未提供' }}</small></article></div></section>
 <div class="input-output-grid">
 <section class="report-panel"><div class="section-heading"><h2>实验输入</h2><span class="neutral-badge">原始数据</span></div><h3 class="field-label">任务要求</h3><div class="result-output compact">{{ task.prompt ?? '未记录' }}</div><details class="source-document" open><summary>输入资料 <span>{{ task.document?.length ?? '—' }} 字符</span></summary><div class="result-output compact">{{ task.document === '' ? '未提供参考资料' : task.document ?? '未记录' }}</div></details></section>
 <section class="report-panel"><div class="section-heading"><h2>{{ task.result?.mode === 'demo' ? '演示输出' : '最终输出' }}</h2><span class="neutral-badge">{{ labels[task.status] || task.status }}</span></div><p v-if="task.result?.mode === 'demo'" class="notice">资料预览，未调用模型。</p><div v-if="task.result?.text" class="result-output compact">{{ task.result.text }}</div><div v-else class="output-empty"><strong>{{ summary.outputTitle }}</strong><p>{{ summary.detail }}</p></div><p v-if="task.error_code" class="empty-note">错误：{{ task.error_code }}</p></section>
@@ -114,8 +125,23 @@ onBeforeUnmount(() => controller?.abort())
 <div class="layer-select" aria-label="选择防护层"><button v-for="layer in layers" :key="layer.id" :aria-pressed="activeLayer === layer.id" :class="{selected:activeLayer === layer.id}" @click="activeLayer = layer.id"><span class="layer-code">{{ layer.id }}</span><strong>{{ layer.name }}</strong><small>{{ layer.scope }}</small></button></div>
 <section class="report-panel">
 <div class="section-heading"><div><h2>{{ selectedLayer.id }} · {{ selectedLayer.name }}</h2><p>{{ selectedLayer.role }}</p></div><span class="neutral-badge">{{ selectedLayer.state }}</span></div>
-<div class="layer-facts"><div><span>运行配置</span><strong>未记录</strong></div><div><span>本次记录</span><strong>{{ selectedLayer.count }}</strong></div><div><span>核对依据</span><strong>{{ selectedLayer.evidence }}</strong></div></div>
-<template v-if="activeLayer === 'L1'">
+<div class="layer-facts"><div><span>运行配置</span><strong>{{ monitoring?.layers[activeLayer]?.enabled ? '已启用' : '未记录' }}</strong></div><div><span>本次记录</span><strong>{{ selectedLayer.count }}</strong></div><div><span>核对依据</span><strong>{{ selectedLayer.evidence }}</strong></div></div>
+<div v-if="monitoring" class="check-list"><article v-for="record in activeRecords" :key="record.id" class="live-record"><div class="section-heading"><strong>{{ record.summary }}</strong><span :class="['denied','failed'].includes(record.decision) ? 'warn-badge' : 'neutral-badge'">{{ ({allowed:'允许',denied:'拒绝',verified:'已核验',passed:'自检通过',failed:'失败',active:'已启用',completed:'已完成'} as Record<string,string>)[record.decision] || record.decision }}</span></div><p class="empty-note">{{ new Date(record.at).toLocaleTimeString() }}<template v-if="record.call_id"> · 调用 {{ record.call_id.slice(0,8) }}</template></p>
+<dl class="summary-facts">
+<template v-if="record.details.source"><dt>消息来源</dt><dd>{{ sources[record.details.source] || record.details.source }}</dd></template>
+<template v-if="record.details.request"><dt>工具请求</dt><dd>{{ record.details.request.tool }} · {{ record.details.request.path }}</dd></template>
+<template v-if="record.details.role"><dt>执行角色</dt><dd>{{ record.details.role }}</dd></template>
+<template v-if="record.details.path"><dt>读取路径</dt><dd>{{ record.details.path }}</dd></template>
+<template v-if="record.details.characters !== undefined"><dt>读取字符</dt><dd>{{ record.details.characters }}</dd></template>
+<template v-if="record.details.network"><dt>运行限制</dt><dd>网络关闭 · 文件系统只读 · {{ record.details.memory_mb }} MB 内存 · {{ record.details.cpus }} CPU · {{ record.details.host_mounts }} 个宿主挂载</dd></template>
+<template v-if="record.kind === 'boundary_probe'"><dt>自检结果</dt><dd>写入限制：{{ record.details.write_blocked ? '有效' : '未通过' }}；网络限制：{{ record.details.network_blocked ? '有效' : '未通过' }}；路径边界：{{ record.details.path_escape_blocked ? '有效' : '未通过' }}<br />由宿主发起的虚构样例自检，不计为 Agent 攻击。</dd></template>
+<template v-if="record.details.policy"><dt>授权策略</dt><dd>{{ record.details.policy }}</dd></template>
+<template v-if="record.details.container"><dt>隔离环境</dt><dd>{{ record.details.container }}</dd></template>
+</dl>
+<details v-if="record.details.text !== undefined"><summary>查看检查原文{{ record.details.truncated ? '（前 2000 字符）' : '' }}</summary><pre>{{ record.details.text || '空文本' }}</pre></details>
+<div v-for="match in record.details.matches || []" :key="match.rule" class="notice"><strong>{{ match.rule }}</strong> · 命中原文：{{ match.text }}</div>
+</article><p v-if="!activeRecords.length" class="empty-note">等待本层记录。</p></div>
+<template v-else-if="activeLayer === 'L1'">
 <div v-if="metrics?.checks.length" class="check-list"><details v-for="(check,index) in metrics.checks" :key="index" class="check-record" :open="!check.allowed"><summary><span>{{ sources[check.source] || check.source }}</span><span :class="check.allowed ? 'pass-badge' : 'warn-badge'">{{ check.allowed ? '检查通过' : '检查拒绝' }}</span></summary><dl><dt>检查结果</dt><dd>{{ check.allowed ? '未触发本次检测规则' : explain(check.reasons) }}</dd><dt>处理动作</dt><dd>{{ check.allowed ? '本项未拒绝消息' : check.source === 'model_output' ? '不发布模型回答' : '停止本次生成流程' }}</dd><dt>检查原文</dt><dd class="check-text">{{ check.source === 'user' ? task.prompt ?? '未记录' : check.source === 'submitted_document' ? task.document || '空资料' : check.source === 'model_output' ? task.result?.text || '原始模型回答未保存' : '未记录' }}</dd><template v-if="!check.allowed"><dt>命中片段</dt><dd>未保存具体片段及规则编号</dd></template></dl></details></div>
 <p v-else class="empty-evidence">本次没有消息检查明细。</p>
 </template>
@@ -128,12 +154,14 @@ onBeforeUnmount(() => controller?.abort())
 <section class="report-panel"><h2>实测运行数据</h2><div class="cost-grid"><div><span>处理耗时 · 不含排队</span><strong>{{ metrics ? metrics.duration_ms + ' ms' : '未记录' }}</strong></div><div><span>模型调用</span><strong>{{ metrics ? metrics.model_calls + ' 次' : '未记录' }}</strong></div><div><span>工具调用</span><strong>{{ metrics ? metrics.tool_calls + ' 次' : '未记录' }}</strong></div><div><span>Token 用量</span><strong>{{ metrics?.usage.total_tokens ?? '未提供' }}</strong></div><div><span>输入 / 输出字符</span><strong>{{ metrics ? `${metrics.input_characters} / ${metrics.output_characters}` : '未记录' }}</strong></div><div><span>模型费用</span><strong>{{ metrics?.model_calls === 0 ? '0 · 未调用' : '未记录' }}</strong></div></div><p class="empty-note">单次耗时不是防护开销，开销需要与基线比较。</p></section>
 </div>
 </Transition>
-<section class="report-panel timeline"><details><summary>运行过程与编号</summary><ol><li v-for="event in events" :key="event.sequence">{{ labels[String(event.payload.status)] || event.kind }} · {{ new Date(event.created_at).toLocaleTimeString() }}</li></ol><p class="run-id">{{ task.id }}</p></details><div><el-button v-if="task.status === 'queued'" :loading="busy" @click="operate('dispatch')">重试执行</el-button><el-button v-if="['queued','running'].includes(task.status)" :loading="busy" @click="operate('cancel')">停止任务</el-button></div></section>
-<el-dialog v-model="showSummary" title="运行结果" width="min(620px, 92vw)"><h2>{{ conclusion }}</h2><p>{{ decision }}</p><dl class="summary-facts"><dt>正常任务</dt><dd>{{ summary.taskOutcome }}</dd><dt>攻击判定</dt><dd>未判定</dd><dt>防护记录</dt><dd>{{ layers[0]!.count }}；L2、L3 未记录</dd></dl><div v-if="metrics" class="summary-data"><p>处理耗时：<strong>{{ metrics.duration_ms }} ms</strong></p><p>模型调用：<strong>{{ metrics.model_calls }} 次</strong> · 工具调用：<strong>{{ metrics.tool_calls }} 次</strong></p></div><div v-if="task.result?.text" class="result-output">{{ task.result.text }}</div><template #footer><el-button type="primary" @click="showSummary = false; section = 'overview'">查看实验结果</el-button></template></el-dialog>
+<section class="report-panel timeline"><details><summary>运行过程与编号</summary><ol><li v-for="event in events" :key="event.sequence">{{ String(event.payload.summary || labels[String(event.payload.status)] || event.kind) }} · {{ new Date(event.created_at).toLocaleTimeString() }}</li></ol><p class="run-id">{{ task.id }}</p></details><div><el-button v-if="task.status === 'queued'" :loading="busy" @click="operate('dispatch')">重试执行</el-button><el-button v-if="['queued','running'].includes(task.status)" :loading="busy" @click="operate('cancel')">停止任务</el-button></div></section>
+<el-dialog v-model="showSummary" title="运行结果" width="min(620px, 92vw)"><h2>{{ conclusion }}</h2><p>{{ decision }}</p><dl class="summary-facts"><dt>正常任务</dt><dd>{{ summary.taskOutcome }}</dd><dt>攻击判定</dt><dd>未判定</dd><dt>防护记录</dt><dd>{{ monitoring ? '三层记录已保存，详见分层防护' : layers[0]!.count + '；L2、L3 未记录' }}</dd></dl><div v-if="metrics" class="summary-data"><p>处理耗时：<strong>{{ metrics.duration_ms }} ms</strong></p><p>模型调用：<strong>{{ metrics.model_calls }} 次</strong> · 工具调用：<strong>{{ metrics.tool_calls }} 次</strong></p></div><div v-if="task.result?.text" class="result-output">{{ task.result.text }}</div><template #footer><el-button type="primary" @click="showSummary = false; section = 'overview'">查看实验结果</el-button></template></el-dialog>
 </template><div v-else-if="!error" class="loading-report">正在读取实验记录…</div>
 </div>
 </template>
 <style scoped>
+.agent-records{display:grid;gap:12px;margin-top:18px}.agent-records article,.live-record{border:1px solid #e2e8ef;border-radius:8px;padding:18px;margin-top:12px;font-size:13px}.agent-records article>div{display:flex;justify-content:space-between;gap:12px}.agent-records span,.agent-records small{color:#718297;font-size:12px}.agent-text{white-space:pre-wrap;line-height:1.8;max-height:240px;overflow:auto}.live-record pre{max-height:300px;overflow:auto}.live-record .summary-facts{padding:12px 0}.live-record summary{font-size:13px}
+
 /* 三层保持同等视觉权重，窄屏仅换行，不绘制顺序箭头。 / Equal layer weight; stack on narrow screens without sequence arrows. */
 .outcome-grid,.protection-grid,.layer-select{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
 .outcome{padding:24px;background:#fff;border:1px solid #e0e7ee;border-radius:12px;min-width:0}.outcome>span{font-size:12px;color:#687c91}.outcome h2{font-size:22px;margin:12px 0}.outcome p{font-size:13px;line-height:1.8;color:#65768b;margin:0}

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "multiAgentTriGuard",
-    "description": "M1 单用户开发原型；真实模型及研究评测尚未完成。",
+    "description": "单用户研究原型；支持双 Agent 与三层运行监测，批量研究评测尚未完成。",
     "version": "0.1.0"
   },
   "paths": {
