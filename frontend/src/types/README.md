@@ -1,25 +1,17 @@
-# 前端专用类型
+# Frontend types
 
 `frontend/src/types/`
 
-描述界面状态和视图模型等仅在前端使用的数据。
+View models, filters, component properties and client-facing contracts.
 
-## 计划存放
+## Responsibilities and boundaries
 
-表格行视图、页面筛选条件、组件属性等类型。
+Check client representations against the backend contract as interfaces evolve.
 
-## 职责边界
+## Related modules
 
-不手工复制后端 API 类型；共享契约从 contracts/generated 引用。
+- [`contracts/generated/`](../../../contracts/generated/README.md)
 
-## 协作关系
+## Status
 
-- [`contracts/generated/`](../../../contracts/generated/README.md)：生成的接口描述。
-
-## 当前状态
-
-本目录已有 M1 基础实现或配置；未实现能力仍按上方规划推进。
-
-实现范围与限制见根目录 docs/requirements/modules.md；验证状态见 docs/development/verification.md。
-
-[返回项目说明](../../../README.md)
+See the implementation scope and recorded checks below. [Module milestones](../../../docs/requirements/modules.md) · [Verification log](../../../docs/development/verification.md) · [Project overview](../../../README.md).

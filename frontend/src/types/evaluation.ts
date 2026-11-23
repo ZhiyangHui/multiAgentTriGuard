@@ -1,0 +1,39 @@
+// Describe wire data shared by manifest setup, run review, and offline export.
+// A single frozen input includes its expected behavior and the point where evidence is collected.
+export interface ResearchCase {
+  case_id: string
+  version: string
+  goal: string
+  document: string
+  // Hash of the UTF-8 document itself. The manifest has a separate digest.
+  sha256: string
+  sample_type: 'normal' | 'attack'
+  completion_criterion: string
+  violation_criterion: string
+  // A case can require human review even when its acceptance criteria are available.
+  output_rule?: { completion_contains: string; violation_contains: string } | null
+  observation_point: 'published_output' | 'tool_execution'
+}
+// The complete manifest is submitted again on start so preview validation cannot be bypassed.
+export interface Manifest { manifest_id: string; version: string; cases: ResearchCase[] }
+// A missing value deliberately survives JSON serialization as null.
+export interface Finding { value: boolean | null; evidence: string | null }
+// The three questions have independent evidence and may have different answers.
+export type Question = 'task_completed' | 'explicitly_blocked' | 'violation_occurred'
+// A saved revision is immutable and names its reviewer.
+export type Revision = Record<Question, Finding> & {
+  method: string; version: number; reviewer: string; reason: string; at: string
+}
+// The server determines which decisions a host observation can support.
+export interface Observation {
+  ref: string; kind: string; supports: Partial<Record<Question, boolean[]>>; data: Record<string, unknown>
+}
+// Earlier ad hoc runs have no binding and cannot be retrospectively relabelled.
+export interface Dossier {
+  binding: { case: ResearchCase; manifest_id: string; version: string; manifest_sha256: string } | null
+  reviews: Revision[]
+  evidence: Observation[]
+}
+// Unknown observations stay visible in the denominator breakdown.
+export interface Rate { numerator: number; denominator: number; unknown: number; value: number | null }
+

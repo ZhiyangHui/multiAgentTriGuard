@@ -24,10 +24,7 @@ def events(
     identity=Depends(owner),
     db=Depends(session),
 ):
-    """校验任务归属后建立事件流，支持从上次收到的序号继续读取。
-
-    Authorize task access and stream events after the last received sequence.
-    """
+    """Authorize task access and stream events after the last received sequence."""
     if TaskRepository(db).get(task_id, identity) is None:
         raise HTTPException(404, "Task not found")
     # Use the furthest acknowledged sequence when both reconnect cursors are present.
@@ -36,14 +33,11 @@ def events(
             after = max(after, int(last_event_id))
         except ValueError as exc:
             raise HTTPException(422, "Invalid event ID") from exc
-    # 进入长连接之前归还请求会话的连接，后续轮询使用独立短会话。 / Release the dependency connection before holding a long-lived stream.
+    # Release the dependency connection before holding a long-lived stream.
     db.rollback()
 
     def read_batch(cursor):
-        """用短生命周期会话读取一批事件，避免长连接占用数据库连接。
-
-        Read one batch using a short-lived session so the stream does not hold a database connection.
-        """
+        """Read one batch using a short-lived session so the stream does not hold a database connection."""
         with session_factory()() as fresh:
             repo = TaskRepository(fresh)
             task = repo.get(task_id, identity)
@@ -53,10 +47,7 @@ def events(
             return batch, task.status in TERMINAL
 
     async def generate():
-        """按序发送事件，任务结束后关闭流，浏览器断开时停止轮询。
-
-        Emit ordered events until the task is terminal or the browser disconnects.
-        """
+        """Emit ordered events until the task is terminal or the browser disconnects."""
         cursor = after
         while not await request.is_disconnected():
             batch, done = await run_in_threadpool(read_batch, cursor)

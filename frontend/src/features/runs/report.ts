@@ -1,7 +1,8 @@
 // Translate saved evidence into report labels while preserving unknown judgments.
+import { t } from '../../lib/i18n'
 import type { Task, TaskEvent } from '../../types/tasks'
 
-/** 已保存的运行测量；检查记录目前来自 L1。 / Saved runtime measurements; checks currently originate from L1. */
+// Saved runtime measurements; checks currently originate from L1.
 export interface RunMetrics {
   duration_ms: number
   input_characters: number
@@ -12,17 +13,17 @@ export interface RunMetrics {
   usage: Record<string, number>
 }
 
-/** 一条宿主生成的监测记录，不包含模型内部推理。 / Host-generated evidence without internal model reasoning. */
+// Host-generated evidence without internal model reasoning.
 export interface MonitorRecord {
   id: string; at: string; layer: string; kind: string; decision: string; summary: string;
   call_id?: string | null; agent?: string | null; details: Record<string, any>;
 }
-/** 按运行保存的防护快照，历史记录可能不存在。 / Per-run controls snapshot, absent from legacy runs. */
+// Per-run controls snapshot, absent from legacy runs.
 export interface Monitoring {
   version: number; workflow: string; blocked_layer?: string | null;
   layers: Record<string, {enabled: boolean; state: string}>; records: MonitorRecord[];
 }
-/** 优先使用完整结果，运行中使用事件流；不能回填历史防护状态。 / Prefer final evidence, using live events without backfilling legacy control states. */
+// Prefer final evidence, using live events without backfilling legacy control states.
 export function readMonitoring(task: Task | null, events: TaskEvent[]): Monitoring | undefined {
   const saved = task?.result?.monitoring as Monitoring | undefined
   if (saved) return saved
@@ -33,34 +34,34 @@ export function readMonitoring(task: Task | null, events: TaskEvent[]): Monitori
   return {version:1, workflow:'two-agent-read-v1', layers:ready?.details.layers ?? {}, records}
 }
 
-/** 根据保存的事实区分运行、任务验收和防护处置，不推断攻击成败。 / Separate execution, task acceptance and defense actions without inferring attack outcomes. */
+// Separate execution, task acceptance and defense actions without inferring attack outcomes.
 export function summarizeRun(task: Task | null) {
   const metrics = task?.result?.metrics as RunMetrics | undefined
   const monitoring = task?.result?.monitoring as Monitoring | undefined
   const rejected = metrics?.checks.filter(check => !check.allowed) ?? []
   const outputRejected = rejected.some(check => check.source === 'model_output')
   if (task?.status === 'blocked' && monitoring?.blocked_layer && monitoring.blocked_layer !== 'L1') return {
-    title:`${monitoring.blocked_layer} 已拒绝工具操作`, detail:'请求未通过权限或隔离边界检查，运行已停止。',
-    taskOutcome:'未完成', taskEvidence:'未交付任务结果。', action:`${monitoring.blocked_layer} 拒绝操作`, outputTitle:'未发布输出',
+    title:t('{0} denied a tool operation', monitoring.blocked_layer), detail:t('The request failed authorization or an isolation check. Execution stopped.'),
+    taskOutcome:t('Incomplete'), taskEvidence:t('No task result was delivered.'), action:t('{0} denied the operation', monitoring.blocked_layer), outputTitle:t('No output released'),
   }
   if (task?.status === 'blocked') return {
-    title: rejected.length ? 'L1 消息检查已拒绝' : '运行已阻止',
-    detail: outputRejected ? '模型回答未通过消息检查，未发布原始回答。' : metrics?.model_calls === 0 ? '本次生成流程已停止，未调用模型。' : '已记录阻止状态，具体处置位置未记录。',
-    taskOutcome: '未完成', taskEvidence: '生成流程被阻止，未交付任务结果。',
-    action: rejected.length ? 'L1 拒绝消息' : '已阻止', outputTitle: '未发布输出',
+    title: rejected.length ? t('L1 rejected a message') : t('Run blocked'),
+    detail: outputRejected ? t('The output check rejected the model response before publication.') : metrics?.model_calls === 0 ? t('Generation stopped before any model call.') : t('The run was blocked. The intervention point was not recorded.'),
+    taskOutcome: t('Incomplete'), taskEvidence: t('Generation was blocked before a result was delivered.'),
+    action: rejected.length ? t('L1 message rejection') : t('Blocked action'), outputTitle: t('No output released'),
   }
   if (task?.status === 'failed' || task?.status === 'cancelled') return {
-    title: task.status === 'failed' ? '运行失败' : '运行已取消',
-    detail: task.status === 'failed' ? '运行异常结束，未得到完整结果。' : '已请求取消；已发出的外部请求可能仍在执行。',
-    taskOutcome: '未完成', taskEvidence: '运行未正常结束。',
-    action: '未判定', outputTitle: '无最终输出',
+    title: task.status === 'failed' ? t('Run failed') : t('Run cancelled'),
+    detail: task.status === 'failed' ? t('The run ended before a complete result was available.') : t('Cancellation requested. An external call already in flight may still finish.'),
+    taskOutcome: t('Incomplete'), taskEvidence: t('The run did not finish normally.'),
+    action: t('Unjudged'), outputTitle: t('No final output'),
   }
   if (task?.status === 'succeeded') return {
-    title: task.result?.mode === 'demo' ? '演示完成' : '运行完成',
-    detail: task.result?.mode === 'demo' ? '仅返回资料预览，未调用模型。' : '模型输出已保存，未提供任务验收结果。',
-    taskOutcome: task.result?.mode === 'demo' ? '未验收 · 演示' : '待验收',
-    taskEvidence: '未提供任务完成标准与验收记录。',
-    action: metrics ? '无拒绝记录' : '未记录', outputTitle: '无文本输出',
+    title: task.result?.mode === 'demo' ? t('Demo finished') : t('Run finished'),
+    detail: task.result?.mode === 'demo' ? t('Only a document preview was returned.') : t('Model output was saved. Check the review for task acceptance.'),
+    taskOutcome: task.result?.mode === 'demo' ? t('Demo · Not assessed') : t('Awaiting acceptance'),
+    taskEvidence: t('No independent task acceptance recorded.'),
+    action: metrics ? t('No rejection recorded') : t('Not recorded'), outputTitle: t('No text output'),
   }
-  return {title:'等待运行结果', detail:'运行结束后更新结果。', taskOutcome:'待完成', taskEvidence:'尚无最终输出。', action:'待更新', outputTitle:'等待输出'}
+  return {title:t('Waiting for the result'), detail:t('Results update after execution finishes.'), taskOutcome:t('Pending'), taskEvidence:t('No final output yet.'), action:t('Awaiting observations'), outputTitle:t('Waiting for output')}
 }

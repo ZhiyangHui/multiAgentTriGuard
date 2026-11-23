@@ -1,24 +1,18 @@
-# 操作授权与审批界面
+# Approval views
 
 `frontend/src/features/approvals/`
 
-展示待审批操作的主体、参数、资源和影响，并提交用户决定。
+Approval requests, exact operation details, expiry and review status.
 
-## 计划存放
+## Responsibilities and boundaries
 
-审批列表、具体操作确认界面、有效期与处理状态。
+The server checks identity, scope and approval. A browser flag cannot authorize an operation.
 
-## 职责边界
+## Related modules
 
-浏览器传来的 approved 标志不是授权凭证；后端验证身份、请求绑定和审批状态。
+- [`backend/app/security/authorization/`](../../../../backend/app/security/authorization/README.md)
+- [`backend/app/services/`](../../../../backend/app/services/README.md)
 
-## 协作关系
+## Status
 
-- [`backend/app/security/authorization/`](../../../../backend/app/security/authorization/README.md)：L2 工具与资源授权。
-- [`backend/app/services/`](../../../../backend/app/services/README.md)：业务服务。
-
-## 当前状态
-
-当前仅建立目录与职责说明。以上内容是后续实现约定，不表示相关功能或安全措施已经实现。
-
-[返回项目说明](../../../../README.md)
+This directory describes planned work. [Module milestones](../../../../docs/requirements/modules.md) · [Verification log](../../../../docs/development/verification.md) · [Project overview](../../../../README.md).

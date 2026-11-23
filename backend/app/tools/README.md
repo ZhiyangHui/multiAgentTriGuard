@@ -1,31 +1,21 @@
-# 工具定义与唯一调用网关
+# Tool gateway
 
 `backend/app/tools/`
 
-登记工具描述和参数契约，将所有工具请求统一送入授权及隔离执行流程。
+Tool definitions, argument validation, request identifiers, dispatch and results.
 
-## 计划存放
+## Responsibilities and boundaries
 
-显式工具注册表、参数校验、请求标识、调用网关与结果封装。
+All real operations pass through host authorization and the isolated tool runner.
 
-## 职责边界
+## Related modules
 
-不在 Agent 可直接调用的函数中执行文件或网络副作用；实际实现位于隔离 tool_runner。
+- [`workers/tool_runner/tools/`](../../../workers/tool_runner/tools/README.md)
+- [`backend/app/security/authorization/`](../security/authorization/README.md)
+- [`backend/app/security/sandbox/`](../security/sandbox/README.md)
 
-## 协作关系
+gateway.py validates tool arguments, authorizes the host role and records the L2 decision before isolated dispatch. A denial prevents execution and isolation failure never falls back to the host.
 
-- [`workers/tool_runner/tools/`](../../../workers/tool_runner/tools/README.md)：工具实际实现。
-- [`backend/app/security/authorization/`](../security/authorization/README.md)：L2 工具与资源授权。
-- [`backend/app/security/sandbox/`](../security/sandbox/README.md)：L3 隔离环境管理。
+## Status
 
-## 当前状态
-
-本目录已有 M1 基础实现或配置；未实现能力仍按上方规划推进。
-
-实现范围与限制见根目录 docs/requirements/modules.md；验证状态见 docs/development/verification.md。
-
-[返回项目说明](../../../README.md)
-
-## 双 Agent 最小闭环（2026-10-12）
-
-gateway.py 校验参数、按宿主角色授权并记录 L2 决定；授权通过后提交受限工具执行。拒绝调用不触达工具，隔离失败无宿主回退。
+See the implementation scope and recorded checks below. [Module milestones](../../../docs/requirements/modules.md) · [Verification log](../../../docs/development/verification.md) · [Project overview](../../../README.md).

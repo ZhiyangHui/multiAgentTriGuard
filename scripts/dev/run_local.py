@@ -1,8 +1,5 @@
 # The launcher owns the API, worker, and frontend child processes for this session.
-"""启动本地开发服务；默认沿用 .env，--demo 可免模型费用验证流程。
-
-Start local services using .env; --demo validates the flow without model charges.
-"""
+"""Start local services using .env; --demo validates the flow without model charges."""
 
 import argparse
 import os
@@ -19,32 +16,26 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def wait_http(url, processes, timeout=60):
-    """等待页面可访问，同时检查子进程是否提前退出。
-
-    Wait for HTTP readiness while detecting early child-process exits.
-    """
-    # 本机健康检查不能经过系统代理。 / Keep loopback health checks off system proxies.
+    """Wait for HTTP readiness while detecting early child-process exits."""
+    # Keep loopback health checks off system proxies.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if any(process.poll() is not None for process in processes):
-            raise RuntimeError("服务提前退出，请查看 .runtime 中的日志。")
+            raise RuntimeError("A service exited early. Check the logs in .runtime/.")
         try:
             with opener.open(url, timeout=2) as response:
                 if response.status == 200:
                     return
         except (OSError, TimeoutError):
             time.sleep(0.5)
-    raise RuntimeError(f"等待服务超时：{url}")
+    raise RuntimeError(f"Service startup timed out: {url}")
 
 
 def main():
-    """检查环境、迁移数据库并监管三个服务，退出时只清理本次子进程。
-
-    Check prerequisites, migrate the database, and supervise this run's three services.
-    """
+    """Check prerequisites, migrate the database, and supervise this run's three services."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--demo", action="store_true", help="使用演示模式，不调用云端模型")
+    parser.add_argument("--demo", action="store_true", help="Run the demo without cloud model calls")
     args = parser.parse_args()
     os.chdir(ROOT)
     env = os.environ.copy()
@@ -52,19 +43,18 @@ def main():
         env["TRIGUARD_PROVIDER_MODE"] = "demo"
     pnpm = shutil.which("pnpm")
     if not pnpm or not shutil.which("docker"):
-        raise RuntimeError("请先安装 pnpm 和 Docker，并启动 Docker Desktop。")
+        raise RuntimeError("Install pnpm and Docker, then start Docker Desktop.")
     if not (ROOT / ".env").is_file():
-        raise RuntimeError("请先根据 .env.example 创建 .env 并填写配置。")
-    # 防止误连其他项目的服务，也让启动结果可以明确验证。
+        raise RuntimeError("Create .env from .env.example and configure the required settings.")
     # Reject occupied ports rather than accidentally reusing another project's services.
     for port in (8000, 5173):
         with socket.socket() as probe:
-            # 忽略旧连接的 TIME_WAIT，但仍拒绝活动监听。 / Allow TIME_WAIT reuse while rejecting active listeners.
+            # Allow TIME_WAIT reuse while rejecting active listeners.
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
                 probe.bind(("127.0.0.1", port))
             except OSError:
-                raise RuntimeError(f"端口 {port} 已占用，请先停止已有服务。") from None
+                raise RuntimeError(f"Port {port} is already in use. Stop the existing service first.") from None
     subprocess.run(
         ["docker", "info"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True
     )
@@ -160,14 +150,13 @@ def main():
         wait_http("http://127.0.0.1:8000/api/health/live", processes)
         wait_http("http://127.0.0.1:5173", processes)
         print(
-            "前端：http://127.0.0.1:5173\n直接打开页面创建实验任务。日志：.runtime/\n按 Ctrl+C 停止应用；数据库和 Redis 保留运行。",
+            "Frontend: http://127.0.0.1:5173\nOpen the page to create a task. Logs: .runtime/\nPress Ctrl+C to stop the application. PostgreSQL and Redis stay running.",
             flush=True,
         )
         while all(process.poll() is None for process in processes):
             time.sleep(1)
-        raise RuntimeError("服务已退出，请查看 .runtime 中的日志。")
+        raise RuntimeError("A service exited. Check the logs in .runtime/.")
     finally:
-        # 每个服务使用独立进程组，避免前端启动器遗留后台子进程。
         # Separate process groups allow cleanup of launcher children as well as direct processes.
         for process in processes:
             try:
@@ -188,7 +177,7 @@ if __name__ == "__main__":
     try:
         main()
     except KeyboardInterrupt:
-        print("应用已停止，数据库数据保留。")
+        print("Application stopped. Database records retained.")
     except (RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
-        print(f"启动失败：{exc}", file=sys.stderr)
+        print(f"Startup failed: {exc}", file=sys.stderr)
         sys.exit(1)

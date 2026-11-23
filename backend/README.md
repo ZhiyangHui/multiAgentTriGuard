@@ -1,31 +1,23 @@
-# 后端应用
+# Backend application
 
 `backend/`
 
-提供 API、业务协调、Agent 编排、防护控制和持久化访问。
+Application code, service configuration and startup dependencies.
 
-## 计划存放
+## Responsibilities and boundaries
 
-应用源码，以及后续选定框架后的依赖与启动配置。
+Keep domain services in the modular application and tool side effects in the isolated runtime.
 
-## 职责边界
+## Subdirectories
 
-保持模块化单体的清晰边界；真正的工具副作用放到受控执行环境。
+- [`backend/app/`](app/README.md)
 
-## 子目录
+## Related modules
 
-- [`backend/app/`](app/README.md)：后端业务源码。
+- [`workers/`](../workers/README.md)
+- [`database/`](../database/README.md)
+- [`tests/integration/`](../tests/integration/README.md)
 
-## 协作关系
+## Status
 
-- [`workers/`](../workers/README.md)：后台与隔离执行程序。
-- [`database/`](../database/README.md)：数据库结构与初始化资源。
-- [`tests/integration/`](../tests/integration/README.md)：集成测试。
-
-## 当前状态
-
-本目录已有 M1 基础实现或配置；未实现能力仍按上方规划推进。
-
-实现范围与限制见根目录 docs/requirements/modules.md；验证状态见 docs/development/verification.md。
-
-[返回项目说明](../README.md)
+See the implementation scope and recorded checks below. [Module milestones](../docs/requirements/modules.md) · [Verification log](../docs/development/verification.md) · [Project overview](../README.md).

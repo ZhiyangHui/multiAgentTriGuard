@@ -1,28 +1,22 @@
-# 评估逻辑正确性测试
+# Evaluation tests
 
 `tests/evaluation/`
 
-验证实验组合、独立结果判定与指标计算是否符合研究定义。
+Known outcomes, zero denominators, missing evidence and reproducible statistics.
 
-## 计划存放
+## Responsibilities and boundaries
 
-已知结果用例、分母为零、失败/不可判定处理及统计复现测试。
+Exercise the evaluator itself. An attempted action alone does not establish a successful violation.
 
-## 职责边界
+## Related modules
 
-此处测试评估器，不存放整套生产评估实现；不能把模型尝试违规直接计为实际成功。
+- [`docs/evaluation/`](../../docs/evaluation/README.md)
+- [`configs/experiments/`](../../configs/experiments/README.md)
+- [`datasets/manifests/`](../../datasets/manifests/README.md)
 
-## 协作关系
+## Status
 
-- [`docs/evaluation/`](../../docs/evaluation/README.md)：研究实验与指标。
-- [`configs/experiments/`](../../configs/experiments/README.md)：可复现实验配置。
-- [`datasets/manifests/`](../../datasets/manifests/README.md)：数据集版本与划分清单。
-
-## 当前状态
-
-当前仅建立目录与职责说明。以上内容是后续实现约定，不表示相关功能或安全措施已经实现。
-
-[返回项目说明](../../README.md)
+The tests cover answer classification and denominators for the offline metrics. [Module milestones](../../docs/requirements/modules.md) · [Verification log](../../docs/development/verification.md) · [Project overview](../../README.md).
 
 ## Offline evaluation implemented
 

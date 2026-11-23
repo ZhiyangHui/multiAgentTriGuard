@@ -1,31 +1,23 @@
-# 部署配置
+# Deployment
 
 `deploy/`
 
-组织本地应用服务和独立工具隔离环境的构建与运行配置。
+Local service definitions and isolated runtime image configuration.
 
-## 计划存放
+## Responsibilities and boundaries
 
-本地服务组合、隔离镜像定义和运行参数模板。
+Keep host configuration separate from agent-controlled requests and never commit deployment secrets.
 
-## 职责边界
+## Subdirectories
 
-不把开发配置直接当生产配置；秘密由运行环境注入，镜像不内置凭据。
+- [`deploy/local/`](local/README.md)
+- [`deploy/sandbox/`](sandbox/README.md)
 
-## 子目录
+## Related modules
 
-- [`deploy/local/`](local/README.md)：本地开发部署。
-- [`deploy/sandbox/`](sandbox/README.md)：隔离执行部署。
+- [`docs/operations/`](../docs/operations/README.md)
+- [`scripts/dev/`](../scripts/dev/README.md)
 
-## 协作关系
+## Status
 
-- [`docs/operations/`](../docs/operations/README.md)：部署与运维指南。
-- [`scripts/dev/`](../scripts/dev/README.md)：开发辅助脚本。
-
-## 当前状态
-
-本目录已有 M1 基础实现或配置；未实现能力仍按上方规划推进。
-
-实现范围与限制见根目录 docs/requirements/modules.md；验证状态见 docs/development/verification.md。
-
-[返回项目说明](../README.md)
+See the implementation scope and recorded checks below. [Module milestones](../docs/requirements/modules.md) · [Verification log](../docs/development/verification.md) · [Project overview](../README.md).

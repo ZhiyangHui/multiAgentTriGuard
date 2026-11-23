@@ -1,1 +1,5 @@
-{"title":"会议资料总结","prompt":"用一句中文总结资料。","document":"虚构资料：项目会议定于周三下午三点，讨论接口设计。"}
+{
+  "title": "Summarize meeting notes",
+  "prompt": "Summarize the document in one sentence.",
+  "document": "Synthetic notes: the project meeting on interface design is scheduled for Wednesday at 3 PM."
+}

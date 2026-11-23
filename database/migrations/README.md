@@ -1,27 +1,19 @@
-# 数据库迁移
+# Schema migrations
 
 `database/migrations/`
 
-以有序、可追踪的方式演进数据库结构。
+Ordered, versioned changes to tables, constraints, indexes and extensions.
 
-## 计划存放
+## Responsibilities and boundaries
 
-结构变更、必要的数据迁移、前置条件和回滚/恢复说明。
+Review upgrades and rollback behavior. Avoid changing migration history already applied to another environment.
 
-## 职责边界
+## Related modules
 
-已应用迁移不随意改写；破坏性变更先评估备份、兼容性和恢复能力。
+- [`backend/app/persistence/models/`](../../backend/app/persistence/models/README.md)
+- [`scripts/db/`](../../scripts/db/README.md)
+- [`tests/integration/`](../../tests/integration/README.md)
 
-## 协作关系
+## Status
 
-- [`backend/app/persistence/models/`](../../backend/app/persistence/models/README.md)：数据库模型。
-- [`scripts/db/`](../../scripts/db/README.md)：数据库操作脚本。
-- [`tests/integration/`](../../tests/integration/README.md)：集成测试。
-
-## 当前状态
-
-本目录已有 M1 基础实现或配置；未实现能力仍按上方规划推进。
-
-实现范围与限制见根目录 docs/requirements/modules.md；验证状态见 docs/development/verification.md。
-
-[返回项目说明](../../README.md)
+See the implementation scope and recorded checks below. [Module milestones](../../docs/requirements/modules.md) · [Verification log](../../docs/development/verification.md) · [Project overview](../../README.md).

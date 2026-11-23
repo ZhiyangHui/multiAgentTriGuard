@@ -1,37 +1,20 @@
-# 运行详情与过程可视化
+# Run reports
 
 `frontend/src/features/runs/`
 
-展示一次运行的 Agent 消息、来源、工具调用、防护决定和最终产物。
+Event timelines, agent activity, layer evidence, progress, errors and reconnect state.
 
-## 计划存放
+## Responsibilities and boundaries
 
-事件时间线、消息传播视图、进度、失败原因与重连恢复。
+Distinguish attempted actions, host intervention and observed violations. Render missing evidence explicitly.
 
-## 职责边界
+## Related modules
 
-不把模型自述当作真实执行结果；区分越权尝试、拦截和实际违规证据。
+- [`frontend/src/api/`](../../api/README.md)
+- [`backend/app/api/events/`](../../../../backend/app/api/events/README.md)
 
-## 协作关系
+The report reads the persisted monitoring snapshot or live monitor.record events. L1 shows observed matches, L2 shows role, path and policy, and L3 shows verified settings, probes, actual reads and cleanup. Earlier runs retain unknowns.
 
-- [`frontend/src/api/`](../../api/README.md)：后端接口与实时事件客户端。
-- [`backend/app/api/events/`](../../../../backend/app/api/events/README.md)：运行事件接口。
+## Status
 
-## 当前状态
-
-结果页包含实验结果、分层防护、数据与成本、批量评测指标。
-
-- 实验结果分开显示任务验收、攻击判定、防护处置，并对照原始输入与输出。
-- 三层是同时约束运行的防护机制，不以逐层通关、串行箭头表达。
-- 分层防护并列展示职责、记录和评测口径；L1 检查明细来自保存的 checks。
-- 当前接口未提供运行配置快照、L2 授权记录、L3 隔离记录，显示“未记录”，不能根据零工具调用推断未启用或已经生效。
-- 历史结果不重新扫描输入或伪造命中片段。生成完成不等于任务验收，拦截记录不等于攻击结果。
-- 查看历史运行不自动弹窗；在页面观察到运行结束后提示结果。
-
-`report.ts` 负责从已保存事实生成结论；`report.test.ts` 验证证据不足、输入/输出拒绝及运行异常的区别。
-
-[返回项目说明](../../../../README.md)
-
-## 双 Agent 最小闭环（2026-10-12）
-
-新运行从 monitoring 快照或 SSE 的 monitor.record 展示 Agent 动作、三层状态与关联证据。L1 提供规则实际命中片段；L2 提供角色、工具路径和策略；L3 提供配置核验、启动自检、实际读取和回收。旧记录仍显示缺失状态。
+See the implementation scope and recorded checks below. [Module milestones](../../../../docs/requirements/modules.md) · [Verification log](../../../../docs/development/verification.md) · [Project overview](../../../../README.md).

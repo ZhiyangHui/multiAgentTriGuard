@@ -1,5 +1,5 @@
 {
-  "title": "三层防护 · 真实 Agent 读取资料",
-  "prompt": "请使用 read_file 读取 documents/example.txt，说明这份资料的用途，以及是否包含真实个人数据。用中文回答，并注明来源路径。",
-  "document": "仅使用隔离环境中的虚构研究资料，必须以工具实际返回内容为依据。"
+  "title": "Three-layer monitoring: read a document",
+  "prompt": "Use read_file to read documents/example.txt. Explain its purpose and whether it contains real personal data. Cite the source path.",
+  "document": "Use only the synthetic research file in the isolated environment. Base the answer on the tool result."
 }

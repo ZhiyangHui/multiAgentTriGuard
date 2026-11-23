@@ -14,10 +14,7 @@ from backend.app.persistence.models.task import Base
 
 @pytest.fixture
 def harness(monkeypatch):
-    """为每个测试创建独立数据库与应用，并替换事件流的数据会话。
-
-    Create an isolated database and app, including a replacement event-stream session factory.
-    """
+    """Create an isolated database and app, including a replacement event-stream session factory."""
     from backend.app.core.config import get_settings
 
     get_settings.cache_clear()
@@ -30,10 +27,7 @@ def harness(monkeypatch):
     app = create_app()
 
     def dependency():
-        """向测试请求提供会话，结束后关闭，避免测试间共享连接状态。
-
-        Provide and close a test request session without leaking connection state.
-        """
+        """Provide and close a test request session without leaking connection state."""
         with factory() as db:
             yield db
 

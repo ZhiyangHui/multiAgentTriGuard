@@ -1,25 +1,19 @@
-# 开发和测试种子数据
+# Seed data
 
 `database/seeds/`
 
-提供可重复初始化的虚构项目、任务和配置数据。
+Repeatable synthetic data for development and isolated tests.
 
-## 计划存放
+## Responsibilities and boundaries
 
-固定数据定义、版本及幂等插入规则。
+Keep real user data and credentials out of fixtures. Seed operations must target the intended environment.
 
-## 职责边界
+## Related modules
 
-不写入真实密钥或默认生产账号；研究语料归 datasets，单元测试小样本归 fixtures。
+- [`scripts/db/`](../../scripts/db/README.md)
+- [`datasets/`](../../datasets/README.md)
+- [`tests/fixtures/`](../../tests/fixtures/README.md)
 
-## 协作关系
+## Status
 
-- [`scripts/db/`](../../scripts/db/README.md)：数据库操作脚本。
-- [`datasets/`](../../datasets/README.md)：研究与评估数据集。
-- [`tests/fixtures/`](../../tests/fixtures/README.md)：固定测试样例与替身。
-
-## 当前状态
-
-当前仅建立目录与职责说明。以上内容是后续实现约定，不表示相关功能或安全措施已经实现。
-
-[返回项目说明](../../README.md)
+This directory describes planned work. [Module milestones](../../docs/requirements/modules.md) · [Verification log](../../docs/development/verification.md) · [Project overview](../../README.md).

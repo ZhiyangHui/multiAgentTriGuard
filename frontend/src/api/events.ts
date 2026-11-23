@@ -1,29 +1,23 @@
 // Decode a streaming UTF-8 response into complete, ordered task events.
+import { t } from '../lib/i18n'
 import type { TaskEvent } from '../types/tasks'
-/**
- * 读取一帧 SSE 的数据字段；心跳无数据时返回空值。
- * Read the data fields from an SSE frame; return null for data-free heartbeats.
- */
+// Read the data fields from an SSE frame; return null for data-free heartbeats.
 export function parseFrame(frame: string): TaskEvent | null {
   const lines = frame.split('\n')
   const data = lines.filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n')
   if (!data) return null
   return JSON.parse(data) as TaskEvent
 }
-/**
- * 从指定序号接收任务事件，由调用方控制取消和重连。
- * Read task events after a sequence; the caller controls cancellation and reconnection.
- */
+// Read task events after a sequence; the caller controls cancellation and reconnection.
 export async function streamEvents(id: string, after: number, signal: AbortSignal, receive: (event: TaskEvent) => void) {
   const response = await fetch(`/api/tasks/${id}/events?after=${after}`, { signal })
-  if (!response.ok || !response.body) throw new Error(`进度连接失败 (${response.status})`)
+  if (!response.ok || !response.body) throw new Error(t('Progress connection failed ({0})', response.status))
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
   try {
     while (true) {
       const { value, done } = await reader.read()
-      // 网络分块不等于事件边界，保留未完成文本并持续解码 UTF-8。
       // Network chunks are not event boundaries; retain partial text and decode UTF-8 incrementally.
       buffer += decoder.decode(value, { stream: !done })
       let match: RegExpExecArray | null
@@ -35,7 +29,6 @@ export async function streamEvents(id: string, after: number, signal: AbortSigna
       }
       if (done) break
     }
-  // 无论完成还是异常都释放读取锁，让连接资源可以回收。
   // Release the reader lock on completion or failure so connection resources can be reclaimed.
   } finally { reader.releaseLock() }
 }

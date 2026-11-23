@@ -11,10 +11,7 @@ depends_on = None
 
 
 def upgrade():
-    """启用向量扩展并创建任务、事件表及约束。
-
-    Enable the vector extension and create task/event tables and constraints.
-    """
+    """Enable the vector extension and create task/event tables and constraints."""
     op.execute("CREATE EXTENSION IF NOT EXISTS vector")
     op.create_table(
         "tasks",
@@ -49,11 +46,8 @@ def upgrade():
 
 
 def downgrade():
-    """撤销本次业务表，保留可能被其他应用使用的向量扩展。
-
-    Remove these tables while preserving the potentially shared vector extension.
-    """
+    """Remove these tables while preserving the potentially shared vector extension."""
     # Drop the referencing table before the tasks it points to.
     op.drop_table("task_events")
     op.drop_table("tasks")
-    # 保留扩展，避免影响同一数据库中的其他使用者。 / Keep the extension: other applications may depend on it.
+    # Keep the extension: other applications may depend on it.

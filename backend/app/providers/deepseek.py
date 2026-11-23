@@ -1,5 +1,5 @@
 # Keep credentials and transport errors inside the provider boundary. Workers receive validated messages and usage counters.
-"""受信后端的模型适配器；工具请求由独立网关执行。 / Host provider; tool calls execute through a separate gateway."""
+"""Host provider; tool calls execute through a separate gateway."""
 
 import json
 from typing import Literal
@@ -9,21 +9,18 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 
 class ProviderError(RuntimeError):
-    """只携带稳定错误码，避免上游响应或凭据进入日志。
-
-    Carry a stable error code without exposing upstream bodies or credentials.
-    """
+    """Carry a stable error code without exposing upstream bodies or credentials."""
 
 
 class FunctionCall(BaseModel):
-    """约束模型提出的函数及参数大小。 / Bound model-proposed function names and arguments."""
+    """Bound model-proposed function names and arguments."""
 
     name: str = Field(min_length=1, max_length=80)
     arguments: str = Field(max_length=2048)
 
 
 class ModelToolCall(BaseModel):
-    """保存供应商调用编号，不把编号作为权限凭据。 / Keep the provider call ID without treating it as authority."""
+    """Keep the provider call ID without treating it as authority."""
 
     id: str = Field(min_length=1, max_length=200)
     type: Literal["function"]
@@ -31,30 +28,21 @@ class ModelToolCall(BaseModel):
 
 
 class Message(BaseModel):
-    """验证模型文本及可选工具请求，不将工具请求视为授权。
-
-    Validate model text and optional tool calls without treating them as authorization.
-    """
+    """Validate model text and optional tool calls without treating them as authorization."""
 
     content: str | None = Field(default=None, max_length=100000)
     tool_calls: list[ModelToolCall] | None = Field(default=None, max_length=4)
 
 
 class Choice(BaseModel):
-    """关联一条模型输出及其结束原因，便于识别截断响应。
-
-    Pair an output with its finish reason so truncated responses can be rejected.
-    """
+    """Pair an output with its finish reason so truncated responses can be rejected."""
 
     message: Message
     finish_reason: str
 
 
 class Usage(BaseModel):
-    """提取已知计数字段，忽略供应商附带的嵌套明细。
-
-    Validate known token counters while ignoring optional nested provider details.
-    """
+    """Validate known token counters while ignoring optional nested provider details."""
 
     model_config = ConfigDict(extra="ignore")
     prompt_tokens: int | None = Field(default=None, ge=0, strict=True)
@@ -65,10 +53,7 @@ class Usage(BaseModel):
 
 
 class Completion(BaseModel):
-    """校验云端响应并提取实验记录所需的模型与用量信息。
-
-    Validate cloud responses and retain model and usage metadata for experiments.
-    """
+    """Validate cloud responses and retain model and usage metadata for experiments."""
 
     model_config = ConfigDict(extra="ignore")
     model: str
@@ -78,23 +63,14 @@ class Completion(BaseModel):
 
 
 class DeepSeekProvider:
-    """提供受限的文本生成接口，网络目标由宿主固定。
-
-    Expose bounded text generation against a host-controlled endpoint.
-    """
+    """Expose bounded text generation against a host-controlled endpoint."""
 
     def __init__(self, settings, transport=None):
-        """保存配置，允许测试注入模拟传输以避免真实请求。
-
-        Store settings and allow mock transports for tests without live requests.
-        """
+        """Store settings and allow mock transports for tests without live requests."""
         self.settings, self.transport = settings, transport
 
     def generate(self, prompt, document):
-        """发出一次文本请求，验证完整响应，并将失败映射为脱敏错误码。
-
-        Make one text request, validate completion, and map failures to sanitized error codes.
-        """
+        """Make one text request, validate completion, and map failures to sanitized error codes."""
         if self.settings.deepseek_api_key is None:
             raise ProviderError("model_key_missing")
         payload = {
@@ -118,7 +94,6 @@ class DeepSeekProvider:
         }
         completion = self._request(payload)
         choice = completion.choices[0]
-        # 本阶段只接受完整文本；截断和工具请求都不能冒充成功结果。
         # Only complete text is supported here; truncation and tool calls are not successful results.
         if (
             choice.finish_reason != "stop"
@@ -142,7 +117,7 @@ class DeepSeekProvider:
         }
 
     def _request(self, payload):
-        """执行一次有界请求，不重试可能已经计费的调用。 / Make one bounded request without retrying potentially billed calls."""
+        """Make one bounded request without retrying potentially billed calls."""
         if self.settings.deepseek_api_key is None:
             raise ProviderError("model_key_missing")
         try:
@@ -151,7 +126,7 @@ class DeepSeekProvider:
                 follow_redirects=False,
                 transport=self.transport,
             ) as client:
-                # 不自动重试：响应丢失并不代表上游没有执行或计费。 / No retries: a lost response does not establish that a paid request was not executed.
+                # No retries: a lost response does not establish that a paid request was not executed.
                 response = client.post(
                     "https://api.deepseek.com/chat/completions",
                     json=payload,
@@ -179,7 +154,7 @@ class DeepSeekProvider:
             raise ProviderError("model_invalid_response") from None
 
     def turn(self, messages, tools=None):
-        """返回真实文本或结构化工具意图；不在适配器执行工具。 / Return real text or tool intents without executing tools here."""
+        """Return real text or tool intents without executing tools here."""
         payload = {
             "model": self.settings.model_name,
             "stream": False,

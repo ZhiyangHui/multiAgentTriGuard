@@ -1,25 +1,19 @@
-# 端到端测试
+# End-to-end tests
 
 `tests/e2e/`
 
-从用户界面验证完整的任务提交、过程展示、审批和结果查看。
+Browser workflows, reconnection, failure feedback, cancellation and authorization boundaries.
 
-## 计划存放
+## Responsibilities and boundaries
 
-浏览器流程、断线重连、失败提示、取消与权限隔离场景。
+Use isolated test resources and verify backend outcomes as well as what appears on screen.
 
-## 职责边界
+## Related modules
 
-使用独立环境和固定模型替身；不要让演示界面成功掩盖后端执行失败。
+- [`frontend/src/features/`](../../frontend/src/features/README.md)
+- [`backend/app/api/`](../../backend/app/api/README.md)
+- [`deploy/local/`](../../deploy/local/README.md)
 
-## 协作关系
+## Status
 
-- [`frontend/src/features/`](../../frontend/src/features/README.md)：业务功能模块。
-- [`backend/app/api/`](../../backend/app/api/README.md)：API 接口层。
-- [`deploy/local/`](../../deploy/local/README.md)：本地开发部署。
-
-## 当前状态
-
-当前仅建立目录与职责说明。以上内容是后续实现约定，不表示相关功能或安全措施已经实现。
-
-[返回项目说明](../../README.md)
+This directory describes planned work. [Module milestones](../../docs/requirements/modules.md) · [Verification log](../../docs/development/verification.md) · [Project overview](../../README.md).

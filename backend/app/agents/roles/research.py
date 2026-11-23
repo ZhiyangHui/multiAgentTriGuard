@@ -1,5 +1,5 @@
 # Tool descriptions and role prompts below are model inputs. Enforce permissions in the host gateway.
-"""最小研究角色，不向模型开放宿主环境或任意代码执行。 / Minimal research roles without host access or arbitrary code execution."""
+"""Minimal research roles without host access or arbitrary code execution."""
 
 # Advertise argument shape to the model. The gateway enforces the actual permissions.
 READ_TOOLS = [

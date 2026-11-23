@@ -6,33 +6,21 @@ from backend.app.persistence.models.task import Event, Task, now
 
 
 class TaskRepository:
-    """封装任务存储；事务由调用方提交，状态与事件一起生效。
-
-    Encapsulate task storage; callers commit state changes and events in one transaction.
-    """
+    """Encapsulate task storage; callers commit state changes and events in one transaction."""
 
     def __init__(self, session):
-        """复用调用方会话，使多个操作可以放在同一事务内。
-
-        Use the caller-owned session so related operations share a transaction.
-        """
+        """Use the caller-owned session so related operations share a transaction."""
         self.session = session
 
     def add_event(self, task, kind, payload):
-        """推进任务事件序号并登记事件，尚不提交事务。
-
-        Advance the task sequence and stage an event without committing.
-        """
+        """Advance the task sequence and stage an event without committing."""
         task.event_sequence += 1
         self.session.add(
             Event(task_id=task.id, sequence=task.event_sequence, kind=kind, payload=payload)
         )
 
     def create(self, owner, data):
-        """创建任务并登记排队事件，刷新后即可使用任务编号。
-
-        Create a task and queue event, flushing to make the task ID available.
-        """
+        """Create a task and queue event, flushing to make the task ID available."""
         task = Task(owner=owner, **data.model_dump())
         self.session.add(task)
         self.session.flush()
@@ -40,20 +28,14 @@ class TaskRepository:
         return task
 
     def get(self, task_id, owner=None):
-        """按编号查询任务，可附加主体过滤来限制可见范围。
-
-        Find a task by ID, optionally restricting access to an owner.
-        """
+        """Find a task by ID, optionally restricting access to an owner."""
         query = select(Task).where(Task.id == task_id)
         if owner is not None:
             query = query.where(Task.owner == owner)
         return self.session.scalar(query)
 
     def list(self, owner, limit=50):
-        """返回指定主体最近的有限数量任务。
-
-        Return a bounded list of recent tasks for the specified owner.
-        """
+        """Return a bounded list of recent tasks for the specified owner."""
         return list(
             self.session.scalars(
                 select(Task)
@@ -64,10 +46,7 @@ class TaskRepository:
         )
 
     def events(self, task_id, after=0):
-        """按序读取游标之后的事件，限制批量大小以控制内存使用。
-
-        Read a bounded, ordered batch of events after the cursor.
-        """
+        """Read a bounded, ordered batch of events after the cursor."""
         return list(
             self.session.scalars(
                 select(Event)
@@ -78,12 +57,8 @@ class TaskRepository:
         )
 
     def transition(self, task_id, before, after, result=None, error_code=None):
-        """仅在旧状态匹配时更新任务；竞争失败返回 False，不追加事件。
-
-        Update only when the expected state matches; return False without an event on contention.
-        """
+        """Update only when the expected state matches; return False without an event on contention."""
         validate_transition(Status(before), Status(after))
-        # 把旧状态写进更新条件，避免两个 Worker 同时领取或覆盖取消结果。
         # Match the previous state in SQL to prevent duplicate claims and overwriting cancellation.
         changed = self.session.execute(
             update(Task)
@@ -93,7 +68,6 @@ class TaskRepository:
         ).rowcount
         if not changed:
             return False
-        # 更新绕过了 ORM 的对象同步，先清除缓存再读取新状态并登记事件。
         # Expire cached objects after the conditional SQL update before recording its event.
         self.session.expire_all()
         task = self.get(task_id)
@@ -101,7 +75,7 @@ class TaskRepository:
         return True
 
     def record_monitor(self, task_id, payload):
-        """在运行状态内原子分配事件序号，取消后停止产生新操作。 / Allocate event sequence atomically while running; stop new work after cancellation."""
+        """Allocate event sequence atomically while running; stop new work after cancellation."""
         sequence = self.session.scalar(
             update(Task)
             .where(Task.id == task_id, Task.status == Status.RUNNING)

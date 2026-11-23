@@ -1,24 +1,18 @@
-# 应用配置
+# Application configuration
 
 `configs/app/`
 
-描述服务级非敏感参数和后端选择。
+Service defaults, runtime parameters and environment-specific overrides.
 
-## 计划存放
+## Responsibilities and boundaries
 
-超时、资源预算、日志级别、服务地址的示例和环境区分。
+Use validated settings and load credentials separately.
 
-## 职责边界
+## Related modules
 
-配置不能任意加载代码；真实凭据由独立秘密注入机制提供。
+- [`backend/app/core/`](../../backend/app/core/README.md)
+- [`deploy/local/`](../../deploy/local/README.md)
 
-## 协作关系
+## Status
 
-- [`backend/app/core/`](../../backend/app/core/README.md)：应用公共基础设施。
-- [`deploy/local/`](../../deploy/local/README.md)：本地开发部署。
-
-## 当前状态
-
-当前仅建立目录与职责说明。以上内容是后续实现约定，不表示相关功能或安全措施已经实现。
-
-[返回项目说明](../../README.md)
+This directory describes planned work. [Module milestones](../../docs/requirements/modules.md) · [Verification log](../../docs/development/verification.md) · [Project overview](../../README.md).

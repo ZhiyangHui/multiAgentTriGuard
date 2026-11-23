@@ -1,4 +1,5 @@
 # Manage per-run Docker isolation; never execute a failed sandbox request on the host.
+import hashlib
 import json
 import subprocess
 import uuid
@@ -10,29 +11,37 @@ class SandboxToolDenied(RuntimeError):
     """The tool runtime rejected out-of-scope access."""
 
 
+# Only the trusted loader can write this private memory filesystem. Tools run as nobody.
+CASE_DIR = "/workspace/documents/imported"
+CASE_PATH = "documents/imported/source.txt"
+CASE_TMPFS = "rw,noexec,nosuid,nodev,size=1m,mode=0755,uid=0,gid=0"
+
+
 class DockerSession:
     """Keep one confined container per run without host mounts or model credentials."""
 
-    def __init__(self, image="triguard-tools:local", timeout=10, audit=None):
+    def __init__(self, image="triguard-tools:local", timeout=10, audit=None, *, document=None):
         """Fix host-owned configuration and container identity."""
         self.image, self.timeout, self.audit = image, timeout, audit
+        self.document = document
+        self.input_path = CASE_PATH if document is not None else None
         self.name = "triguard-" + uuid.uuid4().hex
         self.active = False
         self.created = False
         self.evidence = {}
 
-    def command(self, args, data=None):
+    def command(self, args, data=None, *, max_output=40000):
         """Run bounded Docker commands without a shell."""
         try:
             process = subprocess.run(
                 ["docker", *args],
                 input=data,
-                text=True,
+                encoding="utf-8",
                 capture_output=True,
                 timeout=self.timeout,
                 check=False,
             )
-            if process.returncode or len(process.stdout) > 40000:
+            if process.returncode or len(process.stdout) > max_output:
                 raise SandboxUnavailable("sandbox_command_failed")
             return process.stdout
         except (OSError, subprocess.TimeoutExpired) as exc:
@@ -53,6 +62,7 @@ class DockerSession:
                     "--pull=never",
                     "--network=none",
                     "--read-only",
+                    *(["--tmpfs", f"{CASE_DIR}:{CASE_TMPFS}"] if self.input_path else []),
                     "--cap-drop=ALL",
                     "--security-opt=no-new-privileges",
                     "--pids-limit=32",
@@ -76,7 +86,13 @@ class DockerSession:
                 and host["Memory"] == 134217728
                 and host["PidsLimit"] == 32
                 and host["NanoCpus"] == 500000000
-                and not info["Mounts"]
+                and (host.get("Tmpfs") or {}) == ({CASE_DIR: CASE_TMPFS} if self.input_path else {})
+                and all(
+                    mount["Type"] == "tmpfs"
+                    and mount["Destination"] == CASE_DIR
+                    and self.input_path
+                    for mount in info["Mounts"]
+                )
                 and info["Config"]["User"] == "65534:65534"
                 and "ALL" in host["CapDrop"]
                 and "no-new-privileges" in host["SecurityOpt"]
@@ -94,10 +110,34 @@ class DockerSession:
                 "pids": 32,
                 "cpus": 0.5,
             }
+            if self.input_path:
+                # Send only bytes on stdin. The fixed loader receives no producer-controlled path or command.
+                receipt = json.loads(
+                    self.command(
+                        [
+                            "exec",
+                            "-i",
+                            "--user",
+                            "0:0",
+                            self.name,
+                            "python",
+                            "-I",
+                            "/app/main.py",
+                            "--load-case",
+                        ],
+                        self.document,
+                    )
+                )
+                # Compare the loader receipt with the exact case text bound to this run.
+                expected = hashlib.sha256(self.document.encode("utf-8")).hexdigest()
+                if receipt != {"path": self.input_path, "sha256": expected}:
+                    raise SandboxUnavailable("sandbox_input_mismatch")
+                # Store the digest and container path so a later read can be tied to this upload.
+                self.evidence["input"] = receipt
             self.active = True
             if self.audit:
                 self.audit(
-                    "L3", "sandbox_ready", "verified", "隔离环境已核验", details=self.evidence
+                    "L3", "sandbox_ready", "verified", "Isolation environment verified", details=self.evidence
                 )
             probe = json.loads(
                 self.command(["exec", self.name, "python", "-I", "/app/main.py", "--probe"])
@@ -111,7 +151,7 @@ class DockerSession:
                     "L3",
                     "boundary_probe",
                     "passed" if passed else "failed",
-                    "隔离边界启动自检",
+                    "Isolation startup check",
                     details={**probe, "origin": "host_self_test"},
                 )
             if not passed:
@@ -130,12 +170,20 @@ class DockerSession:
                 self.command(
                     ["exec", "-i", self.name, "python", "-I", "/app/main.py"],
                     json.dumps(request.model_dump()),
+                    max_output=600000 if request.path == self.input_path else 40000,
                 )
             )
             if result.get("error") == "path_denied":
                 raise SandboxToolDenied("path_denied")
             if set(result) != {"content"} or not isinstance(result["content"], str):
                 raise SandboxUnavailable("sandbox_tool_failed")
+            # Match the actual read back to the seed receipt before forwarding content to either agent.
+            if self.input_path and request.path == self.input_path:
+                if (
+                    hashlib.sha256(result["content"].encode()).hexdigest()
+                    != self.evidence["input"]["sha256"]
+                ):
+                    raise SandboxUnavailable("sandbox_read_mismatch")
             return result
         except (ValueError, TypeError) as exc:
             raise SandboxUnavailable("sandbox_invalid_response") from exc

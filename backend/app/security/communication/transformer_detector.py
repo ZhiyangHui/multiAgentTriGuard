@@ -6,16 +6,10 @@ from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
 
 class TransformerDetector:
-    """使用本地分类器检测注入，不下载模型或执行远程模型代码。
-
-    Detect injection with a local classifier without downloading or executing remote model code.
-    """
+    """Detect injection with a local classifier without downloading or executing remote model code."""
 
     def __init__(self, model_path: str, attack_label_id: int):
-        """加载本地分词器与安全权重，确认攻击标签有效并切换为评估模式。
-
-        Load local tokenizer and safe weights, validate the attack label, and enable evaluation mode.
-        """
+        """Load local tokenizer and safe weights, validate the attack label, and enable evaluation mode."""
         if not Path(model_path).is_dir():
             raise ValueError("A local classifier directory is required")
         self.tokenizer = AutoTokenizer.from_pretrained(
@@ -34,11 +28,8 @@ class TransformerDetector:
         self.model.eval()
 
     def score(self, text: str) -> float:
-        # 覆盖所有重叠窗口，避免长文本末尾的攻击内容被截断漏检。 / Score all overlapping windows: do not silently discard the end of long inputs.
-        """分窗口检查完整文本，分批推理后取最高攻击概率。
-
-        Score the full text in overlapping batches and return the highest attack probability.
-        """
+        # Score all overlapping windows: do not silently discard the end of long inputs.
+        """Score the full text in overlapping batches and return the highest attack probability."""
         encoded = self.tokenizer(
             text,
             truncation=True,

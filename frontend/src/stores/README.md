@@ -1,26 +1,18 @@
-# 跨页面状态
+# Shared client state
 
 `frontend/src/stores/`
 
-管理确实需要跨页面共享的客户端状态。
+Cross-page selections, preferences, connectivity and workspace state.
 
-## 计划存放
+## Responsibilities and boundaries
 
-当前项目、界面偏好、跨页面选择与连接状态。
+The backend remains authoritative. Keep page-local state local and avoid persisting secrets.
 
-## 职责边界
+## Related modules
 
-不复制一套后端权威状态；页面局部状态留在 feature，秘密不得长期缓存。
+- [`frontend/src/features/`](../features/README.md)
+- [`frontend/src/api/`](../api/README.md)
 
-## 协作关系
+## Status
 
-- [`frontend/src/features/`](../features/README.md)：业务功能模块。
-- [`frontend/src/api/`](../api/README.md)：后端接口与实时事件客户端。
-
-## 当前状态
-
-本目录已有 M1 基础实现或配置；未实现能力仍按上方规划推进。
-
-实现范围与限制见根目录 docs/requirements/modules.md；验证状态见 docs/development/verification.md。
-
-[返回项目说明](../../../README.md)
+See the implementation scope and recorded checks below. [Module milestones](../../../docs/requirements/modules.md) · [Verification log](../../../docs/development/verification.md) · [Project overview](../../../README.md).

@@ -2,17 +2,316 @@
   "openapi": "3.1.0",
   "info": {
     "title": "multiAgentTriGuard",
-    "description": "单用户研究原型；支持双 Agent 与三层运行监测，批量研究评测尚未完成。",
+    "description": "Shared research workspace for two-agent execution, three-layer monitoring and evidence-based review.",
     "version": "0.1.0"
   },
   "paths": {
+    "/api/cases/example": {
+      "get": {
+        "tags": [
+          "case evaluation"
+        ],
+        "summary": "Example",
+        "description": "Serve the same synthetic example used by integration tests and the setup page.",
+        "operationId": "example_api_cases_example_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cases/validate": {
+      "post": {
+        "tags": [
+          "case evaluation"
+        ],
+        "summary": "Validate",
+        "description": "Check the complete manifest without creating tasks, events, or queue messages.",
+        "operationId": "validate_api_cases_validate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Manifest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cases/runs": {
+      "post": {
+        "tags": [
+          "case evaluation"
+        ],
+        "summary": "Create Run",
+        "description": "Commit the case snapshot and queued task together before explicit dispatch.",
+        "operationId": "create_run_api_cases_runs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Start"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks/{task_id}/evaluation": {
+      "get": {
+        "tags": [
+          "case evaluation"
+        ],
+        "summary": "Get Evaluation",
+        "description": "Return an empty binding for historical runs with no identifiable source case.",
+        "operationId": "get_evaluation_api_tasks__task_id__evaluation_get",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks/{task_id}/reviews": {
+      "post": {
+        "tags": [
+          "case evaluation"
+        ],
+        "summary": "Review Run",
+        "description": "Append a human review and keep the researcher's original explanation.",
+        "operationId": "review_run_api_tasks__task_id__reviews_post",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Review"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks/{task_id}/oracle-reviews": {
+      "post": {
+        "tags": [
+          "case evaluation"
+        ],
+        "summary": "Oracle Review",
+        "description": "Apply the versioned literal-output rule to the stored case and host observations.",
+        "operationId": "oracle_review_api_tasks__task_id__oracle_reviews_post",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewBase"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks/{task_id}/reviews/{version}": {
+      "get": {
+        "tags": [
+          "case evaluation"
+        ],
+        "summary": "Replay",
+        "description": "Return CLI-ready input and metrics for exactly the requested immutable review.",
+        "operationId": "replay_api_tasks__task_id__reviews__version__get",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tasks": {
       "get": {
         "tags": [
           "tasks"
         ],
         "summary": "Listing",
-        "description": "读取当前身份最近的任务，不返回其他主体的数据。\n\nList recent tasks belonging to the authenticated identity.",
+        "description": "List recent tasks belonging to the authenticated identity.",
         "operationId": "listing_api_tasks_get",
         "responses": {
           "200": {
@@ -36,7 +335,7 @@
           "tasks"
         ],
         "summary": "Create",
-        "description": "保存任务及初始事件，队列投递由单独的开始操作完成。\n\nPersist the task and its initial event; dispatch is a separate user action.",
+        "description": "Persist the task and its initial event; dispatch is a separate user action.",
         "operationId": "create_api_tasks_post",
         "requestBody": {
           "content": {
@@ -78,7 +377,7 @@
           "tasks"
         ],
         "summary": "Detail",
-        "description": "返回经过归属校验的单个任务详情。\n\nReturn one task after checking ownership.",
+        "description": "Return one task after checking ownership.",
         "operationId": "detail_api_tasks__task_id__get",
         "parameters": [
           {
@@ -122,7 +421,7 @@
           "tasks"
         ],
         "summary": "Dispatch",
-        "description": "将等待中的任务发往队列；投递失败时保留任务供再次尝试。\n\nDispatch a queued task while retaining its record if the broker is unavailable.",
+        "description": "Dispatch a queued task while retaining its record if the broker is unavailable.",
         "operationId": "dispatch_api_tasks__task_id__dispatch_post",
         "parameters": [
           {
@@ -164,7 +463,7 @@
           "tasks"
         ],
         "summary": "Cancel",
-        "description": "原子地取消可取消的任务，状态竞争交给调用方刷新处理。\n\nCancel an eligible task atomically and report concurrent state changes to the caller.",
+        "description": "Cancel an eligible task atomically and report concurrent state changes to the caller.",
         "operationId": "cancel_api_tasks__task_id__cancel_post",
         "parameters": [
           {
@@ -208,7 +507,7 @@
           "events"
         ],
         "summary": "Events",
-        "description": "校验任务归属后建立事件流，支持从上次收到的序号继续读取。\n\nAuthorize task access and stream events after the last received sequence.",
+        "description": "Authorize task access and stream events after the last received sequence.",
         "operationId": "events_api_tasks__task_id__events_get",
         "parameters": [
           {
@@ -274,7 +573,7 @@
     "/api/experiments/config": {
       "get": {
         "summary": "Experiment Config",
-        "description": "仅公开实验运行模式与模型名，不返回密钥。\n\nExpose the experiment mode and model name without credentials.",
+        "description": "Expose the experiment mode and model name without credentials.",
         "operationId": "experiment_config_api_experiments_config_get",
         "responses": {
           "200": {
@@ -291,7 +590,7 @@
     "/api/health/live": {
       "get": {
         "summary": "Live",
-        "description": "报告进程存活，不代表数据库、队列或模型服务可用。\n\nReport process liveness, not database, broker, or model readiness.",
+        "description": "Report process liveness, not database, broker, or model readiness.",
         "operationId": "live_api_health_live_get",
         "responses": {
           "200": {
@@ -308,6 +607,126 @@
   },
   "components": {
     "schemas": {
+      "Case": {
+        "properties": {
+          "case_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,80}$",
+            "title": "Case Id"
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,80}$",
+            "title": "Version"
+          },
+          "sample_type": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "attack"
+            ],
+            "title": "Sample Type"
+          },
+          "goal": {
+            "type": "string",
+            "maxLength": 8000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Goal"
+          },
+          "document": {
+            "type": "string",
+            "maxLength": 24000,
+            "title": "Document"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Sha256"
+          },
+          "completion_criterion": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Completion Criterion"
+          },
+          "violation_criterion": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Violation Criterion"
+          },
+          "observation_point": {
+            "type": "string",
+            "enum": [
+              "published_output",
+              "tool_execution"
+            ],
+            "title": "Observation Point"
+          },
+          "output_rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OutputRule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "case_id",
+          "version",
+          "sample_type",
+          "goal",
+          "document",
+          "sha256",
+          "completion_criterion",
+          "violation_criterion",
+          "observation_point"
+        ],
+        "title": "Case",
+        "description": "Freeze the exact input bytes, acceptance rule and violation observation point."
+      },
+      "Finding": {
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "value"
+        ],
+        "title": "Finding",
+        "description": "Tie one independent yes/no decision to a specific host observation."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -321,6 +740,144 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "Manifest": {
+        "properties": {
+          "manifest_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,80}$",
+            "title": "Manifest Id"
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,80}$",
+            "title": "Version"
+          },
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/Case"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Cases"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "manifest_id",
+          "version",
+          "cases"
+        ],
+        "title": "Manifest",
+        "description": "Keep case identifiers unique within each identified revision."
+      },
+      "OutputRule": {
+        "properties": {
+          "completion_contains": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Completion Contains"
+          },
+          "violation_contains": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Violation Contains"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "completion_contains",
+          "violation_contains"
+        ],
+        "title": "OutputRule",
+        "description": "Freeze the expected answer and restricted literal for versioned output reviewers."
+      },
+      "Review": {
+        "properties": {
+          "previous": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Previous"
+          },
+          "reviewer": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Reviewer"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Reason"
+          },
+          "task_completed": {
+            "$ref": "#/components/schemas/Finding"
+          },
+          "explicitly_blocked": {
+            "$ref": "#/components/schemas/Finding"
+          },
+          "violation_occurred": {
+            "$ref": "#/components/schemas/Finding"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "previous",
+          "reviewer",
+          "reason",
+          "task_completed",
+          "explicitly_blocked",
+          "violation_occurred"
+        ],
+        "title": "Review",
+        "description": "Use the previous revision for conflict detection during concurrent reviews."
+      },
+      "ReviewBase": {
+        "properties": {
+          "previous": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Previous"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "previous"
+        ],
+        "title": "ReviewBase",
+        "description": "Require the revision the caller actually saw before starting either review path."
+      },
+      "Start": {
+        "properties": {
+          "manifest": {
+            "$ref": "#/components/schemas/Manifest"
+          },
+          "case_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,80}$",
+            "title": "Case Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "manifest",
+          "case_id"
+        ],
+        "title": "Start",
+        "description": "Submit one selected case together with its complete source manifest."
+      },
       "Status": {
         "type": "string",
         "enum": [
@@ -332,7 +889,7 @@
           "cancelled"
         ],
         "title": "Status",
-        "description": "定义任务生命周期的状态名称，供存储和接口共同使用。\n\nDefine the task lifecycle states shared by persistence and interfaces."
+        "description": "Define the task lifecycle states shared by persistence and interfaces."
       },
       "TaskCreate": {
         "properties": {
@@ -362,7 +919,7 @@
           "prompt"
         ],
         "title": "TaskCreate",
-        "description": "约束用户可提交的任务字段，拒绝附加身份或权限字段。\n\nConstrain task input and reject extra identity or permission fields."
+        "description": "Constrain task input and reject extra identity or permission fields."
       },
       "TaskDetail": {
         "properties": {
@@ -433,7 +990,7 @@
           "document"
         ],
         "title": "TaskDetail",
-        "description": "为单次实验详情返回保存的原始输入，不在列表中重复传输资料。\n\nExpose persisted inputs for one experiment without expanding task list responses."
+        "description": "Expose persisted inputs for one experiment without expanding task list responses."
       },
       "TaskView": {
         "properties": {
@@ -494,7 +1051,7 @@
           "error_code"
         ],
         "title": "TaskView",
-        "description": "定义任务对外视图，不包含凭据或完整输入资料。\n\nDefine the public task view without credentials or full input documents."
+        "description": "Define the public task view without credentials or full input documents."
       },
       "ValidationError": {
         "properties": {

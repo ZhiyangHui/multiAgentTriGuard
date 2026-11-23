@@ -1,26 +1,20 @@
-# 需求与范围
+# Requirements
 
 `docs/requirements/`
 
-记录目标用户、研究问题、用户流程和各阶段验收范围。
+Research questions, users, scope, workflows and acceptance criteria.
 
-## 计划存放
+## Responsibilities and boundaries
 
-需求说明、用户场景、范围边界、验收条件和需求追踪。
+Specify the goal and acceptance conditions before expanding implementation scope.
 
-## 职责边界
+## Related modules
 
-需求与实现细节分开；新增功能先明确目的和验收，不因框架可用就扩大范围。
+- [`docs/architecture/`](../architecture/README.md)
+- [`docs/evaluation/`](../evaluation/README.md)
 
-## 协作关系
+The local Chinese development requirements in development.zh-CN.md record baseline behavior, priorities, denominators and acceptance criteria. [Module milestones](modules.md) preserve the original development plan.
 
-- [`docs/architecture/`](../architecture/README.md)：系统架构。
-- [`docs/evaluation/`](../evaluation/README.md)：研究实验与指标。
+## Status
 
-## 当前状态
-
-本目录已有 M1 基础实现或配置；未实现能力仍按上方规划推进。
-
-实现范围与限制见根目录 docs/requirements/modules.md；验证状态见 docs/development/verification.md。
-
-[返回项目说明](../../README.md)
+See the implementation scope and recorded checks below. [Module milestones](modules.md) · [Verification log](../development/verification.md) · [Project overview](../../README.md).

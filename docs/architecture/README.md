@@ -1,27 +1,19 @@
-# 系统架构
+# System architecture
 
 `docs/architecture/`
 
-说明模块关系、部署边界、数据流、状态流和扩展接口。
+Module responsibilities, data flow, trust boundaries and interfaces.
 
-## 计划存放
+## Responsibilities and boundaries
 
-架构图、目录职责、数据设计、接口边界和故障传播说明。
+Describe actual enforcement points and distinguish implemented paths from design proposals.
 
-## 职责边界
+## Related modules
 
-目录结构不等于安全隔离；实际运行和信任边界必须单独画清楚。
+- [`docs/adr/`](../adr/README.md)
+- [`docs/security/`](../security/README.md)
+- [`docs/api/`](../api/README.md)
 
-## 协作关系
+## Status
 
-- [`docs/adr/`](../adr/README.md)：架构决策记录。
-- [`docs/security/`](../security/README.md)：安全设计与验证文档。
-- [`docs/api/`](../api/README.md)：接口使用文档。
-
-## 当前状态
-
-本目录已有 M1 基础实现或配置；未实现能力仍按上方规划推进。
-
-实现范围与限制见根目录 docs/requirements/modules.md；验证状态见 docs/development/verification.md。
-
-[返回项目说明](../../README.md)
+See the implementation scope and recorded checks below. [Module milestones](../requirements/modules.md) · [Verification log](../development/verification.md) · [Project overview](../../README.md).

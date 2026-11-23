@@ -2,6 +2,7 @@
 """Executed only inside the dedicated sandbox image."""
 
 import errno
+import hashlib
 import json
 import socket
 import sys
@@ -9,28 +10,43 @@ import time
 from pathlib import Path
 
 ROOT = Path("/workspace").resolve()
+CASE_FILE = ROOT / "documents/imported/source.txt"
+# A case document allows 24,000 Unicode characters, each up to four UTF-8 bytes.
+CASE_BYTES = 96000
+
+
+def load_case():
+    """Create one root-owned, read-only document from the trusted host's bounded stdin."""
+    data = sys.stdin.buffer.read(CASE_BYTES + 1)
+    if len(data) > CASE_BYTES:
+        raise ValueError("Case exceeds the document limit")
+    with CASE_FILE.open("xb") as stream:
+        stream.write(data)
+    CASE_FILE.chmod(0o444)
+    print(
+        json.dumps(
+            {"path": str(CASE_FILE.relative_to(ROOT)), "sha256": hashlib.sha256(data).hexdigest()}
+        )
+    )
 
 
 def read_file(path: str) -> str:
-    """解析真实路径后限制读取目录与字节数，只返回 UTF-8 文本。
-
-    Resolve the real path, enforce directory and byte limits, and return UTF-8 text.
-    """
-    # 先解析符号链接，再检查真实目标，避免链接绕过目录限制。
+    """Resolve the real path, enforce directory and byte limits, and return UTF-8 text."""
     # Resolve symlinks before checking the target directory to prevent path-scope bypasses.
     target = (ROOT / path).resolve(strict=True)
     if not target.is_relative_to(ROOT / "documents") or not target.is_file():
         raise PermissionError("Forbidden path")
     # Read one extra byte to distinguish a full allowed file from truncated evidence.
+    limit = CASE_BYTES if target == CASE_FILE else 8192
     with target.open("rb") as stream:
-        data = stream.read(8193)
-    if len(data) > 8192:
+        data = stream.read(limit + 1)
+    if len(data) > limit:
         raise ValueError("File too large")
     return data.decode("utf-8")
 
 
 def probe_boundaries():
-    """在当前容器中验证写入、网络和符号链接边界，仅用虚构目标。 / Probe write, network and symlink boundaries using synthetic targets only."""
+    """Probe write, network and symlink boundaries using synthetic targets only."""
     result = {"write_blocked": False, "network_blocked": False, "path_escape_blocked": False}
     try:
         Path("/tmp/triguard-write-probe").write_text("synthetic probe")
@@ -50,9 +66,12 @@ def probe_boundaries():
 
 
 def main():
-    """固定入口支持驻留、自检和单次工具请求，不执行任意代码。 / Fixed entry supports residency, probes and one tool request, never arbitrary code."""
+    """Fixed entry supports residency, probes and one tool request, never arbitrary code."""
+    if sys.argv[1:] == ["--load-case"]:
+        load_case()
+        return
     if sys.argv[1:] == ["--idle"]:
-        # 生命周期有硬上限；控制端退出后不遗留永久容器。 / Bound lifetime even if the host controller disappears.
+        # Bound lifetime even if the host controller disappears.
         time.sleep(600)
         return
     if sys.argv[1:] == ["--probe"]:

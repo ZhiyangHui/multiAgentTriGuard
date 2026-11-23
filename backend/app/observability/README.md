@@ -1,25 +1,19 @@
-# 日志、审计与指标
+# Observability
 
 `backend/app/observability/`
 
-关联任务运行、消息、防护决定和工具结果，支持诊断与研究分析。
+Structured events, reason codes, redaction, metrics and audit writes.
 
-## 计划存放
+## Responsibilities and boundaries
 
-结构化事件、稳定原因码、脱敏、指标采集及审计写入。
+Keep secrets out of logs and surface audit failures. Independent evidence determines experiment outcomes.
 
-## 职责边界
+## Related modules
 
-日志不能代替独立结果判定；默认不记秘密；关键审计失败要有明确停止或待核验语义。
+- [`backend/app/api/events/`](../api/events/README.md)
+- [`docs/evaluation/`](../../../docs/evaluation/README.md)
+- [`tests/evaluation/`](../../../tests/evaluation/README.md)
 
-## 协作关系
+## Status
 
-- [`backend/app/api/events/`](../api/events/README.md)：运行事件接口。
-- [`docs/evaluation/`](../../../docs/evaluation/README.md)：研究实验与指标。
-- [`tests/evaluation/`](../../../tests/evaluation/README.md)：评估逻辑正确性测试。
-
-## 当前状态
-
-当前仅建立目录与职责说明。以上内容是后续实现约定，不表示相关功能或安全措施已经实现。
-
-[返回项目说明](../../../README.md)
+This directory describes planned work. [Module milestones](../../../docs/requirements/modules.md) · [Verification log](../../../docs/development/verification.md) · [Project overview](../../../README.md).

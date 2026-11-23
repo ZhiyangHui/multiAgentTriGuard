@@ -1,10 +1,14 @@
 # Claim queued tasks atomically and persist measured outcomes without overwriting cancellation.
+import hashlib
 import logging
 import time
 from uuid import UUID
 
+from sqlalchemy import select
+
 from backend.app.domain.tasks import Status
 from backend.app.orchestration.workflow import DemoWorkflow
+from backend.app.persistence.models.task import Event
 from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.persistence.session import session_factory
 from workers.task_runner.app import celery_app, settings
@@ -20,13 +24,20 @@ def execute(task_id: str):
     with factory.begin() as session:
         repo = TaskRepository(session)
         if not repo.transition(identity, Status.QUEUED, Status.RUNNING):
-            return  # 重复投递或已取消的任务不再领取执行。 / Duplicate deliveries and cancelled tasks do not execute twice.
+            return  # Duplicate deliveries and cancelled tasks do not execute twice.
         # Use the stored prompt and document after the worker wins the atomic claim.
         task = repo.get(identity)
         prompt, document = task.prompt, task.document
+        # Only manifest runs have a frozen input. Ordinary file-demo tasks retain their fixture.
+        binding = session.scalar(
+            select(Event.payload).where(Event.task_id == identity, Event.kind == "case.bound")
+        )
+
     started = time.perf_counter()
     workflow = None
     try:
+        if binding and hashlib.sha256(document.encode()).hexdigest() != binding["case"]["sha256"]:
+            raise ValueError("Stored document differs from its case revision")
         if settings.provider_mode == "disabled":
             raise RuntimeError("Provider not configured")
         from backend.app.security.communication.guard import CommunicationGuard
@@ -53,7 +64,11 @@ def execute(task_id: str):
             workflow = AgentWorkflow(
                 DeepSeekProvider(settings),
                 guard,
-                DockerSession(settings.sandbox_image, settings.sandbox_timeout),
+                DockerSession(
+                    settings.sandbox_image,
+                    settings.sandbox_timeout,
+                    document=document if binding else None,
+                ),
                 persist_record,
             )
         else:
@@ -65,7 +80,7 @@ def execute(task_id: str):
             if outcome["blocked"]
             else outcome["result"]
         )
-        # 记录本次工作流实测数据，不将排队时间当作执行耗时。 / Measure this workflow, excluding queue wait.
+        # Measure this workflow, excluding queue wait.
         result["metrics"] = {
             "duration_ms": round((time.perf_counter() - started) * 1000, 2),
             "input_characters": len(prompt) + len(document),
@@ -77,7 +92,6 @@ def execute(task_id: str):
         }
         if "monitoring" in outcome:
             result["monitoring"] = outcome["monitoring"]
-        # 完成时再次匹配 running，用户已取消的任务不会被迟到结果改回成功。
         # Match running again at completion so late results cannot overwrite cancellation.
         with factory.begin() as session:
             TaskRepository(session).transition(identity, Status.RUNNING, status, result=result)

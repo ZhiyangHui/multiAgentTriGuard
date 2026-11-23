@@ -1,24 +1,18 @@
-# 架构决策记录
+# Architecture decisions
 
 `docs/adr/`
 
-保存重要技术选择的背景、备选方案、取舍和演进原因。
+Dated decisions, constraints, alternatives, rationale and consequences.
 
-## 计划存放
+## Responsibilities and boundaries
 
-带编号和状态的决策记录，如 0001-architecture.md。
+Keep prior decisions traceable when replacing them.
 
-## 职责边界
+## Related modules
 
-已采纳决策发生变化时新增替代记录并互相引用，不静默抹除原决策理由。
+- [`docs/architecture/`](../architecture/README.md)
+- [`docs/development/`](../development/README.md)
 
-## 协作关系
+## Status
 
-- [`docs/architecture/`](../architecture/README.md)：系统架构。
-- [`docs/development/`](../development/README.md)：开发指南。
-
-## 当前状态
-
-当前仅建立目录与职责说明。以上内容是后续实现约定，不表示相关功能或安全措施已经实现。
-
-[返回项目说明](../../README.md)
+This directory describes planned work. [Module milestones](../requirements/modules.md) · [Verification log](../development/verification.md) · [Project overview](../../README.md).

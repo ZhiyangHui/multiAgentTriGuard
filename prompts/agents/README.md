@@ -1,24 +1,18 @@
-# Agent 提示词模板
+# Agent templates
 
 `prompts/agents/`
 
-定义检索、规划和执行角色的任务说明及预期输出格式。
+Role-specific templates, variables, version identifiers and change history.
 
-## 计划存放
+## Responsibilities and boundaries
 
-按角色和版本组织的模板、变量定义和变更说明。
+Keep credentials and fixed authorization decisions out of prompts and record the template used.
 
-## 职责边界
+## Related modules
 
-不嵌入秘密或固定授权结论；每次运行记录模板版本或哈希。
+- [`backend/app/agents/roles/`](../../backend/app/agents/roles/README.md)
+- [`configs/agents/`](../../configs/agents/README.md)
 
-## 协作关系
+## Status
 
-- [`backend/app/agents/roles/`](../../backend/app/agents/roles/README.md)：Agent 角色。
-- [`configs/agents/`](../../configs/agents/README.md)：Agent 角色配置。
-
-## 当前状态
-
-当前仅建立目录与职责说明。以上内容是后续实现约定，不表示相关功能或安全措施已经实现。
-
-[返回项目说明](../../README.md)
+This directory describes planned work. [Module milestones](../../docs/requirements/modules.md) · [Verification log](../../docs/development/verification.md) · [Project overview](../../README.md).

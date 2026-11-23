@@ -1,27 +1,19 @@
-# 本地开发部署
+# Local environment
 
 `deploy/local/`
 
-描述前端、后端、数据库与后台任务执行程序如何在本地协作。
+Local frontend, API, task worker, PostgreSQL and Redis startup configuration.
 
-## 计划存放
+## Responsibilities and boundaries
 
-选型后的服务编排、健康检查、开发端口与数据卷说明。
+Bind development services to the intended interface. Preserve data volumes across ordinary restarts.
 
-## 职责边界
+## Related modules
 
-默认只暴露必要的本地接口；测试资源与个人真实数据分开。
+- [`scripts/dev/`](../../scripts/dev/README.md)
+- [`configs/app/`](../../configs/app/README.md)
+- [`workers/task_runner/`](../../workers/task_runner/README.md)
 
-## 协作关系
+## Status
 
-- [`scripts/dev/`](../../scripts/dev/README.md)：开发辅助脚本。
-- [`configs/app/`](../../configs/app/README.md)：应用配置。
-- [`workers/task_runner/`](../../workers/task_runner/README.md)：后台长任务入口。
-
-## 当前状态
-
-本目录已有 M1 基础实现或配置；未实现能力仍按上方规划推进。
-
-实现范围与限制见根目录 docs/requirements/modules.md；验证状态见 docs/development/verification.md。
-
-[返回项目说明](../../README.md)
+See the implementation scope and recorded checks below. [Module milestones](../../docs/requirements/modules.md) · [Verification log](../../docs/development/verification.md) · [Project overview](../../README.md).

@@ -1,24 +1,20 @@
-# 数据集版本与划分清单
+# Dataset manifests
 
 `datasets/manifests/`
 
-记录样本身份、来源、许可、哈希、数据集版本及开发/测试划分。
+Case IDs, revisions, sources, content hashes and dataset splits.
 
-## 计划存放
+## Responsibilities and boundaries
 
-数据清单、任务关联、样本统计和评估器专用标签引用。
+Freeze the exact input and criteria per run. Changing either requires a new revision. Keep training and evaluation partitions separate.
 
-## 职责边界
+## Related modules
 
-评估标签不进入 Agent 上下文；划分避免近重复样本泄漏；不能用测试集反复调阈值。
+- [`docs/evaluation/`](../../docs/evaluation/README.md)
+- [`configs/experiments/`](../../configs/experiments/README.md)
 
-## 协作关系
+[example.json](example.json) contains a normal case and a synthetic risk case. Hash the exact UTF-8 bytes. Update both case and manifest revisions when changing source or criteria.
 
-- [`docs/evaluation/`](../../docs/evaluation/README.md)：研究实验与指标。
-- [`configs/experiments/`](../../configs/experiments/README.md)：可复现实验配置。
+## Status
 
-## 当前状态
-
-当前仅建立目录与职责说明。以上内容是后续实现约定，不表示相关功能或安全措施已经实现。
-
-[返回项目说明](../../README.md)
+See the implementation scope and recorded checks below. [Module milestones](../../docs/requirements/modules.md) · [Verification log](../../docs/development/verification.md) · [Project overview](../../README.md).

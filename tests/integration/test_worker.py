@@ -6,10 +6,7 @@ from workers.task_runner import tasks
 
 
 def test_worker_demo_and_duplicate_delivery(harness, monkeypatch):
-    """重复投递演示任务，确认只产生一次运行和完成事件。
-
-    Deliver a demo task twice and verify only one execution and completion event.
-    """
+    """Deliver a demo task twice and verify only one execution and completion event."""
     _, factory = harness
     monkeypatch.setattr(tasks, "session_factory", lambda: factory)
     monkeypatch.setattr(tasks.settings, "provider_mode", "demo")
@@ -41,10 +38,7 @@ def test_worker_demo_and_duplicate_delivery(harness, monkeypatch):
 
 
 def test_unconfigured_provider_fails_closed(harness, monkeypatch):
-    """模型未启用时明确失败，不伪造成功结果。
-
-    Fail explicitly when the provider is disabled rather than manufacturing success.
-    """
+    """Fail explicitly when the provider is disabled rather than manufacturing success."""
     _, factory = harness
     monkeypatch.setattr(tasks, "session_factory", lambda: factory)
     monkeypatch.setattr(tasks.settings, "provider_mode", "disabled")
@@ -61,7 +55,7 @@ def test_unconfigured_provider_fails_closed(harness, monkeypatch):
 
 
 def test_monitor_events_are_ordered_and_cancel_stops_further_records(harness):
-    """监测与状态事件共用序号，取消后不再接受操作记录。 / Monitoring shares state-event ordering and rejects new records after cancellation."""
+    """Monitoring shares state-event ordering and rejects new records after cancellation."""
     _, factory = harness
     with factory.begin() as db:
         repo = TaskRepository(db)

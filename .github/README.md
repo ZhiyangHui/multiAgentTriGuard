@@ -1,30 +1,22 @@
-# GitHub 仓库协作配置
+# GitHub configuration
 
 `.github/`
 
-保存与仓库托管、自动检查和协作流程有关的配置。
+Repository workflows and collaboration templates.
 
-## 计划存放
+## Responsibilities and boundaries
 
-工作流配置，以及将来有需求时添加的协作模板。
+Keep secrets in the CI environment and give each workflow only the permissions it needs.
 
-## 职责边界
+## Subdirectories
 
-不存密钥；当前仅有目录说明，没有已启用的自动化。
+- [`.github/workflows/`](workflows/README.md)
 
-## 子目录
+## Related modules
 
-- [`.github/workflows/`](workflows/README.md)：持续集成工作流。
+- [`.github/workflows/`](workflows/README.md)
+- [`scripts/quality/`](../scripts/quality/README.md)
 
-## 协作关系
+## Status
 
-- [`.github/workflows/`](workflows/README.md)：持续集成工作流。
-- [`scripts/quality/`](../scripts/quality/README.md)：质量检查入口。
-
-## 当前状态
-
-本目录已有 M1 基础实现或配置；未实现能力仍按上方规划推进。
-
-实现范围与限制见根目录 docs/requirements/modules.md；验证状态见 docs/development/verification.md。
-
-[返回项目说明](../README.md)
+See the implementation scope and recorded checks below. [Module milestones](../docs/requirements/modules.md) · [Verification log](../docs/development/verification.md) · [Project overview](../README.md).

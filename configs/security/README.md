@@ -1,24 +1,18 @@
-# 三层防护配置
+# Security configuration
 
 `configs/security/`
 
-保存检查规则、角色资源策略和隔离执行约束的版本化定义。
+Policies for communication checks, allowed tools, resource scope and isolation.
 
-## 计划存放
+## Responsibilities and boundaries
 
-检测参数、权限白名单、默认拒绝策略、受控挂载和配额声明。
+Review policy changes and use restrictive defaults when configuration is missing.
 
-## 职责边界
+## Related modules
 
-配置由可信控制面加载；不能由文档或工具输出覆盖；变更需要相应安全回归。
+- [`backend/app/security/`](../../backend/app/security/README.md)
+- [`tests/security/`](../../tests/security/README.md)
 
-## 协作关系
+## Status
 
-- [`backend/app/security/`](../../backend/app/security/README.md)：三层防护控制。
-- [`tests/security/`](../../tests/security/README.md)：安全测试。
-
-## 当前状态
-
-当前仅建立目录与职责说明。以上内容是后续实现约定，不表示相关功能或安全措施已经实现。
-
-[返回项目说明](../../README.md)
+This directory describes planned work. [Module milestones](../../docs/requirements/modules.md) · [Verification log](../../docs/development/verification.md) · [Project overview](../../README.md).

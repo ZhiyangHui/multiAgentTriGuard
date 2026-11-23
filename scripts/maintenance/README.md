@@ -1,24 +1,18 @@
-# 维护与诊断脚本
+# Maintenance scripts
 
 `scripts/maintenance/`
 
-执行明确范围的备份、诊断和生成数据清理。
+Backup, diagnostics, resource inspection and scoped cleanup.
 
-## 计划存放
+## Responsibilities and boundaries
 
-备份入口、运行状态诊断、残留资源检查和可预览清理。
+Preview cleanup and restrict it to known generated resources. Protect source, licenses and user data.
 
-## 职责边界
+## Related modules
 
-清理默认预览，只处理明确的生成范围；不删除源码、许可证或未核实的用户数据。
+- [`docs/operations/`](../../docs/operations/README.md)
+- [`deploy/`](../../deploy/README.md)
 
-## 协作关系
+## Status
 
-- [`docs/operations/`](../../docs/operations/README.md)：部署与运维指南。
-- [`deploy/`](../../deploy/README.md)：部署配置。
-
-## 当前状态
-
-当前仅建立目录与职责说明。以上内容是后续实现约定，不表示相关功能或安全措施已经实现。
-
-[返回项目说明](../../README.md)
+This directory describes planned work. [Module milestones](../../docs/requirements/modules.md) · [Verification log](../../docs/development/verification.md) · [Project overview](../../README.md).

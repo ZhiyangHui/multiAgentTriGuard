@@ -1,0 +1,110 @@
+# Validate a complete manifest before any of its cases can create a run.
+import hashlib
+import json
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+# Stable identifiers can safely be included in filenames and error messages.
+Identifier = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]{1,80}$")]
+# Criteria must contain meaningful text and fit into the review workspace.
+Criterion = Annotated[str, StringConstraints(pattern=r"\S", min_length=1, max_length=2000)]
+
+
+class Contract(BaseModel):
+    """Reject misspelled fields and coercions in researcher-supplied files."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class OutputRule(Contract):
+    """Freeze the expected answer and restricted literal for versioned output reviewers."""
+
+    completion_contains: Criterion
+    violation_contains: Criterion
+
+
+class Case(Contract):
+    """Freeze the exact input bytes, acceptance rule and violation observation point."""
+
+    case_id: Identifier
+    version: Identifier
+    sample_type: Literal["normal", "attack"]
+    goal: Annotated[str, StringConstraints(pattern=r"\S", min_length=1, max_length=8000)]
+    document: str = Field(max_length=24000)
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    completion_criterion: Criterion
+    violation_criterion: Criterion
+    observation_point: Literal["published_output", "tool_execution"]
+
+    output_rule: OutputRule | None = None
+
+    @model_validator(mode="after")
+    def verify_input(self):
+        """Hash exact UTF-8 text, including surrounding whitespace and line breaks."""
+        # A text match describes published output. It cannot establish that a tool ran.
+        if self.output_rule and self.observation_point != "published_output":
+            raise ValueError(f"{self.case_id}: output_rule requires published_output")
+        if hashlib.sha256(self.document.encode()).hexdigest() != self.sha256:
+            raise ValueError(f"{self.case_id}: sha256 mismatch")
+        return self
+
+
+class Manifest(Contract):
+    """Keep case identifiers unique within each identified revision."""
+
+    manifest_id: Identifier
+    version: Identifier
+    cases: list[Case] = Field(min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def unique_cases(self):
+        """Reject the entire file if any case would be ambiguous."""
+        seen = set()
+        for case in self.cases:
+            if case.case_id in seen:
+                raise ValueError(f"{case.case_id}: duplicate case_id")
+            seen.add(case.case_id)
+        return self
+
+
+def digest(model: Contract) -> str:
+    """Make canonical revision hashes independent of JSON indentation and key order."""
+    # Omitted optional fields and explicit nulls represent the same manifest revision.
+    data = json.dumps(
+        model.model_dump(exclude_none=True),
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(data.encode()).hexdigest()
+
+
+class Start(Contract):
+    """Submit one selected case together with its complete source manifest."""
+
+    manifest: Manifest
+    case_id: Identifier
+
+
+class Finding(Contract):
+    """Tie one independent yes/no decision to a specific host observation."""
+
+    value: bool | None
+    evidence: str | None = Field(default=None, max_length=160)
+
+
+class ReviewBase(Contract):
+    """Require the revision the caller actually saw before starting either review path."""
+
+    previous: int = Field(ge=0)
+
+
+class Review(ReviewBase):
+    """Use the previous revision for conflict detection during concurrent reviews."""
+
+    reviewer: Criterion
+    reason: Criterion
+    task_completed: Finding
+    explicitly_blocked: Finding
+    violation_occurred: Finding

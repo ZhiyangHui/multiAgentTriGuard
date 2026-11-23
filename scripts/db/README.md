@@ -1,25 +1,19 @@
-# 数据库操作脚本
+# Database scripts
 
 `scripts/db/`
 
-调用迁移与种子机制，便于开发和测试管理数据库。
+Migration commands, status checks, test initialization and scoped reset operations.
 
-## 计划存放
+## Responsibilities and boundaries
 
-迁移入口、状态查看、测试数据初始化与受限重置。
+Make the target environment explicit before any destructive operation.
 
-## 职责边界
+## Related modules
 
-显式区分环境；清库或破坏性操作必须明确目标，禁止默认指向生产数据。
+- [`database/migrations/`](../../database/migrations/README.md)
+- [`database/seeds/`](../../database/seeds/README.md)
+- [`docs/operations/`](../../docs/operations/README.md)
 
-## 协作关系
+## Status
 
-- [`database/migrations/`](../../database/migrations/README.md)：数据库迁移。
-- [`database/seeds/`](../../database/seeds/README.md)：开发和测试种子数据。
-- [`docs/operations/`](../../docs/operations/README.md)：部署与运维指南。
-
-## 当前状态
-
-当前仅建立目录与职责说明。以上内容是后续实现约定，不表示相关功能或安全措施已经实现。
-
-[返回项目说明](../../README.md)
+This directory describes planned work. [Module milestones](../../docs/requirements/modules.md) · [Verification log](../../docs/development/verification.md) · [Project overview](../../README.md).

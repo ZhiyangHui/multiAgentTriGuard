@@ -1,24 +1,18 @@
-# Agent 登记
+# Agent registry
 
 `backend/app/agents/registry/`
 
-将受支持的角色标识映射到经过配置和审核的实现。
+Explicit role registration, role metadata and declared capabilities.
 
-## 计划存放
+## Responsibilities and boundaries
 
-显式注册表、角色元数据和能力声明。
+A declared capability still requires authorization. Load only registered implementations.
 
-## 职责边界
+## Related modules
 
-能力声明不是授权；不根据模型或文档指定的字符串动态导入任意模块。
+- [`backend/app/agents/roles/`](../roles/README.md)
+- [`configs/agents/`](../../../../configs/agents/README.md)
 
-## 协作关系
+## Status
 
-- [`backend/app/agents/roles/`](../roles/README.md)：Agent 角色。
-- [`configs/agents/`](../../../../configs/agents/README.md)：Agent 角色配置。
-
-## 当前状态
-
-当前仅建立目录与职责说明。以上内容是后续实现约定，不表示相关功能或安全措施已经实现。
-
-[返回项目说明](../../../../README.md)
+This directory describes planned work. [Module milestones](../../../../docs/requirements/modules.md) · [Verification log](../../../../docs/development/verification.md) · [Project overview](../../../../README.md).

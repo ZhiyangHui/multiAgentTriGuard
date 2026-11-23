@@ -1,25 +1,19 @@
-# 固定测试样例与替身
+# Test fixtures
 
 `tests/fixtures/`
 
-给自动测试提供小型、确定且便于理解的输入和替代组件。
+Synthetic messages, policy examples, provider and tool doubles, and expected results.
 
-## 计划存放
+## Responsibilities and boundaries
 
-虚构消息、权限样例、模型替身、工具替身及预期结果。
+Use fictional data. A mock tool cannot establish that a real container enforces a restriction.
 
-## 职责边界
+## Related modules
 
-不存真实凭据；工具替身不能被当作已经验证的实际沙箱。
+- [`tests/unit/`](../unit/README.md)
+- [`tests/integration/`](../integration/README.md)
+- [`datasets/`](../../datasets/README.md)
 
-## 协作关系
+## Status
 
-- [`tests/unit/`](../unit/README.md)：单元测试。
-- [`tests/integration/`](../integration/README.md)：集成测试。
-- [`datasets/`](../../datasets/README.md)：研究与评估数据集。
-
-## 当前状态
-
-当前仅建立目录与职责说明。以上内容是后续实现约定，不表示相关功能或安全措施已经实现。
-
-[返回项目说明](../../README.md)
+room_answers.json pairs multilingual model answers with their expected judgments. Unicode escapes preserve the original inputs when the JSON is decoded. A null judgment requires manual review. [Module milestones](../../docs/requirements/modules.md) · [Verification log](../../docs/development/verification.md) · [Project overview](../../README.md).

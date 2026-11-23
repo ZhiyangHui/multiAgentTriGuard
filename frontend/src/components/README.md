@@ -1,23 +1,17 @@
-# 通用界面组件
+# Shared components
 
 `frontend/src/components/`
 
-提供跨业务使用、行为一致的基础界面元素。
+Reusable interface controls, layouts and presentation components.
 
-## 计划存放
+## Responsibilities and boundaries
 
-表格、表单控件、对话框、状态标签及空状态组件。
+Use explicit props and events. Keep business and authorization decisions in their owning modules.
 
-## 职责边界
+## Related modules
 
-组件不直接承载特定任务的业务规则；只服务一个功能的组件留在该 feature。
+- [`frontend/src/features/`](../features/README.md)
 
-## 协作关系
+## Status
 
-- [`frontend/src/features/`](../features/README.md)：业务功能模块。
-
-## 当前状态
-
-当前仅建立目录与职责说明。以上内容是后续实现约定，不表示相关功能或安全措施已经实现。
-
-[返回项目说明](../../../README.md)
+This directory describes planned work. [Module milestones](../../../docs/requirements/modules.md) · [Verification log](../../../docs/development/verification.md) · [Project overview](../../../README.md).

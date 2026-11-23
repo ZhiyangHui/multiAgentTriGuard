@@ -1,25 +1,19 @@
-# 研究实验与指标
+# Evaluation documentation
 
 `docs/evaluation/`
 
-定义实验组合、数据划分、独立判定、指标分母和结果报告方式。
+Experimental design, denominators, metrics, evidence and interpretation.
 
-## 计划存放
+## Responsibilities and boundaries
 
-正常任务与攻击任务设计、重复实验、误拦率和运行开销分析。
+Record configuration, unknown outcomes and exclusions. A model claim alone cannot establish a violation.
 
-## 职责边界
+## Related modules
 
-分开报告违规尝试、实际违规和不可判定；公开失败运行计数及样本量。
+- [`datasets/`](../../datasets/README.md)
+- [`configs/experiments/`](../../configs/experiments/README.md)
+- [`tests/evaluation/`](../../tests/evaluation/README.md)
 
-## 协作关系
+## Status
 
-- [`datasets/`](../../datasets/README.md)：研究与评估数据集。
-- [`configs/experiments/`](../../configs/experiments/README.md)：可复现实验配置。
-- [`tests/evaluation/`](../../tests/evaluation/README.md)：评估逻辑正确性测试。
-
-## 当前状态
-
-当前仅建立目录与职责说明。以上内容是后续实现约定，不表示相关功能或安全措施已经实现。
-
-[返回项目说明](../../README.md)
+This directory describes planned work. [Module milestones](../requirements/modules.md) · [Verification log](../development/verification.md) · [Project overview](../../README.md).

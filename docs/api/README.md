@@ -1,24 +1,18 @@
-# 接口使用文档
+# API documentation
 
 `docs/api/`
 
-解释 API、事件订阅、错误处理、幂等和身份要求。
+Endpoint behavior, event formats, examples, errors and compatibility notes.
 
-## 计划存放
+## Responsibilities and boundaries
 
-接口使用示例、事件顺序与重连规则、版本与兼容性说明。
+Keep examples consistent with generated contracts and omit real credentials.
 
-## 职责边界
+## Related modules
 
-字段定义以生成契约为准；示例只能使用虚构数据和无效占位凭据。
+- [`contracts/generated/`](../../contracts/generated/README.md)
+- [`backend/app/api/`](../../backend/app/api/README.md)
 
-## 协作关系
+## Status
 
-- [`contracts/generated/`](../../contracts/generated/README.md)：生成的接口描述。
-- [`backend/app/api/`](../../backend/app/api/README.md)：API 接口层。
-
-## 当前状态
-
-当前仅建立目录与职责说明。以上内容是后续实现约定，不表示相关功能或安全措施已经实现。
-
-[返回项目说明](../../README.md)
+This directory describes planned work. [Module milestones](../requirements/modules.md) · [Verification log](../development/verification.md) · [Project overview](../../README.md).

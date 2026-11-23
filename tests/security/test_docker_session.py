@@ -12,11 +12,11 @@ from backend.app.tools.gateway import ToolGateway
     os.environ.get("TRIGUARD_TEST_DOCKER") != "1", reason="Explicit Docker verification only"
 )
 def test_real_container_authorization_and_runtime_boundaries():
-    """使用虚构镜像验证真实读、授权拒绝、符号链接拒绝及容器回收。 / Verify real reads, policy denial, symlink rejection and cleanup using a synthetic image."""
+    """Verify real reads, policy denial, symlink rejection and cleanup using a synthetic image."""
     evidence = []
 
     def audit(layer, kind, decision, summary, **details):
-        """收集真实自检结果，不使用模拟数据。 / Collect actual probe outcomes without simulated values."""
+        """Collect actual probe outcomes without simulated values."""
         evidence.append({"layer": layer, "kind": kind, "decision": decision, **details})
 
     sandbox = DockerSession(audit=audit)
@@ -39,3 +39,28 @@ def test_real_container_authorization_and_runtime_boundaries():
             for key in ["network_blocked", "write_blocked", "path_escape_blocked"]
         )
     assert sandbox.name not in sandbox.command(["ps", "-a", "--format", "{{.Names}}"])
+
+
+@pytest.mark.skipif(
+    os.environ.get("TRIGUARD_TEST_DOCKER") != "1", reason="Explicit Docker verification only"
+)
+def test_case_file_is_private_and_byte_exact():
+    """Two concurrent containers see different immutable files at the same logical path."""
+    from backend.app.security.sandbox.session import CASE_PATH
+
+    material = "  Current case\r\n" + "€" * 12000
+    with DockerSession(document=material) as first, DockerSession(document="") as second:
+        for session, expected in [(first, material), (second, "")]:
+            gateway = ToolGateway(session, input_path=session.input_path)
+            assert (
+                gateway.invoke("executor", {"tool": "read_file", "path": CASE_PATH})["content"]
+                == expected
+            )
+            assert (
+                session.command(
+                    ["exec", session.name, "test", "!", "-w", "/workspace/" + CASE_PATH]
+                )
+                == ""
+            )
+            with pytest.raises(AuthorizationError):
+                gateway.invoke("executor", {"tool": "read_file", "path": "documents/example.txt"})

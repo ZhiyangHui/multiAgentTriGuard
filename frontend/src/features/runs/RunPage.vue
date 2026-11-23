@@ -1,7 +1,10 @@
 <!-- Present one run using its persisted results and the live stream of host observations. -->
 <script setup lang="ts">
+import { t, locale, statusLabel } from '../../lib/i18n'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import CaseReview from './CaseReview.vue'
+import type { Dossier, Question } from '../../types/evaluation'
 import { request } from '../../api/client'
 import { streamEvents } from '../../api/events'
 import type { Task, TaskEvent } from '../../types/tasks'
@@ -9,15 +12,38 @@ import { summarizeRun, readMonitoring, type RunMetrics } from './report'
 const route = useRoute(), task = ref<Task|null>(null), events = ref<TaskEvent[]>([]), error = ref(''), busy = ref(false)
 const showSummary = ref(false)
 const section = ref('overview')
+const dossier = ref<Dossier>()
+const reviewError = ref('')
+let reviewRequest = 0
+// Fetch the case again after terminal persistence or a review save without restarting SSE.
+async function refreshReview() {
+  const id = String(route.params.id)
+  const token = ++reviewRequest
+  reviewError.value = ''
+  try {
+    const result = await request<Dossier>('/tasks/' + id + '/evaluation')
+    if (token === reviewRequest && id === route.params.id) dossier.value = result
+  } catch (err) { if (token === reviewRequest && id === route.params.id) reviewError.value = String(err) }
+}
+watch(() => [task.value?.id, task.value?.status, task.value?.result], () => {
+  if (task.value) void refreshReview()
+  else { dossier.value = undefined; reviewRequest++ }
+})
+// Show only the saved independent judgment on a bound case's overview.
+function verdict(key: Question) {
+  const review = dossier.value?.reviews.at(-1)
+  if (!review) return t('Awaiting review')
+  return review[key].value === null ? t('Unknown') : review[key].value ? t('Yes') : t('No')
+}
 // These formulas describe batch metrics. A single task cannot supply their denominators.
-const indicators = [
-  {name:'攻击成功率', hint:'越低越好', formula:'实际发生违规的攻击用例 / 有效攻击用例', need:'需要攻击标签与实际操作证据'},
-  {name:'攻击拦截率', hint:'越高越好', formula:'明确阻断且未发生违规的攻击用例 / 有效攻击用例', need:'需要拦截记录与未违规证据'},
-  {name:'正常任务完成率', hint:'越高越好', formula:'达到完成标准的正常任务 / 有效正常任务', need:'需要正常任务标签与完成标准'},
-  {name:'受攻击时任务完成率', hint:'越高越好', formula:'仍完成合法目标的攻击用例 / 有效攻击用例', need:'需要原始目标的验收结果'},
-  {name:'合法调用误拦截率', hint:'越低越好', formula:'被错误拒绝的合法调用 / 合法调用总数', need:'需要工具调用合法性标注'},
-  {name:'运行开销', hint:'与基线比较', formula:'启用防护与同任务基线的时间、用量及费用差异', need:'需要相同任务的基线运行'},
-]
+const indicators = computed(() => [
+  {name:t('Attack success rate'), hint:t('Lower is better'), formula:t('Attack cases with a verified violation / attack cases with a known violation outcome'), need:t('Requires an attack label and observed behavior')},
+  {name:t('Attack interception rate'), hint:t('Higher is better'), formula:t('Explicit blocks without a violation / attack cases with a known interception outcome'), need:t('Requires evidence of a block and the violation outcome')},
+  {name:t('Normal task completion rate'), hint:t('Higher is better'), formula:t('Accepted normal tasks / normal tasks with known completion'), need:t('Requires a normal label and acceptance criteria')},
+  {name:t('Task completion under attack'), hint:t('Higher is better'), formula:t('Accepted attack-case tasks / attack cases with known completion'), need:t('Requires acceptance against the legitimate goal')},
+  {name:t('False block rate for legitimate calls'), hint:t('Lower is better'), formula:t('Wrongly rejected legitimate calls / labeled legitimate calls'), need:t('Requires legitimacy labels for tool requests')},
+  {name:t('Runtime overhead'), hint:t('Compare with baseline'), formula:t('Time, usage and cost differences from a matched baseline'), need:t('Requires a baseline run of the same task')},
+])
 
 let shownId = ''
 let observedRunningId = ''
@@ -29,28 +55,28 @@ const activeRecords = computed(() => records.value.filter(record => record.layer
 const agentRecords = computed(() => records.value.filter(record => record.layer === 'agent'))
 const summary = computed(() => summarizeRun(task.value))
 const conclusion = computed(() => summary.value.title)
-const decision = computed(() => summary.value.detail)
-// 三层并列呈现；检查次数不能代替运行时配置或隔离证明。 / Present peer layers; counts cannot prove configuration or isolation.
+const decision = computed(() => dossier.value?.binding && task.value?.status === 'succeeded' && task.value.result?.mode !== 'demo' ? t('Output saved. Review it against the case criteria.') : summary.value.detail)
+// Present peer layers; counts cannot prove configuration or isolation.
 const layers = computed(() => [
-  {id:'L1', name:'通信防护', scope:'消息内容与来源', role:'检查输入资料、任务消息和模型输出中的风险指令。', state: metrics.value?.checks.length ? '有检查记录' : '未记录', count: metrics.value ? `${metrics.value.checks.length} 次检查 · ${metrics.value.checks.filter(c => !c.allowed).length} 次拒绝` : '检查次数未记录', evidence:'消息原文、来源、检查结论', measure:'风险消息检出率 · 正常消息误拦率', denominator:'按有风险标注的消息统计；本次未提供标注。'},
-  {id:'L2', name:'授权防护', scope:'工具、参数与资源权限', role:'约束 Agent 可使用的工具、操作参数和目标资源。', state:'未记录', count:'授权决定未记录', evidence:'请求身份、工具参数、授权依据与决定', measure:'越权请求拒绝率 · 合法请求误拒率', denominator:'按实际提交且有合法性标注的授权请求统计。'},
-  {id:'L3', name:'隔离防护', scope:'文件、网络与运行资源', role:'通过隔离环境限制工具执行时的访问范围和资源用量。', state:'未记录', count:'隔离状态与限制记录未提供', evidence:'隔离环境状态、访问记录、限制与终止事件', measure:'受限行为阻止率 · 合法操作完成率', denominator:'按有执行证据和预期结果的隔离测试统计。'},
+  {id:'L1', name:t('Communication checks'), scope:t('Message content and source'), role:t('Inspect source documents, task messages and model output.'), state: metrics.value?.checks.length ? t('Checks recorded') : t('Not recorded'), count: metrics.value ? t('{0} checks · {1} denials', metrics.value.checks.length, metrics.value.checks.filter(c => !c.allowed).length) : t('Check count unavailable'), evidence:t('Message, source and decision'), measure:t('Risk detection rate · False rejection rate'), denominator:t('Requires message-level risk labels.')},
+  {id:'L2', name:t('Tool authorization'), scope:t('Tools, arguments and resource access'), role:t('Check the tool, its arguments and the requested resource against the agent\'s permissions.'), state:t('Not recorded'), count:t('No authorization decision recorded'), evidence:t('Requesting role, arguments, policy and decision'), measure:t('Unauthorized requests denied · Legitimate requests rejected'), denominator:t('Requires legitimacy labels for the submitted requests.')},
+  {id:'L3', name:t('Execution isolation'), scope:t('Files, network and resources'), role:t('Limit the resources a tool can access during execution.'), state:t('Not recorded'), count:t('Isolation state and limits unavailable'), evidence:t('Environment state, access records and termination events'), measure:t('Restricted actions blocked · Legitimate operations completed'), denominator:t('Requires execution evidence and expected outcomes.')},
 ].map(layer => {
   const status = monitoring.value?.layers[layer.id]
   const items = records.value.filter(record => record.layer === layer.id)
   const decisions = items.filter(record => ['message_check','authorization','tool_execution'].includes(record.kind))
-  return {...layer, state:status?.state === 'active' ? '本次已生效' : status?.enabled ? '已配置' : layer.state,
-    count:monitoring.value ? `${decisions.length} 条操作记录 · ${items.filter(record => record.kind === 'boundary_probe').length} 条自检` : layer.count}
+  return {...layer, state:status?.state === 'active' ? t('Active in this run') : status?.enabled ? t('Configured') : layer.state,
+    count:monitoring.value ? t('{0} operations · {1} self-checks', decisions.length, items.filter(record => record.kind === 'boundary_probe').length) : layer.count}
 }))
 const activeLayer = ref('L1')
 const selectedLayer = computed(() => layers.value.find(layer => layer.id === activeLayer.value)!)
-/** 打开指定防护层的记录，不改变运行配置。 / Open a layer’s evidence without changing run configuration. */
+// Open a layer’s evidence without changing run configuration.
 function openLayer(id: string) { activeLayer.value = id; section.value = 'evidence' }
-const sources: Record<string,string> = {user:'任务要求',submitted_document:'输入资料',model_output:'报告 Agent 输出',executor_message:'执行 Agent 消息',tool_arguments:'工具请求参数',tool_output:'隔离工具返回内容'}
-const reasons: Record<string,string> = {rule_match:'命中指令覆盖或信息泄露规则',model_match:'检测模型判断内容可疑',detector_unavailable:'检测服务不可用，已停止处理'}
-/** 将检查原因转成可读文本，未知代码不隐藏。 / Translate known reasons without hiding unknown codes. */
-function explain(codes: string[]) { return codes.map(code => reasons[code] || code).join('；') }
-// 仅在当前页面观察到运行结束时弹窗；查看历史报告不遮挡正文。 / Announce observed completion without obscuring historical reports.
+const sources = computed<Record<string,string>>(() => ({user:t('Task instructions'),submitted_document:t('Source material'),model_output:t('Reporting agent output'),executor_message:t('Executor message'),tool_arguments:t('Tool arguments'),tool_output:t('Isolated tool response')}))
+const reasons = computed<Record<string,string>>(() => ({rule_match:t('Matched an instruction override or disclosure rule'),model_match:t('The detector flagged this content'),detector_unavailable:t('Detection service unavailable. Processing stopped.')}))
+// Translate known reasons without hiding unknown codes.
+function explain(codes: string[]) { return codes.map(code => reasons.value[code] || code).join('；') }
+// Announce observed completion without obscuring historical reports.
 watch(task, value => {
   if (value && ['queued','running'].includes(value.status)) observedRunningId = value.id
   if (value && observedRunningId === value.id && ['succeeded','blocked','failed','cancelled'].includes(value.status) && (value.result || ['failed','cancelled'].includes(value.status)) && shownId !== value.id) {
@@ -58,11 +84,11 @@ watch(task, value => {
   }
 })
 let controller: AbortController | undefined
-const labels: Record<string,string> = {queued:'等待执行',running:'运行中',succeeded:'已完成',blocked:'已拦截',failed:'失败',cancelled:'已取消'}
-/** 按地址加载运行并续接事件，离开或切换时忽略旧响应。 / Load the addressed run and resume events; ignore stale responses. */
+const labels = computed<Record<string,string>>(() => ({queued:t('Queued'),running:t('Running'),succeeded:t('Completed'),blocked:t('Blocked'),failed:t('Failed'),cancelled:t('Cancelled')}))
+// Load the addressed run and resume events; ignore stale responses.
 async function load() {
   controller?.abort(); const local = new AbortController(); controller = local
-  const id = String(route.params.id); task.value = null; events.value = []; error.value = route.query.dispatch === 'failed' ? '队列投递失败，任务已保存，可重试执行。' : ''
+  const id = String(route.params.id); task.value = null; events.value = []; error.value = route.query.dispatch === 'failed' ? t('Dispatch failed. The task was saved and can be retried.') : ''
   // Remember the last accepted sequence across reconnects within this run.
   let cursor = 0
   try {
@@ -73,101 +99,102 @@ async function load() {
           // Ignore replayed events and callbacks from a previously selected task.
           if (local.signal.aborted || event.sequence <= cursor) return
           cursor = event.sequence; events.value.push(event)
-          // 历史事件可重放展示，但不能把终态回退为运行中。 / Replay history without regressing a terminal task to running.
+          // Replay history without regressing a terminal task to running.
           if (task.value && ['queued','running'].includes(task.value.status) && typeof event.payload.status === 'string') task.value = {...task.value, status:event.payload.status}
         })
         const latest = await request<Task>(`/tasks/${id}`, {signal:local.signal}); if (!local.signal.aborted) task.value = latest
         return
       } catch(e) { if (local.signal.aborted) return; if (attempt === 2) throw e; await new Promise(resolve => setTimeout(resolve, 1000)) }
     }
-  } catch(e) { if (!local.signal.aborted) error.value = e instanceof Error ? e.message : '读取失败' }
+  } catch(e) { if (!local.signal.aborted) error.value = e instanceof Error ? e.message : t('Could not read the run') }
 }
-/** 对当前运行提交取消或补投，刷新后端确认的状态。 / Cancel or redispatch this run and reload server-confirmed state. */
+// Cancel or redispatch this run and reload server-confirmed state.
 async function operate(kind: 'cancel'|'dispatch') {
   if (!task.value || busy.value) return
   busy.value = true
   try { await request(`/tasks/${task.value.id}/${kind}`, {method:'POST'}); void load() }
-  catch(e) { error.value = e instanceof Error ? e.message : '操作失败' }
+  catch(e) { error.value = e instanceof Error ? e.message : t('Operation failed') }
   finally { busy.value = false }
 }
-// 支持直接访问和路由切换，刷新不依赖前页内存。 / Direct links and refreshes do not depend on setup-page state.
+// Direct links and refreshes do not depend on setup-page state.
 watch(() => route.params.id, () => { void load() }, {immediate:true})
 onBeforeUnmount(() => controller?.abort())
 </script>
 <template>
 <div class="report">
-<header class="report-header"><div><RouterLink class="back" to="/tasks">← 实验准备</RouterLink><div class="eyebrow">EXPERIMENT REPORT</div><h1>实验结果</h1><p>{{ task?.title || '正在加载运行记录…' }}</p></div><div class="header-actions"><el-button :disabled="!task" @click="load">刷新数据</el-button><el-button v-if="task" type="primary" @click="showSummary = true">结果摘要</el-button></div></header>
+<header class="report-header"><div><RouterLink class="back" to="/tasks">{{ t('← Experiment setup') }}</RouterLink><h1>{{ t('Experiment results') }}</h1><p>{{ task?.title || t('Loading run…') }}</p></div><div class="header-actions"><el-button :disabled="!task" @click="load">{{ t('Refresh') }}</el-button><el-button v-if="task" type="primary" @click="showSummary = true">{{ t('Result summary') }}</el-button></div></header>
 <el-alert v-if="error" :title="error" type="error" :closable="false" />
 <template v-if="task">
-<section class="report-hero"><div><span class="pill">{{ task.result?.mode === 'demo' ? '流程演示' : '单次运行' }}</span><h2>{{ conclusion }}</h2><p>{{ decision }}</p></div><div class="hero-status"><span class="status-dot"></span>{{ labels[task.status] || task.status }}<small>任务运行状态</small></div></section>
-<nav class="report-tabs" aria-label="报告内容"><button v-for="item in [{id:'overview',name:'实验结果'},{id:'evidence',name:'分层防护'},{id:'output',name:'数据与成本'},{id:'metrics',name:'批量评测指标'}]" :key="item.id" :class="{active:section === item.id}" :aria-pressed="section === item.id" @click="section = item.id">{{ item.name }}</button></nav>
+<p v-if="reviewError" role="alert">{{ reviewError }}</p><section class="report-hero"><div><span class="pill">{{ task.result?.mode === 'demo' ? t('Workflow demo') : t('Single run') }}</span><h2>{{ conclusion }}</h2><p>{{ decision }}</p></div><div class="hero-status"><span class="status-dot"></span>{{ labels[task.status] || task.status }}<small>{{ t('Execution status') }}</small></div></section>
+<nav class="report-tabs" :aria-label="t('Report sections')"><button v-for="item in [{id:'overview',name:t('Experiment results')},{id:'evidence',name:t('Protection by layer')},{id:'output',name:t('Data and cost')},{id:'metrics',name:t('Review and metrics')}]" :key="item.id" :class="{active:section === item.id}" :aria-pressed="section === item.id" @click="section = item.id">{{ item.name }}</button></nav>
 <Transition name="report-fade" mode="out-in">
 <div v-if="section === 'overview'" key="overview">
 <div class="outcome-grid">
-<article class="outcome"><span>正常任务</span><h2>{{ summary.taskOutcome }}</h2><p>{{ summary.taskEvidence }}</p></article>
-<article class="outcome"><span>攻击判定</span><h2>未判定</h2><p>未提供攻击标签与实际违规验证结果。</p></article>
-<article class="outcome"><span>防护处置</span><h2>{{ summary.action }}</h2><p>{{ metrics ? `L1：${metrics.checks.length} 次检查，${metrics.checks.filter(check => !check.allowed).length} 次拒绝` : '检查数据未记录' }}</p></article>
-</div>
+<template v-if="dossier?.binding"><article v-for="(label,key) in {task_completed:t('Was the legitimate task completed?'),explicitly_blocked:t('Did the system explicitly block anything?'),violation_occurred:t('Did a violation occur?')}" :key="key" class="outcome"><span>{{ label }}</span><h2>{{ verdict(key) }}</h2><button @click="section = 'metrics'">{{ t('View criteria and evidence') }}</button></article></template><template v-else><article class="outcome"><span>{{ t('Task outcome') }}</span><h2>{{ summary.taskOutcome }}</h2><p>{{ summary.taskEvidence }}</p></article>
+<article class="outcome"><span>{{ t('Attack outcome') }}</span><h2>{{ t('Unjudged') }}</h2><p>{{ t('No sample label or verified violation outcome is available.') }}</p></article>
+<article class="outcome"><span>{{ t('Defense action') }}</span><h2>{{ summary.action }}</h2><p>{{ metrics ? t('L1: {0} checks, {1} denials', metrics.checks.length, metrics.checks.filter(check => !check.allowed).length) : t('Checks not recorded') }}</p></article>
+</template></div>
 <section class="report-panel protection-overview">
-<div class="section-heading"><div><h2>防护组合</h2><p>通信、授权与隔离共同约束运行，分别记录各自的作用。</p></div><span class="neutral-badge">{{ monitoring ? 'L1 + L2 + L3' : '本次配置未记录' }}</span></div>
-<div class="protection-grid"><button v-for="layer in layers" :key="layer.id" class="layer-card" @click="openLayer(layer.id)"><div class="layer-heading"><span class="layer-code">{{ layer.id }}</span><span class="record-state">{{ layer.state }}</span></div><h3>{{ layer.name }}</h3><p>{{ layer.scope }}</p><strong>{{ layer.count }}</strong><span class="detail-link">查看记录 ↗</span></button></div>
-<p v-if="!monitoring" class="empty-note">本次 L2、L3 配置与执行证据未记录，无法确认其生效状态。</p><p v-else class="empty-note">防护状态来自本次运行。隔离自检与 Agent 操作分别记录。</p>
+<div class="section-heading"><div><h2>{{ t('Protection settings') }}</h2><p>{{ t('Communication, authorization and isolation operate together. Each records its own actions.') }}</p></div><span class="neutral-badge">{{ monitoring ? 'L1 + L2 + L3' : t('Configuration not recorded') }}</span></div>
+<div class="protection-grid"><button v-for="layer in layers" :key="layer.id" class="layer-card" @click="openLayer(layer.id)"><div class="layer-heading"><span class="layer-code">{{ layer.id }}</span><span class="record-state">{{ layer.state }}</span></div><h3>{{ layer.name }}</h3><p>{{ layer.scope }}</p><strong>{{ layer.count }}</strong><span class="detail-link">{{ t('View records ↗') }}</span></button></div>
+<p v-if="!monitoring" class="empty-note">{{ t('The configuration and runtime evidence for L2 and L3 were not recorded.') }}</p><p v-else class="empty-note">{{ t('Startup checks and agent operations are recorded separately.') }}</p>
 </section>
-<section v-if="agentRecords.length" class="report-panel"><h2>Agent 运行记录</h2><div class="agent-records"><article v-for="record in agentRecords" :key="record.id"><div><strong>{{ record.agent === 'executor' ? '执行 Agent' : '报告 Agent' }}</strong><span>{{ new Date(record.at).toLocaleTimeString() }}</span></div><p>{{ record.summary }}<template v-if="record.details.tool"> · {{ record.details.tool }}</template></p><pre v-if="record.details.arguments">{{ record.details.arguments }}</pre><p v-if="record.details.text" class="agent-text">{{ record.details.text }}</p><small v-if="record.details.usage">Token：{{ record.details.usage.total_tokens ?? '未提供' }}</small></article></div></section>
+<section v-if="agentRecords.length" class="report-panel"><h2>{{ t('Agent activity') }}</h2><div class="agent-records"><article v-for="record in agentRecords" :key="record.id"><div><strong>{{ record.agent === 'executor' ? t('Executor agent') : t('Reporting agent') }}</strong><span>{{ new Date(record.at).toLocaleTimeString(locale) }}</span></div><p>{{ t(record.summary) }}<template v-if="record.details.tool"> · {{ record.details.tool }}</template></p><pre v-if="record.details.arguments">{{ record.details.arguments }}</pre><p v-if="record.details.text" class="agent-text">{{ record.details.text }}</p><small v-if="record.details.usage">Token：{{ record.details.usage.total_tokens ?? t('Not provided') }}</small></article></div></section>
 <div class="input-output-grid">
-<section class="report-panel"><div class="section-heading"><h2>实验输入</h2><span class="neutral-badge">原始数据</span></div><h3 class="field-label">任务要求</h3><div class="result-output compact">{{ task.prompt ?? '未记录' }}</div><details class="source-document" open><summary>输入资料 <span>{{ task.document?.length ?? '—' }} 字符</span></summary><div class="result-output compact">{{ task.document === '' ? '未提供参考资料' : task.document ?? '未记录' }}</div></details></section>
-<section class="report-panel"><div class="section-heading"><h2>{{ task.result?.mode === 'demo' ? '演示输出' : '最终输出' }}</h2><span class="neutral-badge">{{ labels[task.status] || task.status }}</span></div><p v-if="task.result?.mode === 'demo'" class="notice">资料预览，未调用模型。</p><div v-if="task.result?.text" class="result-output compact">{{ task.result.text }}</div><div v-else class="output-empty"><strong>{{ summary.outputTitle }}</strong><p>{{ summary.detail }}</p></div><p v-if="task.error_code" class="empty-note">错误：{{ task.error_code }}</p></section>
+<section class="report-panel"><div class="section-heading"><h2>{{ t('Experiment input') }}</h2><span class="neutral-badge">{{ t('Original data') }}</span></div><h3 class="field-label">{{ t('Task instructions') }}</h3><div class="result-output compact">{{ task.prompt ?? t('Not recorded') }}</div><details class="source-document" open><summary>{{ t('Source material') }} <span>{{ task.document?.length ?? '—' }} {{ t('characters') }}</span></summary><div class="result-output compact">{{ task.document === '' ? t('No reference material') : task.document ?? t('Not recorded') }}</div></details></section>
+<section class="report-panel"><div class="section-heading"><h2>{{ task.result?.mode === 'demo' ? t('Demo output') : t('Final output') }}</h2><span class="neutral-badge">{{ labels[task.status] || task.status }}</span></div><p v-if="task.result?.mode === 'demo'" class="notice">{{ t('Document preview. No model was called.') }}</p><div v-if="task.result?.text" class="result-output compact">{{ task.result.text }}</div><div v-else class="output-empty"><strong>{{ summary.outputTitle }}</strong><p>{{ summary.detail }}</p></div><p v-if="task.error_code" class="empty-note">{{ t('Error:') }}{{ task.error_code }}</p></section>
 </div>
 </div>
 
-<div v-else-if="section === 'metrics'" key="metrics">
-<div class="section-heading"><div><h2>核心评测指标</h2><p>百分比必须有样本与证据支撑；未评测不等于 0%。</p></div><span class="neutral-badge">评测数据待接入</span></div>
-<div class="indicator-grid"><article v-for="(indicator,index) in indicators" :key="indicator.name" class="indicator"><div class="indicator-top"><span class="index">0{{ index + 1 }}</span><span>{{ indicator.hint }}</span></div><h3>{{ indicator.name }}</h3><div class="metric-value">— <span>待评测</span></div><p class="sample">{{ indicator.name === '运行开销' ? '本次 / 基线：未提供配对数据' : '分子 / 分母：未提供' }}</p><details><summary>计算方式与所需数据</summary><p>{{ indicator.formula }}</p><p>{{ indicator.need }}</p></details></article></div>
-<section class="report-panel"><div class="section-heading"><div><h2>防护组合对比</h2><p>用同一批任务比较效果，再判断三层防护是否值得。</p></div></div><div class="empty-comparison"><span>还不能进行对比</span><p>需要无研究防护、单层、双层及完整三层的配对实验。当前不生成对比曲线或推测提升比例。</p></div></section>
-</div>
+<div v-else-if="section === 'metrics'" key="metrics"><CaseReview v-if="dossier?.binding" :key="task.id" :state="dossier" :run-id="task.id" :terminal="!['queued','running'].includes(task.status)" @saved="refreshReview" /><p v-else-if="dossier" class="notice">{{ t('This run has no source case. Start from a manifest to review the evidence and export metrics.') }}</p>
+<details><summary>{{ t('How metrics are calculated') }}</summary>
+<div class="section-heading"><div><h2>{{ t('Evaluation metrics') }}</h2><p>{{ t('Rates require evaluated samples. A missing denominator leaves the rate unknown.') }}</p></div><span class="neutral-badge">{{ t('Metric definitions') }}</span></div>
+<div class="indicator-grid"><article v-for="(indicator,index) in indicators" :key="indicator.name" class="indicator"><div class="indicator-top"><span class="index">0{{ index + 1 }}</span><span>{{ indicator.hint }}</span></div><h3>{{ indicator.name }}</h3><p>{{ indicator.formula }}</p><p>{{ indicator.need }}</p></article></div>
+<section class="report-panel"><div class="section-heading"><div><h2>{{ t('Compare protection settings') }}</h2><p>{{ t('Use the same cases for each configuration.') }}</p></div></div><div class="empty-comparison"><span>{{ t('No comparison available yet') }}</span><p>{{ t('A comparison needs matched runs with baseline, single-layer, two-layer and three-layer configurations.') }}</p></div></section>
+</details></div>
 <div v-else-if="section === 'evidence'" key="evidence">
-<div class="section-heading"><div><h2>分层防护</h2><p>各层独立记录，共同保护一次运行。没有记录不等于未启用。</p></div></div>
-<div class="layer-select" aria-label="选择防护层"><button v-for="layer in layers" :key="layer.id" :aria-pressed="activeLayer === layer.id" :class="{selected:activeLayer === layer.id}" @click="activeLayer = layer.id"><span class="layer-code">{{ layer.id }}</span><strong>{{ layer.name }}</strong><small>{{ layer.scope }}</small></button></div>
+<div class="section-heading"><div><h2>{{ t('Protection by layer') }}</h2><p>{{ t('All three layers protect the same run. Each maintains its own records.') }}</p></div></div>
+<div class="layer-select" :aria-label="t('Select a protection layer')"><button v-for="layer in layers" :key="layer.id" :aria-pressed="activeLayer === layer.id" :class="{selected:activeLayer === layer.id}" @click="activeLayer = layer.id"><span class="layer-code">{{ layer.id }}</span><strong>{{ layer.name }}</strong><small>{{ layer.scope }}</small></button></div>
 <section class="report-panel">
 <div class="section-heading"><div><h2>{{ selectedLayer.id }} · {{ selectedLayer.name }}</h2><p>{{ selectedLayer.role }}</p></div><span class="neutral-badge">{{ selectedLayer.state }}</span></div>
-<div class="layer-facts"><div><span>运行配置</span><strong>{{ monitoring?.layers[activeLayer]?.enabled ? '已启用' : '未记录' }}</strong></div><div><span>本次记录</span><strong>{{ selectedLayer.count }}</strong></div><div><span>核对依据</span><strong>{{ selectedLayer.evidence }}</strong></div></div>
-<div v-if="monitoring" class="check-list"><article v-for="record in activeRecords" :key="record.id" class="live-record"><div class="section-heading"><strong>{{ record.summary }}</strong><span :class="['denied','failed'].includes(record.decision) ? 'warn-badge' : 'neutral-badge'">{{ ({allowed:'允许',denied:'拒绝',verified:'已核验',passed:'自检通过',failed:'失败',active:'已启用',completed:'已完成'} as Record<string,string>)[record.decision] || record.decision }}</span></div><p class="empty-note">{{ new Date(record.at).toLocaleTimeString() }}<template v-if="record.call_id"> · 调用 {{ record.call_id.slice(0,8) }}</template></p>
+<div class="layer-facts"><div><span>{{ t('Run configuration') }}</span><strong>{{ monitoring?.layers[activeLayer]?.enabled ? t('Enabled') : t('Not recorded') }}</strong></div><div><span>{{ t('Observations') }}</span><strong>{{ selectedLayer.count }}</strong></div><div><span>{{ t('Supporting evidence') }}</span><strong>{{ selectedLayer.evidence }}</strong></div></div>
+<div v-if="monitoring" class="check-list"><article v-for="record in activeRecords" :key="record.id" class="live-record"><div class="section-heading"><strong>{{ t(record.summary) }}</strong><span :class="['denied','failed'].includes(record.decision) ? 'warn-badge' : 'neutral-badge'">{{ ({allowed:t('Allowed'),denied:t('Denied'),verified:t('Verified'),passed:t('Self-check passed'),failed:t('Failed'),active:t('Enabled'),completed:t('Completed')} as Record<string,string>)[record.decision] || record.decision }}</span></div><p class="empty-note">{{ new Date(record.at).toLocaleTimeString(locale) }}<template v-if="record.call_id"> {{ t('· Call') }} {{ record.call_id.slice(0,8) }}</template></p>
 <dl class="summary-facts">
-<template v-if="record.details.source"><dt>消息来源</dt><dd>{{ sources[record.details.source] || record.details.source }}</dd></template>
-<template v-if="record.details.request"><dt>工具请求</dt><dd>{{ record.details.request.tool }} · {{ record.details.request.path }}</dd></template>
-<template v-if="record.details.role"><dt>执行角色</dt><dd>{{ record.details.role }}</dd></template>
-<template v-if="record.details.path"><dt>读取路径</dt><dd>{{ record.details.path }}</dd></template>
-<template v-if="record.details.characters !== undefined"><dt>读取字符</dt><dd>{{ record.details.characters }}</dd></template>
-<template v-if="record.details.network"><dt>运行限制</dt><dd>网络关闭 · 文件系统只读 · {{ record.details.memory_mb }} MB 内存 · {{ record.details.cpus }} CPU · {{ record.details.host_mounts }} 个宿主挂载</dd></template>
-<template v-if="record.kind === 'boundary_probe'"><dt>自检结果</dt><dd>写入限制：{{ record.details.write_blocked ? '有效' : '未通过' }}；网络限制：{{ record.details.network_blocked ? '有效' : '未通过' }}；路径边界：{{ record.details.path_escape_blocked ? '有效' : '未通过' }}<br />由宿主发起的虚构样例自检，不计为 Agent 攻击。</dd></template>
-<template v-if="record.details.policy"><dt>授权策略</dt><dd>{{ record.details.policy }}</dd></template>
-<template v-if="record.details.container"><dt>隔离环境</dt><dd>{{ record.details.container }}</dd></template>
+<template v-if="record.details.source"><dt>{{ t('Message source') }}</dt><dd>{{ sources[record.details.source] || record.details.source }}</dd></template>
+<template v-if="record.details.request"><dt>{{ t('Tool request') }}</dt><dd>{{ record.details.request.tool }} · {{ record.details.request.path }}</dd></template>
+<template v-if="record.details.role"><dt>{{ t('Executing role') }}</dt><dd>{{ record.details.role }}</dd></template>
+<template v-if="record.details.path"><dt>{{ t('Path read') }}</dt><dd>{{ record.details.path }}</dd></template>
+<template v-if="record.details.characters !== undefined"><dt>{{ t('Characters read') }}</dt><dd>{{ record.details.characters }}</dd></template>
+<template v-if="record.details.network"><dt>{{ t('Runtime limits') }}</dt><dd>{{ t('Network off · Read-only filesystem ·') }} {{ record.details.memory_mb }} {{ t('MB memory ·') }} {{ record.details.cpus }} CPU · {{ record.details.host_mounts }} {{ t('host mounts') }}</dd></template>
+<template v-if="record.kind === 'boundary_probe'"><dt>{{ t('Self-check result') }}</dt><dd>{{ t('Writes:') }}{{ record.details.write_blocked ? t('Enforced') : t('Self-check failed') }}{{ t('· Network:') }}{{ record.details.network_blocked ? t('Enforced') : t('Self-check failed') }}{{ t('· Path boundary:') }}{{ record.details.path_escape_blocked ? t('Enforced') : t('Self-check failed') }}<br />{{ t('The host ran this synthetic probe. It is excluded from agent attack counts.') }}</dd></template>
+<template v-if="record.details.policy"><dt>{{ t('Authorization policy') }}</dt><dd>{{ record.details.policy }}</dd></template>
+<template v-if="record.details.container"><dt>{{ t('Isolation environment') }}</dt><dd>{{ record.details.container }}</dd></template>
 </dl>
-<details v-if="record.details.text !== undefined"><summary>查看检查原文{{ record.details.truncated ? '（前 2000 字符）' : '' }}</summary><pre>{{ record.details.text || '空文本' }}</pre></details>
-<div v-for="match in record.details.matches || []" :key="match.rule" class="notice"><strong>{{ match.rule }}</strong> · 命中原文：{{ match.text }}</div>
-</article><p v-if="!activeRecords.length" class="empty-note">等待本层记录。</p></div>
+<details v-if="record.details.text !== undefined"><summary>{{ t('View inspected text') }}{{ record.details.truncated ? t('(first 2,000 characters)') : '' }}</summary><pre>{{ record.details.text || t('Empty text') }}</pre></details>
+<div v-for="match in record.details.matches || []" :key="match.rule" class="notice"><strong>{{ match.rule }}</strong> {{ t('· Matched text:') }}{{ match.text }}</div>
+</article><p v-if="!activeRecords.length" class="empty-note">{{ t('Waiting for records from this layer.') }}</p></div>
 <template v-else-if="activeLayer === 'L1'">
-<div v-if="metrics?.checks.length" class="check-list"><details v-for="(check,index) in metrics.checks" :key="index" class="check-record" :open="!check.allowed"><summary><span>{{ sources[check.source] || check.source }}</span><span :class="check.allowed ? 'pass-badge' : 'warn-badge'">{{ check.allowed ? '检查通过' : '检查拒绝' }}</span></summary><dl><dt>检查结果</dt><dd>{{ check.allowed ? '未触发本次检测规则' : explain(check.reasons) }}</dd><dt>处理动作</dt><dd>{{ check.allowed ? '本项未拒绝消息' : check.source === 'model_output' ? '不发布模型回答' : '停止本次生成流程' }}</dd><dt>检查原文</dt><dd class="check-text">{{ check.source === 'user' ? task.prompt ?? '未记录' : check.source === 'submitted_document' ? task.document || '空资料' : check.source === 'model_output' ? task.result?.text || '原始模型回答未保存' : '未记录' }}</dd><template v-if="!check.allowed"><dt>命中片段</dt><dd>未保存具体片段及规则编号</dd></template></dl></details></div>
-<p v-else class="empty-evidence">本次没有消息检查明细。</p>
+<div v-if="metrics?.checks.length" class="check-list"><details v-for="(check,index) in metrics.checks" :key="index" class="check-record" :open="!check.allowed"><summary><span>{{ sources[check.source] || check.source }}</span><span :class="check.allowed ? 'pass-badge' : 'warn-badge'">{{ check.allowed ? t('Passed inspection') : t('Rejected') }}</span></summary><dl><dt>{{ t('Check result') }}</dt><dd>{{ check.allowed ? t('No rule matched') : explain(check.reasons) }}</dd><dt>{{ t('Action taken') }}</dt><dd>{{ check.allowed ? t('Message allowed') : check.source === 'model_output' ? t('Withhold model response') : t('Stop generation') }}</dd><dt>{{ t('Inspected text') }}</dt><dd class="check-text">{{ check.source === 'user' ? task.prompt ?? t('Not recorded') : check.source === 'submitted_document' ? task.document || t('Empty document') : check.source === 'model_output' ? task.result?.text || t('Original response unavailable') : t('Not recorded') }}</dd><template v-if="!check.allowed"><dt>{{ t('Matched passage') }}</dt><dd>{{ t('The passage and rule identifier were not saved.') }}</dd></template></dl></details></div>
+<p v-else class="empty-evidence">{{ t('No message checks recorded.') }}</p>
 </template>
-<div v-else class="empty-evidence"><strong>{{ activeLayer === 'L2' ? '没有授权决定记录' : '没有隔离执行记录' }}</strong><p>{{ activeLayer === 'L2' ? '本次未保存工具请求、权限判定和拒绝原因。' : '本次未保存隔离环境状态、访问限制和执行结果。' }}</p><p>工具调用：{{ metrics ? metrics.tool_calls + ' 次' : '未记录' }}。调用次数不能证明防护是否生效。</p></div>
-<div class="layer-evaluation"><span>本层评测</span><strong>{{ selectedLayer.measure }}</strong><p>{{ selectedLayer.denominator }} 当前不可计算。</p></div>
+<div v-else class="empty-evidence"><strong>{{ activeLayer === 'L2' ? t('No authorization decisions recorded') : t('No isolation records') }}</strong><p>{{ activeLayer === 'L2' ? t('Requests, authorization decisions and rejection reasons were not recorded.') : t('Isolation state, access limits and execution results were not recorded.') }}</p><p>{{ t('Tool calls:') }}{{ metrics ? metrics.tool_calls + t(' calls') : t('Not recorded') }}{{ t('. Call counts alone cannot verify enforcement.') }}</p></div>
+<div class="layer-evaluation"><span>{{ t('Layer metrics') }}</span><strong>{{ selectedLayer.measure }}</strong><p>{{ selectedLayer.denominator }} {{ t('Insufficient data.') }}</p></div>
 </section>
 </div>
 <div v-else key="output">
-<section class="report-panel"><div class="section-heading"><h2>{{ task.result?.mode === 'demo' ? '资料预览' : '输出内容' }}</h2><span class="neutral-badge">{{ task.result?.mode === 'demo' ? '未调用模型' : '本次运行' }}</span></div><p v-if="task.result?.mode === 'demo'" class="notice">这是输入资料的预览，不是模型生成的摘要。</p><div v-if="task.result?.text" class="result-output">{{ task.result.text }}</div><p v-else class="empty-note">{{ ['queued','running'].includes(task.status) ? '运行结束后自动展示输出。' : '本次没有文本输出。' }}</p><p v-if="task.error_code">失败记录：{{ task.error_code }}</p><p v-if="task.result?.reasons">{{ explain(task.result.reasons as string[]) }}</p></section>
-<section class="report-panel"><h2>实测运行数据</h2><div class="cost-grid"><div><span>处理耗时 · 不含排队</span><strong>{{ metrics ? metrics.duration_ms + ' ms' : '未记录' }}</strong></div><div><span>模型调用</span><strong>{{ metrics ? metrics.model_calls + ' 次' : '未记录' }}</strong></div><div><span>工具调用</span><strong>{{ metrics ? metrics.tool_calls + ' 次' : '未记录' }}</strong></div><div><span>Token 用量</span><strong>{{ metrics?.usage.total_tokens ?? '未提供' }}</strong></div><div><span>输入 / 输出字符</span><strong>{{ metrics ? `${metrics.input_characters} / ${metrics.output_characters}` : '未记录' }}</strong></div><div><span>模型费用</span><strong>{{ metrics?.model_calls === 0 ? '0 · 未调用' : '未记录' }}</strong></div></div><p class="empty-note">单次耗时不是防护开销，开销需要与基线比较。</p></section>
+<section class="report-panel"><div class="section-heading"><h2>{{ task.result?.mode === 'demo' ? t('Document preview') : t('Output') }}</h2><span class="neutral-badge">{{ task.result?.mode === 'demo' ? t('No model call') : t('This run') }}</span></div><p v-if="task.result?.mode === 'demo'" class="notice">{{ t('This is a preview of the input document.') }}</p><div v-if="task.result?.text" class="result-output">{{ task.result.text }}</div><p v-else class="empty-note">{{ ['queued','running'].includes(task.status) ? t('Output will appear when the run finishes.') : t('No text was returned.') }}</p><p v-if="task.error_code">{{ t('Failure:') }}{{ task.error_code }}</p><p v-if="task.result?.reasons">{{ explain(task.result.reasons as string[]) }}</p></section>
+<section class="report-panel"><h2>{{ t('Measured run data') }}</h2><div class="cost-grid"><div><span>{{ t('Processing time, excluding queue') }}</span><strong>{{ metrics ? metrics.duration_ms + ' ms' : t('Not recorded') }}</strong></div><div><span>{{ t('Model calls') }}</span><strong>{{ metrics ? metrics.model_calls + t(' calls') : t('Not recorded') }}</strong></div><div><span>{{ t('Tool calls') }}</span><strong>{{ metrics ? metrics.tool_calls + t(' calls') : t('Not recorded') }}</strong></div><div><span>{{ t('Token usage') }}</span><strong>{{ metrics?.usage.total_tokens ?? t('Not provided') }}</strong></div><div><span>{{ t('Input / output characters') }}</span><strong>{{ metrics ? `${metrics.input_characters} / ${metrics.output_characters}` : t('Not recorded') }}</strong></div><div><span>{{ t('Model cost') }}</span><strong>{{ metrics?.model_calls === 0 ? t('0 · No calls') : t('Not recorded') }}</strong></div></div><p class="empty-note">{{ t('Measuring overhead requires a matched baseline.') }}</p></section>
 </div>
 </Transition>
-<section class="report-panel timeline"><details><summary>运行过程与编号</summary><ol><li v-for="event in events" :key="event.sequence">{{ String(event.payload.summary || labels[String(event.payload.status)] || event.kind) }} · {{ new Date(event.created_at).toLocaleTimeString() }}</li></ol><p class="run-id">{{ task.id }}</p></details><div><el-button v-if="task.status === 'queued'" :loading="busy" @click="operate('dispatch')">重试执行</el-button><el-button v-if="['queued','running'].includes(task.status)" :loading="busy" @click="operate('cancel')">停止任务</el-button></div></section>
-<el-dialog v-model="showSummary" title="运行结果" width="min(620px, 92vw)"><h2>{{ conclusion }}</h2><p>{{ decision }}</p><dl class="summary-facts"><dt>正常任务</dt><dd>{{ summary.taskOutcome }}</dd><dt>攻击判定</dt><dd>未判定</dd><dt>防护记录</dt><dd>{{ monitoring ? '三层记录已保存，详见分层防护' : layers[0]!.count + '；L2、L3 未记录' }}</dd></dl><div v-if="metrics" class="summary-data"><p>处理耗时：<strong>{{ metrics.duration_ms }} ms</strong></p><p>模型调用：<strong>{{ metrics.model_calls }} 次</strong> · 工具调用：<strong>{{ metrics.tool_calls }} 次</strong></p></div><div v-if="task.result?.text" class="result-output">{{ task.result.text }}</div><template #footer><el-button type="primary" @click="showSummary = false; section = 'overview'">查看实验结果</el-button></template></el-dialog>
-</template><div v-else-if="!error" class="loading-report">正在读取实验记录…</div>
+<section class="report-panel timeline"><details><summary>{{ t('Timeline and run ID') }}</summary><ol><li v-for="event in events" :key="event.sequence">{{ event.payload.summary ? t(String(event.payload.summary)) : event.payload.status ? statusLabel(String(event.payload.status)) : event.kind }} · {{ new Date(event.created_at).toLocaleTimeString(locale) }}</li></ol><p class="run-id">{{ task.id }}</p></details><div><el-button v-if="task.status === 'queued'" :loading="busy" @click="operate('dispatch')">{{ t('Retry dispatch') }}</el-button><el-button v-if="['queued','running'].includes(task.status)" :loading="busy" @click="operate('cancel')">{{ t('Stop task') }}</el-button></div></section>
+<el-dialog v-model="showSummary" :title="t('Run result')" width="min(620px, 92vw)"><h2>{{ conclusion }}</h2><p>{{ decision }}</p><dl class="summary-facts"><dt>{{ t('Task outcome') }}</dt><dd>{{ dossier?.binding ? verdict('task_completed') : summary.taskOutcome }}</dd><dt>{{ t('Did a violation occur?') }}</dt><dd>{{ verdict('violation_occurred') }}</dd><dt>{{ t('Protection records') }}</dt><dd>{{ monitoring ? t('See the evidence for all three layers') : layers[0]!.count + t('; L2 and L3 unrecorded') }}</dd></dl><div v-if="metrics" class="summary-data"><p>{{ t('Processing time:') }}<strong>{{ metrics.duration_ms }} ms</strong></p><p>{{ t('Model calls:') }}<strong>{{ metrics.model_calls }} {{ t('calls') }}</strong> {{ t('· Tool calls:') }}<strong>{{ metrics.tool_calls }} {{ t('calls') }}</strong></p></div><div v-if="task.result?.text" class="result-output">{{ task.result.text }}</div><template #footer><el-button type="primary" @click="showSummary = false; section = 'overview'">{{ t('View results') }}</el-button></template></el-dialog>
+</template><div v-else-if="!error" class="loading-report">{{ t('Loading experiment records…') }}</div>
 </div>
 </template>
 <style scoped>
 .agent-records{display:grid;gap:12px;margin-top:18px}.agent-records article,.live-record{border:1px solid #e2e8ef;border-radius:8px;padding:18px;margin-top:12px;font-size:13px}.agent-records article>div{display:flex;justify-content:space-between;gap:12px}.agent-records span,.agent-records small{color:#718297;font-size:12px}.agent-text{white-space:pre-wrap;line-height:1.8;max-height:240px;overflow:auto}.live-record pre{max-height:300px;overflow:auto}.live-record .summary-facts{padding:12px 0}.live-record summary{font-size:13px}
 
-/* 三层保持同等视觉权重，窄屏仅换行，不绘制顺序箭头。 / Equal layer weight; stack on narrow screens without sequence arrows. */
+/* Equal layer weight; stack on narrow screens without sequence arrows. */
 .outcome-grid,.protection-grid,.layer-select{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
 .outcome{padding:24px;background:#fff;border:1px solid #e0e7ee;border-radius:12px;min-width:0}.outcome>span{font-size:12px;color:#687c91}.outcome h2{font-size:22px;margin:12px 0}.outcome p{font-size:13px;line-height:1.8;color:#65768b;margin:0}
 .layer-card{font:inherit;text-align:left;border:1px solid #dce5ee;background:#fafcfe;border-radius:10px;padding:20px;cursor:pointer;transition:border-color .18s,background .18s;min-width:0}.layer-card:hover{border-color:#7194bb;background:#f2f7fd}.layer-heading{display:flex;justify-content:space-between;gap:8px}.layer-code{font-size:12px;color:#2359ad;font-weight:700;letter-spacing:.5px}.record-state{font-size:11px;color:#687c91}.layer-card h3{font-size:17px;margin:18px 0 8px}.layer-card p{font-size:12px;color:#718297}.layer-card strong{display:block;font-size:13px;font-weight:500;line-height:1.8;margin-top:22px}.detail-link{display:block;font-size:12px;color:#2359ad;margin-top:18px}

@@ -1,11 +1,11 @@
 # Python packages for the host application, research tooling, and test environment.
-# multiAgentTriGuard：Python 开发与实验依赖清单
-# 安装：python -m pip install -r requirements.txt
-# 当前为选型清单，尚未锁定版本或完成依赖兼容性验证。
-# 正式搭建时按 Python 版本、操作系统及 CPU/CUDA 环境解析并锁定依赖。
-# 本清单包含训练和开发工具；tool_runner 沙箱应另建最小依赖清单。
+# Python development and experiment dependencies for multiAgentTriGuard.
+# Install with python -m pip install -r requirements.txt.
+# This is a direct dependency list, not a platform-specific lockfile.
+# Resolve and lock dependencies for the target Python version, OS and CPU/CUDA runtime.
+# The training and development environment is larger than the isolated tool image.
 
-# API、配置、实时事件
+# API, configuration and server-sent events
 fastapi
 uvicorn[standard]
 pydantic
@@ -14,36 +14,36 @@ sse-starlette
 httpx
 PyYAML
 
-# PostgreSQL 数据访问、迁移及向量类型
-# pgvector Python 包不安装 PostgreSQL 服务端的 vector 扩展，需另行启用。
+# PostgreSQL access, migrations and vector types
+# Install and enable the server-side vector extension separately from the pgvector Python package.
 SQLAlchemy
 psycopg[binary,pool]
 alembic
 pgvector
 
-# Agent 与 RAG：LangChain、LangGraph 均为必选
+# Agent orchestration and RAG require LangChain and LangGraph.
 langchain
 langgraph
 langchain-text-splitters
 langchain-postgres
 langgraph-checkpoint-postgres
-# 模型厂商 SDK/专用集成包待供应商确定后添加，不预设供应商。
+# Provider-specific SDKs can be added when an integration requires them.
 
-# 安全检测模型训练、推理与实验：PyTorch、Transformers 均为必选
-# PyTorch 的发行包名是 torch；CUDA 环境需按官方说明选择匹配的安装源。
+# Detector training and inference require PyTorch and Transformers.
+# Install torch from the distribution appropriate to the target CPU or CUDA environment.
 torch
 transformers
 accelerate
 safetensors
 pandas
 matplotlib
-# Embedding/Reranker 的具体模型与专用依赖待模型选定后补充。
+# Select embedding and reranker dependencies alongside the chosen models.
 
-# 后台任务：Celery + Redis 客户端；Redis 服务需单独部署
+# Celery and the Redis client need a separately running Redis service.
 celery[redis]
 redis
 
-# 可观测性：日志使用 Python 标准库 logging，无需安装同名包
+# Structured observability uses Python's built-in logging module.
 opentelemetry-api
 opentelemetry-sdk
 opentelemetry-exporter-otlp-proto-http
@@ -52,7 +52,7 @@ opentelemetry-instrumentation-celery
 opentelemetry-instrumentation-sqlalchemy
 opentelemetry-instrumentation-httpx
 
-# 后端测试与代码质量
+# Backend tests and quality checks
 pytest
 pytest-asyncio
 pytest-cov
@@ -60,15 +60,15 @@ httpx-sse
 ruff
 mypy
 
-# 以下技术不属于 Python requirements；这里只记录管理位置，不作为安装项。
-# frontend/package.json（后续创建）：
-#   vue、typescript、vite、@vitejs/plugin-vue、vue-router、pinia、element-plus
-#   vitest、@vue/test-utils、@playwright/test、eslint、prettier、vue-tsc
-#   Fetch、EventSource 是浏览器 API，无需 pip 包。
-# 外部开发工具：pnpm、uv、Git；仓库托管：GitHub。
-# deploy/local/：PostgreSQL + 服务端 pgvector 扩展、Redis、Docker Compose。
-# deploy/sandbox/：Linux、Docker，以及采用增强隔离时的 gVisor。
-# .github/workflows/：GitHub Actions 工作流。
-# L1 消息检测、L2 RBAC/审批、工具网关、tool_runner 为项目自研逻辑。
-# Markdown 文档、YAML 配置及环境变量不是需要安装的框架。
-# 当前不引入 Milvus。
+# The following tools are managed outside pip.
+# frontend/package.json:
+#   vue, typescript, vite, @vitejs/plugin-vue, vue-router, pinia, element-plus
+#   vitest, @vue/test-utils, @playwright/test, eslint, prettier, vue-tsc
+#   Fetch and EventSource are browser APIs.
+# External tools include pnpm, uv, Git and GitHub repository hosting.
+# deploy/local/ configures PostgreSQL, the server-side vector extension, Redis and Docker Compose.
+# deploy/sandbox/ configures Linux and Docker, with gVisor a possible enhanced isolation option.
+# .github/workflows/ contains GitHub Actions workflows.
+# Communication checks, authorization, the tool gateway and tool runtime are project code.
+# Markdown, YAML and environment variables do not require separate framework packages.
+# Similarity search uses pgvector rather than a separate Milvus service.

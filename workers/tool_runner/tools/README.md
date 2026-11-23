@@ -1,25 +1,19 @@
-# 工具实际实现
+# Tool implementations
 
 `workers/tool_runner/tools/`
 
-实现允许的文件读取、报告写入和模拟消息发送等具体操作。
+Allowlisted operations, argument handling, output shape and execution evidence.
 
-## 计划存放
+## Responsibilities and boundaries
 
-受控函数、参数处理、输出格式及操作证据。
+Access only assigned resources and reject unknown tools and executable input.
 
-## 职责边界
+## Related modules
 
-只访问已分配资源；未知工具拒绝；不接受模型提供的任意脚本或动态模块。
+- [`backend/app/tools/`](../../../backend/app/tools/README.md)
+- [`workers/tool_runner/runtime/`](../runtime/README.md)
+- [`tests/security/`](../../../tests/security/README.md)
 
-## 协作关系
+## Status
 
-- [`backend/app/tools/`](../../../backend/app/tools/README.md)：工具定义与唯一调用网关。
-- [`workers/tool_runner/runtime/`](../runtime/README.md)：工具执行协议与生命周期。
-- [`tests/security/`](../../../tests/security/README.md)：安全测试。
-
-## 当前状态
-
-当前仅建立目录与职责说明。以上内容是后续实现约定，不表示相关功能或安全措施已经实现。
-
-[返回项目说明](../../../README.md)
+This directory describes planned work. [Module milestones](../../../docs/requirements/modules.md) · [Verification log](../../../docs/development/verification.md) · [Project overview](../../../README.md).

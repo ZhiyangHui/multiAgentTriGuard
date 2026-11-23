@@ -1,30 +1,30 @@
-# M1 运行流程与模块接口
+# M1 runtime and module interfaces
 
-浏览器 -> FastAPI -> PostgreSQL 任务/事件。
-用户显式开始 -> Redis/Celery -> task_runner -> LangGraph -> LangChain Runnable -> L1 -> demo 结果。
-前端通过同源 Fetch 读取 SSE，无登录或访问令牌。所有操作者共用实验空间；部署入口负责限制访问。Agent 工具权限独立保留。
+The browser submits a task to FastAPI, which persists task and event records in PostgreSQL.
+Explicit dispatch sends work through Redis and Celery to the task worker. LangGraph and LangChain run the workflow and L1 checks.
+The shared workspace streams SSE over same-origin Fetch. The deployment controls access to the workspace, and agent tool permissions are enforced independently.
 
-## 状态与一致性
+## State and consistency
 
-queued -> running -> succeeded / blocked / failed / cancelled；queued 也可取消。
-状态更新使用带旧状态条件的数据库更新，重复消息不能重复领取；终态不可回退。
-状态事件与状态变更在同一事务提交，事件序号按任务递增。
-创建与投递分开：队列不可用时保留 queued 记录，可再次投递。
+A queued task can run or be cancelled. Running tasks can succeed, be blocked, fail or be cancelled.
+Each database transition checks the previous state to prevent duplicate claims and terminal-state regression.
+The transition and its event commit together. Sequence numbers increase within each task.
+Creation and dispatch are separate. A broker failure leaves a queued record available for redispatch.
 
-局限：本阶段 Worker 硬退出可能留下 running 任务，尚无租约/检查点自动恢复；
-取消运行中的任务只取消逻辑结果，不强杀模型或外部操作。因此当前 Worker 只运行无副作用 demo。
-后续接入副作用前必须实现执行租约、审批绑定、幂等记录与协作取消。
+A hard worker exit can leave a task running. Automatic lease and checkpoint recovery remain open.
+Cancellation prevents a late result from replacing a terminal state. An external operation already in flight may still finish.
+Write operations require execution leases, request-bound approval, idempotency and cooperative cancellation.
 
-## 防护模块接口
+## Control interfaces
 
-CommunicationGuard.inspect(text, source) -> Inspection；可注入 TransformerDetector。
-TransformerDetector.score(text) 使用 torch 推理本地 safetensors 分类器，按窗口覆盖完整输入。
-ToolGateway.invoke(host_role, arguments) -> L2 authorize -> DockerSandbox.execute。
-工具镜像只含一个 read_file；文件固定在镜像内，无宿主挂载、外网或数据库凭据。
-目前该工具网关独立于 demo 工作流，完整 Agent 工具集成属于 M3。
+CommunicationGuard.inspect(text, source) returns an Inspection and can use a TransformerDetector.
+TransformerDetector.score(text) runs a local safetensors classifier with PyTorch and covers the input in windows.
+ToolGateway.invoke(host_role, arguments) -> L2 authorize -> DockerSandbox.execute.
+The isolated tool reads a scoped file, with network access disabled and no host mounts or database credentials.
+The demo uses a deterministic preview. For the integrated cloud workflow see [Agent execution](../development/agent-demo.md).
 
-## 数据库
+## Database
 
-开发业务服务仅使用 PostgreSQL；SQLite 只在快速测试中作为数据库替身。
-vector 扩展由 Alembic 启用；Embedding 未选定前不创建虚假固定维度的向量表。
-真实 PostgreSQL 行锁、连接池、扩展与迁移必须由集成环境验证。
+The application uses PostgreSQL. Fast tests can substitute SQLite.
+Alembic enables the vector extension. The schema does not assume an embedding dimension before a model is selected.
+Verify row locking, connection pools, extensions and migrations against a real PostgreSQL instance.

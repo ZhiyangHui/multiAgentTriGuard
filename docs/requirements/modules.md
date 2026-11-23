@@ -1,43 +1,43 @@
-# 功能模块与开发顺序
+# Functional modules and milestones
 
-依据：初始提案、已确认技术栈及 2026-10-10 开发授权。
-本文件区分研究目标、当前实现、后续验收；不以目录或已安装依赖代替功能。
+Based on the initial proposal, agreed stack and development scope as of 2026-10-10.
+Milestones distinguish research goals, implementation and acceptance evidence.
 
-| 模块 | 职责与输入输出 | 验收条件 | 阶段 |
+| Module | Responsibility | Acceptance criteria | Stage |
 |---|---|---|---|
-| 任务与运行 | 用户请求 -> 任务、运行状态、事件和结果 | 校验输入、隔离所属主体、合法状态迁移、可取消 | M1 |
-| 前端工作台 | 任务创建、列表、进度与结果 | Vue/Pinia/Router/Element Plus 实际使用，错误可见 | M1 |
-| 数据与基础设施 | PostgreSQL、迁移、Redis | 可迁移、持久化、失败可恢复投递 | M1 |
-| Agent 编排 | 检索 -> 规划 -> 执行 | LangGraph 编排 + LangChain 组件；云端 API，供应商/模型待定 | M1 基线 / M2 完整 |
-| RAG | 文档解析、切块、Embedding、pgvector | 来源可追溯、权限过滤、版本重建、召回评测 | M2 |
-| L1 通信防护 | 不可信资料及 Agent 消息 -> 检测结果 | 来源保留、规则 + PyTorch/Transformers 检测、异常拒绝 | M1 基线 / M2 完整 |
-| L2 工具授权 | 宿主绑定身份 + 工具参数 -> 允许/拒绝/审批 | 最小权限、资源限制、绕过测试、审批绑定请求 | M1 只读基线 / M3 完整 |
-| L3 执行隔离 | 已授权操作 -> 受限执行结果 | 文件、网络、资源限制；隔离失效不回退宿主 | M1 适配器 / M3 实测 |
-| 审批与副作用 | 写入/模拟发送请求 -> 审批与幂等执行记录 | 请求不可篡改、过期拒绝、重试不重复副作用 | M3 |
-| 实验评测 | 数据集 + 防护配置 -> 指标与报告 | 正常/攻击数据、消融、实际违规和尝试分开统计 | M4 |
-| 模型实验 | 标注样本 -> 训练、验证、模型版本 | PyTorch + Transformers 实际训练与推理、避免数据泄漏 | M2–M4 |
-| 观测与交付 | 日志、审计、测试、部署 | 能定位失败、持续集成、备份恢复流程 | 各阶段 |
+| Tasks and runs | Requests, state, events and results | Validated inputs, workspace scope, legal transitions and cancellation | M1 |
+| Frontend | Create, browse and monitor tasks | Vue, Pinia, Router, Element Plus and visible errors | M1 |
+| Infrastructure | PostgreSQL, migrations and Redis | Persistent data, migrations and recoverable dispatch | M1 |
+| Agents | Retrieval, planning and execution | LangGraph, LangChain and a cloud API | M1 baseline / M2 full |
+| RAG | Parse, chunk, embed and retrieve with pgvector | Provenance, access filtering, versioned indexing and recall evaluation | M2 |
+| L1 | Inspect documents and messages | Provenance, rules, PyTorch/Transformers detection and fail-closed errors | M1 baseline / M2 full |
+| L2 | Authorize a host principal, tool and resource | Least privilege, scoped resources and request-bound approval | M1 read-only / M3 full |
+| L3 | Execute approved operations in isolation | Filesystem, network and resource constraints with no host fallback | M1 adapter / M3 verification |
+| Approvals and side effects | Review writes and simulated sends | Immutable requests, expiry and idempotent execution | M3 |
+| Evaluation | Datasets and control settings to reports | Benign and risk cases, ablations and separate observed violations | M4 |
+| Model experiments | Train, validate and version models | PyTorch and Transformers training and inference with separate data splits | M2–M4 |
+| Delivery | Observability, tests and deployment | Diagnosable failures, CI and backup/restore procedures | All stages |
 
-## M1 当前交付范围
+## Original M1 deliverables
 
-- API、数据库任务/事件模型、初始 PostgreSQL 迁移、手动可靠补投入口。
-- Celery Worker、LangGraph + LangChain 确定性 demo 工作流。
-- L1 规则与本地 Transformers 分类器适配器；分类器需已训练模型及明确标签。
-- L2 只读工具策略；Docker 工具适配器及最小工具镜像。
-- Vue 实验任务页面、SSE 进度和断线续接。
-- 非演示模式未配置真实模型时失败，绝不假装完成推理。
+- Task API, database task/event models, PostgreSQL migration and recoverable manual redispatch.
+- Celery worker and deterministic LangGraph/LangChain demo.
+- L1 rules and a local Transformers adapter requiring trained weights and an explicit label.
+- Read-only L2 policy, Docker adapter and minimal tool image.
+- Vue task workspace with SSE progress and reconnect.
+- Explicit failure when the required model is unavailable in cloud mode.
 
-M1 不包含：真实大模型调用、向量召回、训练好的检测器、写入/发送工具、人工审批、
-完整三层协同研究评测、检查点恢复、多用户登录、完整实验跑批。它们按 M2–M4 实现。
+The original M1 excluded real model calls, retrieval, trained detectors, writes, sends, manual approvals,
+full coordinated evaluation, checkpoint recovery, multi-user login and complete batch execution.
 
-## 基础规则
+## Design constraints
 
-1. 权限身份由宿主确定，文档、模型和工具响应不能覆盖身份。
-2. 检索结果、摘要、工具输出继续携带来源；L1 通过不等于 L2 放行。
-3. 所有真实工具必须经过 L2 和 L3；消融实验也保留独立外层隔离。
-4. 演示结果不用于攻击成功率统计；真实违规必须由实际副作用证据判定。
-5. 未选定供应商、Embedding 模型、训练数据时，不默认付费调用或下载模型。
+1. The host owns identity. Document, model and tool text cannot override it.
+2. Retrieval results, summaries and tool output retain attribution. L1 decisions confer no tool permission.
+3. Real tool operations require L2 and L3. Ablations retain independent outer isolation.
+4. Distinguish observed violations from attempts. Keep demonstration results separate from research rates.
+5. Paid calls and model downloads require deliberately selected providers, models and datasets.
 
-## 2026-10-12 实现进展
+## Implementation update (2026-10-12)
 
-已接通真实双 Agent、只读工具和三层同步约束，详见 development/agent-demo.md。早期 M1 列表是阶段记录；当前支持 DeepSeek 原生工具调用、隔离运行及实时证据，仍不包含真实 RAG、全量多角色协作和批量研究评测。
+The two-agent cloud workflow now supports DeepSeek native tool calls, concurrent three-layer protection and live evidence. See development/agent-demo.md. Full RAG, broader multi-role workflows and research batch execution remain planned.

@@ -7,10 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """集中加载并验证运行配置，密钥使用脱敏类型保存。
-
-    Load and validate runtime settings, keeping credentials in masked secret types.
-    """
+    """Load and validate runtime settings, keeping credentials in masked secret types."""
 
     model_config = SettingsConfigDict(env_prefix="TRIGUARD_", env_file=".env", extra="ignore")
     database_url: str = "postgresql+psycopg://triguard@127.0.0.1:5432/triguard"
@@ -28,10 +25,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_configuration(self):
-        """检查跨字段约束，拒绝不完整的模型配置。
-
-        Reject inconsistent model settings before use.
-        """
+        """Reject inconsistent model settings before use."""
         if (self.classifier_model_path is None) != (self.classifier_attack_label_id is None):
             raise ValueError("Configure classifier model path and attack label together")
         if self.provider_mode == "deepseek" and (
@@ -43,8 +37,5 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    """缓存本进程的配置；修改环境文件后需重启服务。
-
-    Cache settings per process; restart the service after changing the environment file.
-    """
+    """Cache settings per process; restart the service after changing the environment file."""
     return Settings()

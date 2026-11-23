@@ -18,10 +18,7 @@ from backend.app.schemas.tasks import TaskCreate
     reason="Dedicated PostgreSQL test database not configured",
 )
 def test_postgres_vector_and_task_transaction():
-    """验证真实 PostgreSQL 的向量运算和事务持久化，最后清理本测试记录。
-
-    Verify real PostgreSQL vector operations and persistence, then remove test-owned records.
-    """
+    """Verify real PostgreSQL vector operations and persistence, then remove test-owned records."""
     engine = create_engine(os.environ["TRIGUARD_TEST_DATABASE_URL"])
     owner = "integration-" + uuid4().hex
     identity = None

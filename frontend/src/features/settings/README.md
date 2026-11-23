@@ -1,24 +1,18 @@
-# 项目与模型设置界面
+# Settings views
 
 `frontend/src/features/settings/`
 
-管理项目级非敏感设置和后端允许调整的模型运行参数。
+Project configuration, available models, connection state and configuration versions.
 
-## 计划存放
+## Responsibilities and boundaries
 
-配置表单、配置版本、可用模型与连接状态展示。
+Keep secrets in trusted storage and avoid echoing provider credentials into browser state.
 
-## 职责边界
+## Related modules
 
-密钥使用独立的安全输入与后端存储流程，不回显或存入浏览器长期状态。
+- [`backend/app/providers/`](../../../../backend/app/providers/README.md)
+- [`backend/app/core/`](../../../../backend/app/core/README.md)
 
-## 协作关系
+## Status
 
-- [`backend/app/providers/`](../../../../backend/app/providers/README.md)：外部服务适配器。
-- [`backend/app/core/`](../../../../backend/app/core/README.md)：应用公共基础设施。
-
-## 当前状态
-
-当前仅建立目录与职责说明。以上内容是后续实现约定，不表示相关功能或安全措施已经实现。
-
-[返回项目说明](../../../../README.md)
+This directory describes planned work. [Module milestones](../../../../docs/requirements/modules.md) · [Verification log](../../../../docs/development/verification.md) · [Project overview](../../../../README.md).

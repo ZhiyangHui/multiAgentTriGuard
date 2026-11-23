@@ -1,26 +1,18 @@
-# 单元测试
+# Unit tests
 
 `tests/unit/`
 
-验证单一模块的状态规则、参数校验、来源传递和纯计算行为。
+Fast, isolated checks of behavior, invariants and boundary values.
 
-## 计划存放
+## Responsibilities and boundaries
 
-独立快速用例、边界值与不变量性质测试。
+Use deterministic doubles and avoid requiring a real database, network or container by default.
 
-## 职责边界
+## Related modules
 
-默认不依赖真实数据库、网络或容器；避免只复述实现而不验证行为。
+- [`backend/app/domain/`](../../backend/app/domain/README.md)
+- [`tests/fixtures/`](../fixtures/README.md)
 
-## 协作关系
+## Status
 
-- [`backend/app/domain/`](../../backend/app/domain/README.md)：核心领域规则。
-- [`tests/fixtures/`](../fixtures/README.md)：固定测试样例与替身。
-
-## 当前状态
-
-本目录已有 M1 基础实现或配置；未实现能力仍按上方规划推进。
-
-实现范围与限制见根目录 docs/requirements/modules.md；验证状态见 docs/development/verification.md。
-
-[返回项目说明](../../README.md)
+See the implementation scope and recorded checks below. [Module milestones](../../docs/requirements/modules.md) · [Verification log](../../docs/development/verification.md) · [Project overview](../../README.md).
