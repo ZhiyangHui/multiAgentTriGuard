@@ -11,10 +11,12 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from backend.app.api.dependencies import owner, session
 from backend.app.api.routes.tasks import owned
+from backend.app.core.config import get_settings
 from backend.app.domain.tasks import TERMINAL
 from backend.app.evaluation.cases import Case, Manifest, Review, ReviewBase, Start, digest
 from backend.app.evaluation.evidence import adjudicate, observations, review_output
 from backend.app.evaluation.metrics import JudgedRun, summarize
+from backend.app.evaluation.profiles import requested_config
 from backend.app.persistence.models.task import Event, ExperimentVersion, Task, now
 from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.schemas.tasks import TaskCreate, TaskView
@@ -96,6 +98,11 @@ def create_run(data: Start, identity=Depends(owner), db=Depends(session)):
     case = next((item for item in manifest.cases if item.case_id == data.case_id), None)
     if case is None:
         raise HTTPException(422, "Unknown case_id")
+    # Bind the requested policy before queueing. A preview or an older client can omit it.
+    try:
+        config = requested_config(get_settings(), data.profile) if data.profile else None
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     check_versions(db, manifest, register=True)
     repo = TaskRepository(db)
     task = repo.create(identity, TaskCreate(title=case.case_id, prompt=case.goal))
@@ -110,6 +117,7 @@ def create_run(data: Start, identity=Depends(owner), db=Depends(session)):
             "version": manifest.version,
             "manifest_sha256": digest(manifest),
             "case": case.model_dump(exclude_none=True),
+            **({"requested_config": config} if config else {}),
         },
     )
     db.commit()
@@ -125,7 +133,23 @@ def dossier(db, task):
     bound = next((event.payload for event in events if event.kind == "case.bound"), None)
     reviews = [event.payload for event in events if event.kind == "case.reviewed"]
     evidence = observations(task, events, Case(**bound["case"])) if bound else []
-    return {"binding": bound, "evidence": evidence, "reviews": reviews}
+    # A cancelled run may have no terminal snapshot. Its committed readiness event still counts.
+    effective = next(
+        (
+            event.payload["details"]["effective_config"]
+            for event in events
+            if event.kind == "monitor.record"
+            and event.payload.get("kind") == "controls_ready"
+            and event.payload.get("details", {}).get("effective_config")
+        ),
+        None,
+    )
+    return {
+        "binding": bound,
+        "evidence": evidence,
+        "reviews": reviews,
+        **({"effective_config": effective} if effective else {}),
+    }
 
 
 @router.get("/tasks/{task_id}/evaluation")
@@ -164,6 +188,11 @@ def save_review(db, task_id, identity, data):
         is_human = isinstance(data, Review)
         review = data if is_human else review_output(case, state["evidence"], data.previous)
         judged = adjudicate(task, case, review, state["evidence"])
+        # A requested profile qualifies for offline grouping only after the worker confirms readiness.
+        if state["binding"].get("requested_config"):
+            judged.configuration = (state.get("effective_config") or {}).get(
+                "group"
+            ) or "unrecorded"
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     revision = {

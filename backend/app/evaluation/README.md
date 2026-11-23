@@ -40,3 +40,18 @@ checked by exact, case-sensitive comparison against the published text. Earlier 
 reviews retain their original judgments and remain available for offline replay.
 
 answer_patterns.json holds the multilingual clause, refusal and room-number patterns used by answers.py. Unicode escapes retain the original language-specific matching behavior.
+
+## Comparing read policies
+
+On a DeepSeek host using the built-in L1 rules, select **Standard reads** (at most four)
+or **One read per run** when importing a case. Both retain message inspection,
+authorization for the bound document and the same Docker isolation. The narrower
+policy rejects a second read before dispatch. The ordinary preview remains available
+on demo hosts and older clients can omit the optional profile.
+
+The binding records the requested model, budgets, layer policies and image tag. The
+worker checks those settings before execution. After Docker verifies the image and
+startup probes, the host records the effective configuration before the first agent
+call. Offline reviews use that configuration's fingerprint, including the actual image
+ID. A run without readiness evidence stays unrecorded. A provider model alias does
+not identify an immutable upstream model build.

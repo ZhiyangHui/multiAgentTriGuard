@@ -56,7 +56,7 @@ def test_other_owner_not_visible(harness):
 
 
 def test_experiment_config_excludes_secrets(harness, monkeypatch):
-    """Expose only the runtime mode and model name to the UI, never credentials."""
+    """Expose the public environment capabilities without credentials or host paths."""
     from backend.app.core.config import get_settings
 
     monkeypatch.setenv("TRIGUARD_PROVIDER_MODE", "demo")
@@ -67,6 +67,7 @@ def test_experiment_config_excludes_secrets(harness, monkeypatch):
         "model": None,
         "workflow": "demo",
         "layers": ["L1"],
+        "case_profiles": [],
     }
     get_settings.cache_clear()
 

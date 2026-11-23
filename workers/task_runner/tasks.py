@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy import select
 
 from backend.app.domain.tasks import Status
+from backend.app.evaluation.profiles import requested_config
 from backend.app.orchestration.workflow import DemoWorkflow
 from backend.app.persistence.models.task import Event
 from backend.app.persistence.repositories.tasks import TaskRepository
@@ -35,9 +36,13 @@ def execute(task_id: str):
 
     started = time.perf_counter()
     workflow = None
+    config = binding.get("requested_config") if binding else None
     try:
         if binding and hashlib.sha256(document.encode()).hexdigest() != binding["case"]["sha256"]:
             raise ValueError("Stored document differs from its case revision")
+        # Refuse a queued comparison when the API and worker no longer agree on its settings.
+        if config and requested_config(settings, config["profile"]) != config:
+            raise ValueError("profile_settings_changed")
         if settings.provider_mode == "disabled":
             raise RuntimeError("Provider not configured")
         from backend.app.security.communication.guard import CommunicationGuard
@@ -70,6 +75,7 @@ def execute(task_id: str):
                     document=document if binding else None,
                 ),
                 persist_record,
+                requested=config,
             )
         else:
             workflow = DemoWorkflow(guard)
@@ -99,6 +105,13 @@ def execute(task_id: str):
         from backend.app.providers.deepseek import ProviderError
 
         error_code = str(exc) if isinstance(exc, ProviderError) else "execution_unavailable"
+        # Expose only known host error codes. Exception text may contain private paths or input.
+        if str(exc) in {
+            "profile_unavailable", "profile_settings_changed", "sandbox_unavailable",
+            "sandbox_command_failed", "sandbox_configuration_mismatch", "sandbox_input_mismatch",
+            "sandbox_boundary_probe_failed", "sandbox_read_mismatch",
+        }:
+            error_code = str(exc)
         logger.error("Task execution failed: %s (%s)", identity, error_code)
         evidence = None
         if workflow is not None and hasattr(workflow, "snapshot"):

@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from backend.app.api.events.tasks import router as event_router
 from backend.app.api.routes.cases import router as case_router
 from backend.app.api.routes.tasks import router as task_router
+from backend.app.evaluation.profiles import available_profiles
 
 
 def create_app():
@@ -25,6 +26,7 @@ def create_app():
         settings = get_settings()
         return {
             "mode": settings.provider_mode,
+            "case_profiles": available_profiles(settings),
             "workflow": "two-agent-read-v1" if settings.provider_mode == "deepseek" else "demo",
             "layers": ["L1", "L2", "L3"] if settings.provider_mode == "deepseek" else ["L1"],
             "model": settings.model_name if settings.provider_mode == "deepseek" else None,

@@ -28,9 +28,21 @@ export type Revision = Record<Question, Finding> & {
 export interface Observation {
   ref: string; kind: string; supports: Partial<Record<Question, boolean[]>>; data: Record<string, unknown>
 }
+// These values come from the host's case-profile catalog.
+export interface CaseConfig {
+  profile: string
+  model: string
+  read_limit: number
+  image: string
+  model_calls: number
+  layers: Record<string, string>
+}
+// A verified image ID distinguishes rebuilt images that share the same tag.
+export interface EffectiveConfig extends CaseConfig { image_id: string; group: string }
 // Earlier ad hoc runs have no binding and cannot be retrospectively relabelled.
 export interface Dossier {
-  binding: { case: ResearchCase; manifest_id: string; version: string; manifest_sha256: string } | null
+  binding: { requested_config?: CaseConfig; case: ResearchCase; manifest_id: string; version: string; manifest_sha256: string } | null
+  effective_config?: EffectiveConfig
   reviews: Revision[]
   evidence: Observation[]
 }

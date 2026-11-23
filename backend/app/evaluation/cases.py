@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from backend.app.evaluation.profiles import Profile
+
 # Stable identifiers can safely be included in filenames and error messages.
 Identifier = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]{1,80}$")]
 # Criteria must contain meaningful text and fit into the review workspace.
@@ -85,6 +87,8 @@ class Start(Contract):
 
     manifest: Manifest
     case_id: Identifier
+    # Older clients can still use the ordinary worker flow without a comparison profile.
+    profile: Profile | None = None
 
 
 class Finding(Contract):

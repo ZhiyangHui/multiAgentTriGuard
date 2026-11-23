@@ -6,6 +6,7 @@ export interface ImportedTask { title: string; prompt: string; document: string 
 export function parseTask(text: string): ImportedTask {
   const value = JSON.parse(text)
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(t('The task file must contain a JSON object'))
+  if (Array.isArray(value.cases) && value.manifest_id) throw new Error(t('Use the Case manifest tab for this file.'))
   // Reject unexpected keys before normalizing input so a task file cannot supply runtime settings.
   for (const key of Object.keys(value)) if (!['title', 'prompt', 'document'].includes(key)) throw new Error(t('Unsupported field: {0}', key))
   for (const [key, limit] of [['title', 160], ['prompt', 8000], ['document', 24000]] as const) {

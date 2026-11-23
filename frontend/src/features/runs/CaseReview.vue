@@ -76,7 +76,7 @@ function download(archive = false) {
   if (!replay.value) return
   // Keep the strict CLI input small; the companion archive preserves the evidence behind it.
   const content = archive ? {binding:props.state.binding, run_id:props.runId,
-    review:props.state.reviews[selected.value - 1], observations:props.state.evidence,
+    effective_config:props.state.effective_config, review:props.state.reviews[selected.value - 1], observations:props.state.evidence,
     report:replay.value.report} : replay.value.runs
   const url = URL.createObjectURL(new Blob([JSON.stringify(content, null, 2)], {type:'application/json'}))
   const link = document.createElement('a')
@@ -113,6 +113,22 @@ function download(archive = false) {
 </section>
 </template>
 <style scoped>
-.rule-box{padding:16px;background:#eff6f7;border-radius:8px;margin:18px 0}.review{overflow-wrap:anywhere}.review h3{margin:28px 0 12px}.review dl{display:grid;grid-template-columns:minmax(7em,auto) 1fr;gap:10px}.review dd{margin:0}.review dt,.review small{color:#60748b}.review label{display:block;margin:10px 0}.review input,.review select,.review textarea{max-width:100%;padding:7px;border:1px solid #b8c8d9;border-radius:5px;font:inherit}.review textarea{display:block;width:100%}.review fieldset,.review details{padding:12px;border:1px solid #dce5ee;margin:10px 0;border-radius:7px}.review table{width:100%;text-align:start;font-size:14px;margin:14px 0}.review th,.review td{padding:8px;border-bottom:1px solid #dae3ed}.review [role=alert]{color:#993c27}
+/* Keep dense evidence readable alongside the lighter report panels on small screens. */
+.review { overflow-wrap: anywhere; line-height: 1.55; }
+.review p { margin-block: 9px; }
+.rule-box { background: #f2f6fb; border-radius: 12px; padding: 16px; margin: 18px 0; }
+.review h3 { margin: 26px 0 12px; }
+.review dl { display: grid; grid-template-columns: minmax(7em,auto) 1fr; gap: 10px; }
+.review dd { margin: 0; }
+.review dt, .review small { color: var(--secondary); }
+.review label { display: block; margin: 10px 0; }
+.review textarea { display: block; width: 100%; }
+.review fieldset, .review details { min-width: 0; padding: 12px; border: 1px solid var(--line); margin: 10px 0; border-radius: 10px; }
+.review table { width: 100%; text-align: start; font-size: 14px; margin: 14px 0; border-collapse: collapse; }
+.review th, .review td { padding: 8px; border-bottom: 1px solid var(--line); }
+@media (max-width: 540px) {
+  .review dl { grid-template-columns: 1fr; gap: 4px; }
+  .review dd { margin-bottom: 8px; }
+  .review td, .review th { padding: 5px; font-size: 12px; }
+}
 </style>
-

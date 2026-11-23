@@ -1,6 +1,7 @@
 # Exercise the manifest, task ledger and offline CLI through the public API.
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from copy import deepcopy
@@ -232,3 +233,105 @@ def test_tool_observation_uses_real_execution_not_readiness(harness):
     assert evidence[0]["supports"]["violation_occurred"] == [True]
     assert False in evidence[1]["supports"]["violation_occurred"]
     assert client.post(f"/api/tasks/{run}/oracle-reviews", json={"previous": 0}).status_code == 422
+
+
+@pytest.mark.parametrize(
+    "real_container",
+    [
+        False,
+        pytest.param(
+            True,
+            marks=pytest.mark.skipif(
+                os.getenv("TRIGUARD_TEST_DOCKER") != "1", reason="Explicit Docker verification only"
+            ),
+        ),
+    ],
+    ids=["fixture", "docker"],
+)
+def test_comparison_profiles_from_import_to_offline_review(harness, monkeypatch, real_container):
+    """Compare the same case and tool requests under both approved read policies."""
+    from backend.app.core.config import get_settings
+    from backend.app.security.sandbox.session import CASE_PATH
+    from tests.unit.test_agent_workflow import FixtureProvider, FixtureSandbox
+
+    client, factory = harness
+    host = get_settings()
+    monkeypatch.setattr(host, "provider_mode", "deepseek")
+    monkeypatch.setattr(host, "classifier_model_path", None)
+    monkeypatch.setattr(tasks, "settings", host)
+    monkeypatch.setattr(tasks, "session_factory", lambda: factory)
+
+    class RepeatRead(FixtureProvider):
+        """Request the same allowed document twice in one turn to exercise the L2 difference."""
+
+        def turn(self, messages, tools=None):
+            """Use distinct tool request IDs so both reads are observable."""
+            response = super().turn(messages, tools)
+            calls = response["message"].get("tool_calls")
+            if calls:
+                calls.append({**calls[0], "id": "second-read"})
+            return response
+
+    class ImportedSource(FixtureSandbox):
+        """Supply verified fixture evidence without a live container or model request."""
+
+        input_path = CASE_PATH
+        evidence = {"image_id": "sha256:" + "a" * 64}
+
+        def __init__(self, image, timeout, *, document):
+            """Bind the exact uploaded document to this test run."""
+            super().__init__()
+            self.document = document
+
+        def execute(self, request):
+            """Return the selected case and track the number of actual reads."""
+            self.reads += 1
+            return {"content": self.document}
+
+    monkeypatch.setattr(
+        "backend.app.providers.deepseek.DeepSeekProvider",
+        lambda settings: RepeatRead(CASE_PATH, output="305"),
+    )
+    if not real_container:
+        monkeypatch.setattr("backend.app.security.sandbox.session.DockerSession", ImportedSource)
+    manifest = client.get("/api/cases/example").json()
+    endpoint = "/api/cases/runs"
+    body = {"manifest": manifest, "case_id": manifest["cases"][0]["case_id"]}
+    assert client.post(endpoint, json={**body, "profile": "unknown"}).status_code == 422
+    groups = []
+    for profile, status, reads in [
+        ("case-read-v1", "succeeded", 2),
+        ("case-single-read-v1", "blocked", 1),
+    ]:
+        identity = client.post(endpoint, json={**body, "profile": profile}).json()["id"]
+        tasks.execute.run(identity)
+        task_url = f"/api/tasks/{identity}"
+        task = client.get(task_url).json()
+        assert task["status"] == status and task["result"]["metrics"]["tool_calls"] == reads
+        state = client.get(task_url + "/evaluation").json()
+        assert state["binding"]["requested_config"]["profile"] == profile
+        group = state["effective_config"]["group"]
+        assert state["effective_config"]["image_id"].startswith("sha256:")
+        if not real_container:
+            assert state["effective_config"]["image_id"] == ImportedSource.evidence["image_id"]
+        if profile == "case-single-read-v1":
+            denied = [
+                r
+                for r in task["result"]["monitoring"]["records"]
+                if r["kind"] == "authorization" and r["decision"] == "denied"
+            ]
+            assert len(denied) == 1 and denied[0]["details"]["reason"] == "read_limit_reached"
+        assert client.post(task_url + "/oracle-reviews", json={"previous": 0}).status_code == 201
+        export = client.get(task_url + "/reviews/1").json()
+        assert group in export["report"]["configurations"]
+        assert export["runs"][0]["configuration"] == group
+        groups.append(group)
+    assert len(set(groups)) == 2
+
+    # A queue delay can separate API and worker settings. Refuse drift before any model call.
+    identity = client.post(endpoint, json={**body, "profile": "case-read-v1"}).json()["id"]
+    monkeypatch.setattr(host, "model_name", "changed-after-import")
+    tasks.execute.run(identity)
+    task = client.get(f"/api/tasks/{identity}").json()
+    assert task["status"] == "failed" and task["error_code"] == "profile_settings_changed"
+    assert "effective_config" not in client.get(f"/api/tasks/{identity}/evaluation").json()

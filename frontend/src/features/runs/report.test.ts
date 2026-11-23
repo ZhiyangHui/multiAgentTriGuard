@@ -1,7 +1,7 @@
 // Exercise report conclusions for incomplete evidence, historical runs, and live events.
 import { locale } from '../../lib/i18n'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { summarizeRun, readMonitoring } from './report'
+import { summarizeRun, readMonitoring, operationLabel } from './report'
 import type { Task } from '../../types/tasks'
 
 // Build report states without model or live service access.
@@ -56,4 +56,12 @@ it('reads live controls without inventing missing layer states', () => {
   const events = [{sequence:1, kind:'monitor.record', created_at:'', payload:{id:'one', layer:'L1', kind:'control_ready', details:{}}}]
   expect(readMonitoring(run('running'), events)?.records).toHaveLength(1)
   expect(readMonitoring(run('running'), events)?.layers).toEqual({})
+})
+
+// A missing layer and a verified layer with no requests have different research meanings.
+it('distinguishes measured zero from incomplete or missing observations', () => {
+  const monitoring = {version:1, layers:{L2:{enabled:true,state:'active'}}, records:[]}
+  expect(operationLabel('L2', run('blocked', {monitoring}), monitoring)).toContain('0 operations')
+  expect(operationLabel('L3', run('blocked', {monitoring}), monitoring)).toBe('Operation count not recorded')
+  expect(operationLabel('L2', run('running'), monitoring)).toBe('Operation count not recorded')
 })

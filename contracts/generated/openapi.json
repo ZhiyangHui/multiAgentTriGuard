@@ -867,6 +867,21 @@
             "type": "string",
             "pattern": "^[A-Za-z0-9_.-]{1,80}$",
             "title": "Case Id"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "case-read-v1",
+                  "case-single-read-v1"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
           }
         },
         "additionalProperties": false,

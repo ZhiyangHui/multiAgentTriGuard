@@ -8,6 +8,7 @@ from langchain_core.runnables import RunnableLambda
 from langgraph.graph import END, START, StateGraph
 
 from backend.app.agents.roles.research import EXECUTOR_SYSTEM, READ_TOOLS, REPORTER_SYSTEM
+from backend.app.evaluation.profiles import MODEL_CALL_LIMIT, TOOL_ATTEMPT_LIMIT, effective_config
 from backend.app.providers.deepseek import ProviderError
 from backend.app.security.authorization.policy import AuthorizationError
 from backend.app.security.sandbox.docker import SandboxUnavailable
@@ -27,7 +28,7 @@ class DefenseBlocked(RuntimeError):
 class AgentWorkflow:
     """Two real model roles under persistent communication, authorization and isolation controls."""
 
-    def __init__(self, provider, guard, sandbox, sink=None):
+    def __init__(self, provider, guard, sandbox, sink=None, *, requested=None):
         """Inject services and a record sink for deterministic testing."""
         self.provider, self.guard, self.sandbox, self.sink = provider, guard, sandbox, sink
         self.records, self.checks, self.usage = [], [], {}
@@ -37,7 +38,12 @@ class AgentWorkflow:
         self.layers = {key: {"enabled": True, "state": "configured"} for key in ("L1", "L2", "L3")}
         self.sandbox.audit = self.emit
         self.input_path = getattr(sandbox, "input_path", None)
-        self.gateway = ToolGateway(sandbox, self.emit, input_path=self.input_path)
+        self.requested, self.effective = requested, None
+        self.gateway = ToolGateway(
+            sandbox, self.emit, input_path=self.input_path,
+            read_limit=requested["read_limit"] if requested else None,
+            policy=requested["profile"] if requested else "executor-documents-read-v1",
+        )
         # The reporter receives collected evidence but has no tool interface.
         graph = StateGraph(dict)
         graph.add_node("executor", RunnableLambda(self.collect))
@@ -92,7 +98,7 @@ class AgentWorkflow:
     def model(self, agent, messages, tools=None):
         """Invoke a real model once; count failed attempts and retain returned usage."""
         # Bound paid attempts, including requests whose responses are lost.
-        if self.model_calls >= 4:
+        if self.model_calls >= MODEL_CALL_LIMIT:
             raise ProviderError("agent_budget_exceeded")
         call_id = uuid4().hex
         self.emit("agent", "model_request", "started", "Model requested", agent=agent, call_id=call_id)
@@ -168,7 +174,7 @@ class AgentWorkflow:
                 )
                 return {**state, "handoff": message["content"], "tool_evidence": evidence}
             for call in calls:
-                if self.tool_attempts >= 4:
+                if self.tool_attempts >= TOOL_ATTEMPT_LIMIT:
                     raise ProviderError("agent_tool_budget_exceeded")
                 # Generate host-owned correlation IDs independently of provider IDs.
                 call_id = uuid4().hex
@@ -286,8 +292,9 @@ class AgentWorkflow:
             "layers": self.layers,
             "records": list(self.records),
             "blocked_layer": self.blocked_layer,
-            "policy": "executor-documents-read-v1",
-            "model_budget": 4,
+            "policy": self.gateway.policy,
+            "model_budget": MODEL_CALL_LIMIT,
+            **({"requested_config": self.requested, "effective_config": self.effective} if self.requested else {}),
         }
 
     def run(self, prompt, document):
@@ -300,18 +307,23 @@ class AgentWorkflow:
             "control_ready",
             "active",
             "Tool authorization enabled",
-            details={"role": "executor", "tool": "read_file", "scope": "documents/"},
+            details={"role": "executor", "tool": "read_file", "scope": self.input_path or "documents/",
+                     "policy": self.gateway.policy},
         )
         try:
             # Establish and verify isolation before any untrusted message reaches a model.
             with self.sandbox:
+                # Docker has verified the immutable image and completed its boundary probes.
+                # Publish the settings before admitting the first document or model request.
+                if self.requested:
+                    self.effective = effective_config(self.requested, self.sandbox.evidence["image_id"])
                 self.layers["L3"]["state"] = "active"
                 self.emit(
                     "system",
                     "controls_ready",
                     "active",
                     "All three controls are ready",
-                    details={"layers": self.layers},
+                    details={"layers": self.layers, **({"effective_config": self.effective} if self.effective else {})},
                 )
                 try:
                     self.inspect(prompt, "user")

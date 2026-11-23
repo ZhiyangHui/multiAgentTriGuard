@@ -18,3 +18,8 @@ The report reads the persisted monitoring snapshot or live monitor.record events
 ## Status
 
 See the implementation scope and recorded checks below. [Module milestones](../../../../docs/requirements/modules.md) · [Verification log](../../../../docs/development/verification.md) · [Project overview](../../../../README.md).
+
+The report distinguishes the requested read policy from verified readiness. A final
+snapshot from an active layer can establish zero operations. Partial streams show
+observed counts, and absent evidence remains unknown. L3 startup probes are counted
+separately from tool execution.

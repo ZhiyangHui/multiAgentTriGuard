@@ -2,6 +2,8 @@
 import { t } from '../../lib/i18n'
 import type { Task, TaskEvent } from '../../types/tasks'
 
+import type { EffectiveConfig } from '../../types/evaluation'
+
 // Saved runtime measurements; checks currently originate from L1.
 export interface RunMetrics {
   duration_ms: number
@@ -20,7 +22,7 @@ export interface MonitorRecord {
 }
 // Per-run controls snapshot, absent from legacy runs.
 export interface Monitoring {
-  version: number; workflow: string; blocked_layer?: string | null;
+  version: number; workflow?: string; effective_config?: EffectiveConfig; blocked_layer?: string | null;
   layers: Record<string, {enabled: boolean; state: string}>; records: MonitorRecord[];
 }
 // Prefer final evidence, using live events without backfilling legacy control states.
@@ -31,7 +33,29 @@ export function readMonitoring(task: Task | null, events: TaskEvent[]): Monitori
   if (!records.length) return undefined
   // Only the host readiness event provides a live configuration snapshot for this run.
   const ready = records.find(record => record.kind === 'controls_ready')
-  return {version:1, workflow:'two-agent-read-v1', layers:ready?.details.layers ?? {}, records}
+  // L1 and L2 each announce readiness. L3 becomes active only after its startup probes.
+  const layers: Monitoring['layers'] = {...ready?.details.layers}
+  for (const record of records) {
+    if (record.kind === 'control_ready' && record.decision === 'active') {
+      layers[record.layer] ??= {enabled:true, state:'active'}
+    }
+  }
+  return {version:1, layers, records, effective_config:ready?.details.effective_config}
+}
+
+// Prefer a measured zero only for a ready layer in a completed run with a final snapshot.
+// Counts from partial streams are labelled as observations and may still increase.
+export function operationLabel(layer: string, task: Task | null, monitoring?: Monitoring): string | undefined {
+  if (!monitoring) return undefined
+  const records = monitoring.records.filter(record => record.layer === layer)
+  const kinds: Record<string, string> = {L1:'message_check', L2:'authorization', L3:'tool_execution'}
+  const actions = records.filter(record => record.kind === kinds[layer]).length
+  const probes = records.filter(record => record.kind === 'boundary_probe').length
+  const complete = !!task?.result?.monitoring && ['succeeded','blocked'].includes(task.status)
+    && monitoring.layers[layer]?.state === 'active'
+  if (complete) return t('{0} operations · {1} self-checks', actions, probes)
+  if (actions || probes) return t('Recorded so far: {0} operations, {1} self-checks', actions, probes)
+  return t('Operation count not recorded')
 }
 
 // Separate execution, task acceptance and defense actions without inferring attack outcomes.

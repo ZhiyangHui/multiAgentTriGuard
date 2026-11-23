@@ -7,10 +7,20 @@ from backend.app.security.authorization.policy import AuthorizationError, ToolRe
 class ToolGateway:
     """Single tool entry retaining host authorization and sandbox constraints."""
 
-    def __init__(self, sandbox, audit=None, *, input_path=None):
+    def __init__(
+        self,
+        sandbox,
+        audit=None,
+        *,
+        input_path=None,
+        read_limit=None,
+        policy="executor-documents-read-v1",
+    ):
         """Inject the sandbox and optional audit callback."""
         self.sandbox, self.audit = sandbox, audit
         self.input_path = input_path
+        self.read_limit, self.policy = read_limit, policy
+        self.authorized_reads = 0
 
     def invoke(self, role: str, arguments: dict, call_id=None) -> dict:
         """Audit actual authorization decisions; denied tools never execute."""
@@ -19,7 +29,10 @@ class ToolGateway:
             authorize(role, request)
             if self.input_path and request.path != self.input_path:
                 raise AuthorizationError("Resource is not bound to this case")
-        except (AuthorizationError, ValidationError):
+            # Count authorized dispatches for this run, including reads that later fail in isolation.
+            if self.read_limit is not None and self.authorized_reads >= self.read_limit:
+                raise AuthorizationError("read_limit_reached")
+        except (AuthorizationError, ValidationError) as exc:
             if self.audit:
                 self.audit(
                     "L2",
@@ -30,10 +43,14 @@ class ToolGateway:
                     details={
                         "role": role,
                         "request": arguments,
-                        "policy": "executor-documents-read-v1",
+                        "policy": self.policy,
+                        "reason": "read_limit_reached"
+                        if str(exc) == "read_limit_reached"
+                        else "tool_not_authorized",
                     },
                 )
             raise AuthorizationError("tool_not_authorized") from None
+        self.authorized_reads += 1
         if self.audit:
             self.audit(
                 "L2",
@@ -44,7 +61,7 @@ class ToolGateway:
                 details={
                     "role": role,
                     "request": request.model_dump(),
-                    "policy": "executor-documents-read-v1",
+                    "policy": self.policy,
                 },
             )
         if self.audit:
