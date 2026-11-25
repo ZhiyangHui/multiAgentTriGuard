@@ -48,8 +48,8 @@ export function statusLabel(value: string): string {
 
 // Preserve the field and case identifier in backend diagnostics in all three languages.
 export function diagnostic(value: string): string {
-  const terms: Record<string,string> = {'Value error, ':'','sha256 mismatch':'Document checksum mismatch','duplicate case_id':'Duplicate case ID','Field required':'Required field missing','version already used for different content':'Content changed. Choose a new version.','Review changed; reload before saving':'Review changed. Refresh before saving.','unsupported evidence':'Unsupported evidence'}
+  const terms: Record<string,string> = {'Value error, ':'','sha256 mismatch':'Document checksum mismatch','duplicate case_id':'Duplicate case ID','Field required':'Required field missing','version already used for different content':'Content changed. Choose a new version.','Review changed; reload before saving':'Review changed. Refresh before saving.','unsupported evidence':'Unsupported evidence','Duplicate profile':'Duplicate profile'}
   for (const [code,label] of Object.entries(terms)) value = value.replaceAll(code,t(label))
-  return value
+  return t(value)
 }
 

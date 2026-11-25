@@ -335,3 +335,56 @@ def test_comparison_profiles_from_import_to_offline_review(harness, monkeypatch,
     task = client.get(f"/api/tasks/{identity}").json()
     assert task["status"] == "failed" and task["error_code"] == "profile_settings_changed"
     assert "effective_config" not in client.get(f"/api/tasks/{identity}/evaluation").json()
+
+
+def test_batch_freeze_preview_and_recovery(harness, monkeypatch):
+    """Verify eight planned slots, immutable readback, safe retries and zero task creation."""
+    from uuid import uuid4
+
+    from backend.app.core.config import get_settings
+    from backend.app.persistence.models.task import BatchPlan
+
+    client, factory = harness
+    host = get_settings()
+    monkeypatch.setattr(host, "provider_mode", "deepseek")
+    monkeypatch.setattr(host, "classifier_model_path", None)
+    manifest = client.get("/api/cases/example").json()
+    plan = {
+        "manifest": manifest,
+        "profiles": ["case-read-v1", "case-single-read-v1"],
+        "repeats": 2,
+        "call_budget": 12,
+    }
+    draft = client.post("/api/batches/preview", json=plan).json()
+    snapshot = draft["plan"]
+    assert snapshot["max_calls"] == 32 and snapshot["call_budget"] == 12
+    expected = [
+        (case["case_id"], profile, repeat)
+        for case in manifest["cases"]
+        for profile in plan["profiles"]
+        for repeat in (1, 2)
+    ]
+    assert [(s["case_id"], s["profile"], s["repeat"]) for s in snapshot["slots"]] == expected
+    assert [s["number"] for s in snapshot["slots"]] == list(range(1, 9))
+    with factory() as db:
+        assert db.scalar(select(func.count()).select_from(ExperimentVersion)) == 0
+    path = f"/api/batches/{uuid4()}"
+    confirm = {"plan": plan, "fingerprint": draft["fingerprint"]}
+    assert client.put(path, json={**confirm, "fingerprint": "0" * 64}).status_code == 409
+    saved = client.put(path, json=confirm).json()
+    assert saved["plan"] == snapshot
+    monkeypatch.setattr(host, "model_name", "replacement")
+    assert client.get(path).json() == client.put(path, json=confirm).json() == saved
+    assert client.put(f"/api/batches/{uuid4()}", json=confirm).status_code == 409
+    assert (
+        client.put(path, json={**confirm, "plan": {**plan, "call_budget": 99}}).status_code == 409
+    )
+    assert (
+        client.post(
+            "/api/batches/preview", json={**plan, "profiles": plan["profiles"][:1] * 2}
+        ).status_code
+        == 422
+    )
+    with factory() as db:
+        assert db.scalar(select(func.count()).select_from(Task)) == 0
+        assert db.scalar(select(func.count()).select_from(BatchPlan)) == 1

@@ -53,3 +53,14 @@ class ExperimentVersion(Base):
     __tablename__ = "experiment_versions"
     key: Mapped[str] = mapped_column(String(256), primary_key=True)
     digest: Mapped[str] = mapped_column(String(64))
+
+
+class BatchPlan(Base):
+    """Store immutable plan inputs and the approved expansion under a client retry key."""
+
+    __tablename__ = "batch_plans"
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    owner: Mapped[str] = mapped_column(String(80))
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    manifest: Mapped[dict] = mapped_column(JSON)
+    snapshot: Mapped[dict] = mapped_column(JSON)

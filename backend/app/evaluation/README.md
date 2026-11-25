@@ -55,3 +55,15 @@ startup probes, the host records the effective configuration before the first ag
 call. Offline reviews use that configuration's fingerprint, including the actual image
 ID. A run without readiness evidence stays unrecorded. A provider model alias does
 not identify an immutable upstream model build.
+
+## Batch plan preview and storage
+
+Import a validated manifest in a workspace offering comparison profiles and open
+**Plan a batch**. Select policies, repeats (1–20), and a budget in model calls.
+Preview expands every case/policy/repeat combination. The call estimate reserves
+the full per-run allowance; it is an upper bound rather than observed usage.
+
+Saving freezes the manifest and requested configurations in one transaction.
+Bookmark the resulting batch URL to reopen the same snapshot after a restart.
+A repeated save with the same ID and fingerprint is idempotent. Settings or input
+changes require a fresh preview. Plans currently have no dispatch or retry action.

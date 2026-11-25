@@ -16,4 +16,4 @@ Show sample sizes and unresolved outcomes. UI settings cannot disable the outer 
 
 ## Status
 
-This directory describes planned work. [Module milestones](../../../../docs/requirements/modules.md) · [Verification log](../../../../docs/development/verification.md) · [Project overview](../../../../README.md).
+The batch planner previews a validated manifest across read policies and repetitions, then saves the reviewed schedule at a stable URL. [Module milestones](../../../../docs/requirements/modules.md) · [Verification log](../../../../docs/development/verification.md) · [Project overview](../../../../README.md).

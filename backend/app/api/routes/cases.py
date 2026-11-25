@@ -40,12 +40,19 @@ class CaseRoute(APIRoute):
                     label = ".".join(map(str, loc[1:]))
                     if "cases" in loc and isinstance(exc.body, dict):
                         # Preview takes a bare manifest. Starting a run wraps it in a request envelope.
-                        source = exc.body.get("manifest", exc.body)
+                        envelope = exc.body.get("plan", exc.body)
+                        source = (
+                            envelope.get("manifest", envelope)
+                            if isinstance(envelope, dict)
+                            else None
+                        )
                         index = loc.index("cases") + 1
                         if (
                             index < len(loc)
                             and isinstance(loc[index], int)
                             and isinstance(source, dict)
+                            and isinstance(source.get("cases"), list)
+                            and 0 <= loc[index] < len(source["cases"])
                         ):
                             case = source["cases"][loc[index]]
                             if isinstance(case, dict):

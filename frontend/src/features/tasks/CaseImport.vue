@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { t } from '../../lib/i18n'
 import { computed, ref, watch } from 'vue'
+import BatchPlanner from '../experiments/BatchPlanner.vue'
 import RunAction from '../../components/RunAction.vue'
 import FileImport from '../../components/FileImport.vue'
 import { useRouter } from 'vue-router'
@@ -85,5 +86,8 @@ async function execute() {
   <div v-if="!manifest" class="sample-prompt"><span>{{ t('Need a sample file?') }}</span><a class="example-link" href="/api/cases/example" download="example-manifest.json">{{ t('Download example manifest') }}</a></div>
   <RunAction :label="t('Run selected case')" :ready="!!active" :invalid="!!error" :checking="checking"
     :busy="busy" :unavailable="unavailable" @run="execute" />
+  <details v-if="manifest && profiles.length"><summary>{{ t('Plan a batch') }}</summary>
+    <BatchPlanner :manifest="manifest" :profiles="profiles" />
+  </details>
 </section>
 </template>

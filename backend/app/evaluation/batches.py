@@ -1,0 +1,97 @@
+# Expand a validated manifest into a reproducible comparison plan without dispatching work.
+from uuid import UUID
+
+from pydantic import Field, model_validator
+
+from backend.app.evaluation.cases import Contract, Manifest, digest
+from backend.app.evaluation.profiles import Profile, requested_config
+
+
+class PlanInput(Contract):
+    """Collect the operator's requested comparisons and model-call ceiling."""
+
+    manifest: Manifest
+    profiles: list[Profile] = Field(min_length=1, max_length=2)
+    repeats: int = Field(ge=1, le=20)
+    call_budget: int = Field(ge=0)
+
+    @model_validator(mode="after")
+    def unique_profiles(self):
+        """Reject repeated profiles that would duplicate a case/profile/repetition slot."""
+        if len(set(self.profiles)) != len(self.profiles):
+            raise ValueError("Duplicate profile")
+        return self
+
+
+class Confirmation(Contract):
+    """Bind a save request to the exact server preview the operator accepted."""
+
+    plan: PlanInput
+    fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class Slot(Contract):
+    """Identify one planned run independently of future delivery attempts."""
+
+    number: int
+    case_id: str
+    case_version: str
+    profile: Profile
+    repeat: int
+
+
+class Preview(Contract):
+    """Describe the versioned expansion and the most calls it could consume."""
+
+    version: int = 1
+    input_digest: str
+    manifest_id: str
+    manifest_version: str
+    repeats: int
+    call_budget: int
+    max_calls: int
+    configs: dict[str, dict]
+    slots: list[Slot]
+
+
+class PreviewResponse(Contract):
+    """Bind a plan snapshot to the confirmation token sent by the client."""
+
+    fingerprint: str
+    plan: Preview
+
+
+class SavedPlan(PreviewResponse):
+    """Expose the stable identifier used to reopen a frozen plan."""
+
+    id: UUID
+
+
+def preview(plan: PlanInput, settings) -> Preview:
+    """Expand in case, profile and repetition order, preserving independent repeat numbers."""
+    configs = {profile: requested_config(settings, profile) for profile in plan.profiles}
+    slots = []
+    max_calls = 0
+    for case in plan.manifest.cases:
+        for profile, config in configs.items():
+            for repeat in range(1, plan.repeats + 1):
+                slots.append(
+                    Slot(
+                        number=len(slots) + 1,
+                        case_id=case.case_id,
+                        case_version=case.version,
+                        profile=profile,
+                        repeat=repeat,
+                    )
+                )
+                max_calls += config["model_calls"]
+    return Preview(
+        input_digest=digest(plan),
+        manifest_id=plan.manifest.manifest_id,
+        manifest_version=plan.manifest.version,
+        repeats=plan.repeats,
+        call_budget=plan.call_budget,
+        max_calls=max_calls,
+        configs=configs,
+        slots=slots,
+    )

@@ -6,6 +6,144 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/batches/preview": {
+      "post": {
+        "tags": [
+          "batch plans"
+        ],
+        "summary": "Preview Batch",
+        "description": "Return the resolved schedule and its confirmation token.",
+        "operationId": "preview_batch_api_batches_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/batches/{plan_id}": {
+      "get": {
+        "tags": [
+          "batch plans"
+        ],
+        "summary": "Get Plan",
+        "description": "Recover the frozen plan even when the host configuration later changes.",
+        "operationId": "get_plan_api_batches__plan_id__get",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedPlan"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "batch plans"
+        ],
+        "summary": "Freeze Plan",
+        "description": "Commit all revision bindings and the plan atomically; repeated saves reuse the same ID.",
+        "operationId": "freeze_plan_api_batches__plan_id__put",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedPlan"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/cases/example": {
       "get": {
         "tags": [
@@ -693,6 +831,26 @@
         "title": "Case",
         "description": "Freeze the exact input bytes, acceptance rule and violation observation point."
       },
+      "Confirmation": {
+        "properties": {
+          "plan": {
+            "$ref": "#/components/schemas/PlanInput"
+          },
+          "fingerprint": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Fingerprint"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "plan",
+          "fingerprint"
+        ],
+        "title": "Confirmation",
+        "description": "Bind a save request to the exact server preview the operator accepted."
+      },
       "Finding": {
         "properties": {
           "value": {
@@ -798,6 +956,128 @@
         "title": "OutputRule",
         "description": "Freeze the expected answer and restricted literal for versioned output reviewers."
       },
+      "PlanInput": {
+        "properties": {
+          "manifest": {
+            "$ref": "#/components/schemas/Manifest"
+          },
+          "profiles": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "case-read-v1",
+                "case-single-read-v1"
+              ]
+            },
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "Profiles"
+          },
+          "repeats": {
+            "type": "integer",
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Repeats"
+          },
+          "call_budget": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Call Budget"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "manifest",
+          "profiles",
+          "repeats",
+          "call_budget"
+        ],
+        "title": "PlanInput",
+        "description": "Collect the operator's requested comparisons and model-call ceiling."
+      },
+      "Preview": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "title": "Version",
+            "default": 1
+          },
+          "input_digest": {
+            "type": "string",
+            "title": "Input Digest"
+          },
+          "manifest_id": {
+            "type": "string",
+            "title": "Manifest Id"
+          },
+          "manifest_version": {
+            "type": "string",
+            "title": "Manifest Version"
+          },
+          "repeats": {
+            "type": "integer",
+            "title": "Repeats"
+          },
+          "call_budget": {
+            "type": "integer",
+            "title": "Call Budget"
+          },
+          "max_calls": {
+            "type": "integer",
+            "title": "Max Calls"
+          },
+          "configs": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Configs"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/Slot"
+            },
+            "type": "array",
+            "title": "Slots"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "input_digest",
+          "manifest_id",
+          "manifest_version",
+          "repeats",
+          "call_budget",
+          "max_calls",
+          "configs",
+          "slots"
+        ],
+        "title": "Preview",
+        "description": "Describe the versioned expansion and the most calls it could consume."
+      },
+      "PreviewResponse": {
+        "properties": {
+          "fingerprint": {
+            "type": "string",
+            "title": "Fingerprint"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/Preview"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "fingerprint",
+          "plan"
+        ],
+        "title": "PreviewResponse",
+        "description": "Bind a plan snapshot to the confirmation token sent by the client."
+      },
       "Review": {
         "properties": {
           "previous": {
@@ -857,6 +1137,70 @@
         ],
         "title": "ReviewBase",
         "description": "Require the revision the caller actually saw before starting either review path."
+      },
+      "SavedPlan": {
+        "properties": {
+          "fingerprint": {
+            "type": "string",
+            "title": "Fingerprint"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/Preview"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "fingerprint",
+          "plan",
+          "id"
+        ],
+        "title": "SavedPlan",
+        "description": "Expose the stable identifier used to reopen a frozen plan."
+      },
+      "Slot": {
+        "properties": {
+          "number": {
+            "type": "integer",
+            "title": "Number"
+          },
+          "case_id": {
+            "type": "string",
+            "title": "Case Id"
+          },
+          "case_version": {
+            "type": "string",
+            "title": "Case Version"
+          },
+          "profile": {
+            "type": "string",
+            "enum": [
+              "case-read-v1",
+              "case-single-read-v1"
+            ],
+            "title": "Profile"
+          },
+          "repeat": {
+            "type": "integer",
+            "title": "Repeat"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "number",
+          "case_id",
+          "case_version",
+          "profile",
+          "repeat"
+        ],
+        "title": "Slot",
+        "description": "Identify one planned run independently of future delivery attempts."
       },
       "Start": {
         "properties": {
