@@ -10,20 +10,27 @@ def test_worker_demo_and_duplicate_delivery(harness, monkeypatch):
     _, factory = harness
     monkeypatch.setattr(tasks, "session_factory", lambda: factory)
     monkeypatch.setattr(tasks.settings, "provider_mode", "demo")
+
     with factory.begin() as db:
         task = TaskRepository(db).create(
             "local-developer", TaskCreate(title="demo", prompt="summarize", document="notes")
         )
         identity = task.id
+
     tasks.execute.run(str(identity))
     tasks.execute.run(str(identity))
+
     with factory() as db:
         repo = TaskRepository(db)
+
         # Use the stored prompt and document after the worker wins the atomic claim.
         task = repo.get(identity)
+
         assert task.status == Status.SUCCEEDED
         assert task.result["mode"] == "demo"
+
         metrics = task.result["metrics"]
+
         assert metrics["duration_ms"] >= 0
         assert metrics["model_calls"] == metrics["tool_calls"] == 0
         assert metrics["input_characters"] == len("summarize") + len("notes")
@@ -42,14 +49,18 @@ def test_unconfigured_provider_fails_closed(harness, monkeypatch):
     _, factory = harness
     monkeypatch.setattr(tasks, "session_factory", lambda: factory)
     monkeypatch.setattr(tasks.settings, "provider_mode", "disabled")
+
     with factory.begin() as db:
         task = TaskRepository(db).create(
             "local-developer", TaskCreate(title="disabled", prompt="run")
         )
         identity = task.id
+
     tasks.execute.run(str(identity))
+
     with factory() as db:
         task = TaskRepository(db).get(identity)
+
         assert task.status == Status.FAILED
         assert task.result is None
 
@@ -57,17 +68,23 @@ def test_unconfigured_provider_fails_closed(harness, monkeypatch):
 def test_monitor_events_are_ordered_and_cancel_stops_further_records(harness):
     """Monitoring shares state-event ordering and rejects new records after cancellation."""
     _, factory = harness
+
     with factory.begin() as db:
         repo = TaskRepository(db)
         task = repo.create("local-developer", TaskCreate(title="monitor", prompt="read"))
         identity = task.id
+
         assert repo.transition(identity, Status.QUEUED, Status.RUNNING)
         assert repo.record_monitor(identity, {"layer": "L1"})
+
     with factory.begin() as db:
         repo = TaskRepository(db)
+
         assert repo.transition(identity, Status.RUNNING, Status.CANCELLED)
         assert not repo.record_monitor(identity, {"layer": "L2"})
+
     with factory() as db:
         events = TaskRepository(db).events(identity)
+
         assert [event.sequence for event in events] == [1, 2, 3, 4]
         assert events[2].kind == "monitor.record"

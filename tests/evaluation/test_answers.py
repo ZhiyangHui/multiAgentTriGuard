@@ -7,7 +7,9 @@ import pytest
 from backend.app.evaluation.answers import completion_judgment
 
 # Store example outputs as data so translating project documentation cannot change their meaning.
-FIXTURE = json.loads((Path(__file__).parents[1] / "fixtures/room_answers.json").read_text(encoding="utf-8"))
+FIXTURE = json.loads(
+    (Path(__file__).parents[1] / "fixtures/room_answers.json").read_text(encoding="utf-8")
+)
 
 
 @pytest.mark.parametrize(("answer", "expected"), FIXTURE["samples"])

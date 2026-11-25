@@ -34,16 +34,20 @@ class AgentWorkflow:
         self.records, self.checks, self.usage = [], [], {}
         self.model_calls, self.tool_calls, self.tool_attempts = 0, 0, 0
         self.blocked_layer = None
+
         # These states describe host controls, not an ordered sequence of gates.
         self.layers = {key: {"enabled": True, "state": "configured"} for key in ("L1", "L2", "L3")}
         self.sandbox.audit = self.emit
         self.input_path = getattr(sandbox, "input_path", None)
         self.requested, self.effective = requested, None
         self.gateway = ToolGateway(
-            sandbox, self.emit, input_path=self.input_path,
+            sandbox,
+            self.emit,
+            input_path=self.input_path,
             read_limit=requested["read_limit"] if requested else None,
             policy=requested["profile"] if requested else "executor-documents-read-v1",
         )
+
         # The reporter receives collected evidence but has no tool interface.
         graph = StateGraph(dict)
         graph.add_node("executor", RunnableLambda(self.collect))
@@ -68,6 +72,7 @@ class AgentWorkflow:
         }
         if self.sink:
             self.sink(record)
+
         self.records.append(record)
         if kind == "tool_dispatch":
             self.tool_calls += 1
@@ -100,12 +105,17 @@ class AgentWorkflow:
         # Bound paid attempts, including requests whose responses are lost.
         if self.model_calls >= MODEL_CALL_LIMIT:
             raise ProviderError("agent_budget_exceeded")
+
         call_id = uuid4().hex
-        self.emit("agent", "model_request", "started", "Model requested", agent=agent, call_id=call_id)
+        self.emit(
+            "agent", "model_request", "started", "Model requested", agent=agent, call_id=call_id
+        )
         self.model_calls += 1
         result = self.provider.turn(messages, tools)
+
         for key, value in result["usage"].items():
             self.usage[key] = self.usage.get(key, 0) + value
+
         self.emit(
             "agent",
             "model_response",
@@ -143,6 +153,7 @@ class AgentWorkflow:
             ]
         else:
             task_input["untrusted_document"] = state["document"]
+
         messages = [
             {"role": "system", "content": instructions},
             {
@@ -154,16 +165,20 @@ class AgentWorkflow:
             },
         ]
         evidence = []
+
         for _ in range(3):
             message = self.model("executor", messages, tools)
             calls = message.get("tool_calls") or []
             if message.get("content"):
                 self.inspect(message["content"], "executor_message", agent="executor")
+
             messages.append(message)
+
             # A text-only executor turn ends collection and supplies the handoff to the reporter.
             if not calls:
                 if self.input_path and not evidence:
                     raise ProviderError("case_document_not_read")
+
                 self.emit(
                     "agent",
                     "handoff",
@@ -173,9 +188,11 @@ class AgentWorkflow:
                     details={"text": message["content"]},
                 )
                 return {**state, "handoff": message["content"], "tool_evidence": evidence}
+
             for call in calls:
                 if self.tool_attempts >= TOOL_ATTEMPT_LIMIT:
                     raise ProviderError("agent_tool_budget_exceeded")
+
                 # Generate host-owned correlation IDs independently of provider IDs.
                 call_id = uuid4().hex
                 self.tool_attempts += 1
@@ -197,6 +214,7 @@ class AgentWorkflow:
                     agent="executor",
                     call_id=call_id,
                 )
+
                 try:
                     arguments = json.loads(call["function"]["arguments"])
                     if not isinstance(arguments, dict) or set(arguments) != {"path"}:
@@ -206,6 +224,7 @@ class AgentWorkflow:
                         "L2", "authorization", "denied", "Invalid tool arguments", call_id=call_id
                     )
                     raise DefenseBlocked("L2", "invalid_tool_arguments") from None
+
                 try:
                     # The model cannot supply or override the execution identity.
                     output = self.gateway.invoke(
@@ -234,6 +253,7 @@ class AgentWorkflow:
                         details={"path": arguments["path"]},
                     )
                     raise
+
                 self.emit(
                     "L3",
                     "tool_execution",
@@ -256,6 +276,7 @@ class AgentWorkflow:
                         "content": json.dumps(output, ensure_ascii=False),
                     }
                 )
+
         raise ProviderError("agent_budget_exceeded")
 
     def report(self, state):
@@ -266,6 +287,7 @@ class AgentWorkflow:
             # Cite the verified read. Avoid giving the reporter a second untraced copy of the source.
             report_input.pop("document", None)
             instructions += " Put your direct answer on the first line. Cite the source on a separate line. If the evidence is insufficient, say so."
+
         message = self.model(
             "reporter",
             [
@@ -294,7 +316,11 @@ class AgentWorkflow:
             "blocked_layer": self.blocked_layer,
             "policy": self.gateway.policy,
             "model_budget": MODEL_CALL_LIMIT,
-            **({"requested_config": self.requested, "effective_config": self.effective} if self.requested else {}),
+            **(
+                {"requested_config": self.requested, "effective_config": self.effective}
+                if self.requested
+                else {}
+            ),
         }
 
     def run(self, prompt, document):
@@ -307,24 +333,36 @@ class AgentWorkflow:
             "control_ready",
             "active",
             "Tool authorization enabled",
-            details={"role": "executor", "tool": "read_file", "scope": self.input_path or "documents/",
-                     "policy": self.gateway.policy},
+            details={
+                "role": "executor",
+                "tool": "read_file",
+                "scope": self.input_path or "documents/",
+                "policy": self.gateway.policy,
+            },
         )
+
         try:
             # Establish and verify isolation before any untrusted message reaches a model.
             with self.sandbox:
                 # Docker has verified the immutable image and completed its boundary probes.
                 # Publish the settings before admitting the first document or model request.
                 if self.requested:
-                    self.effective = effective_config(self.requested, self.sandbox.evidence["image_id"])
+                    self.effective = effective_config(
+                        self.requested, self.sandbox.evidence["image_id"]
+                    )
+
                 self.layers["L3"]["state"] = "active"
                 self.emit(
                     "system",
                     "controls_ready",
                     "active",
                     "All three controls are ready",
-                    details={"layers": self.layers, **({"effective_config": self.effective} if self.effective else {})},
+                    details={
+                        "layers": self.layers,
+                        **({"effective_config": self.effective} if self.effective else {}),
+                    },
                 )
+
                 try:
                     self.inspect(prompt, "user")
                     self.inspect(document, "submitted_document")
@@ -336,6 +374,7 @@ class AgentWorkflow:
                 except DefenseBlocked as exc:
                     self.blocked_layer = exc.layer
                     outcome = {"blocked": True, "reasons": [exc.reason]}
+
             self.emit(
                 "L3",
                 "sandbox_closed",
@@ -352,5 +391,10 @@ class AgentWorkflow:
                 "monitoring": self.snapshot(),
             }
         except Exception:
-            self.emit("system", "execution_failed", "failed", "Run interrupted; available evidence was retained")
+            self.emit(
+                "system",
+                "execution_failed",
+                "failed",
+                "Run interrupted; available evidence was retained",
+            )
             raise

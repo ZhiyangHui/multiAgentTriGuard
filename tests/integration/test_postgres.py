@@ -22,16 +22,20 @@ def test_postgres_vector_and_task_transaction():
     engine = create_engine(os.environ["TRIGUARD_TEST_DATABASE_URL"])
     owner = "integration-" + uuid4().hex
     identity = None
+
     try:
         with Session(engine) as db:
             assert db.scalar(text("SELECT '[1,0]'::vector <=> '[1,0]'::vector")) == 0
+
             task = TaskRepository(db).create(owner, TaskCreate(title="integration", prompt="test"))
             identity = task.id
             db.commit()
+
         with Session(engine) as db:
             assert db.scalar(select(Task).where(Task.id == identity)).owner == owner
     finally:
         if identity is not None:
             with engine.begin() as connection:
                 connection.execute(delete(Task).where(Task.id == identity, Task.owner == owner))
+
         engine.dispose()

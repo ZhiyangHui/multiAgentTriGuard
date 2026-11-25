@@ -39,6 +39,7 @@ class DockerSandbox:
             "--log-driver=none",
             self.image,
         ]
+
         try:
             process = subprocess.run(
                 command,
@@ -50,6 +51,7 @@ class DockerSandbox:
             )
             if process.returncode or len(process.stdout) > 40000:
                 raise SandboxUnavailable("Sandbox execution failed")
+
             result = json.loads(process.stdout)
             if (
                 not isinstance(result, dict)
@@ -57,6 +59,7 @@ class DockerSandbox:
                 or not isinstance(result["content"], str)
             ):
                 raise SandboxUnavailable("Invalid sandbox response")
+
             return result
         except (OSError, subprocess.TimeoutExpired, ValueError) as exc:
             raise SandboxUnavailable("Sandbox unavailable; host fallback is forbidden") from exc

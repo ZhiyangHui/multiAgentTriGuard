@@ -20,6 +20,7 @@ class PlanInput(Contract):
         """Reject repeated profiles that would duplicate a case/profile/repetition slot."""
         if len(set(self.profiles)) != len(self.profiles):
             raise ValueError("Duplicate profile")
+
         return self
 
 
@@ -70,8 +71,11 @@ class SavedPlan(PreviewResponse):
 def preview(plan: PlanInput, settings) -> Preview:
     """Expand in case, profile and repetition order, preserving independent repeat numbers."""
     configs = {profile: requested_config(settings, profile) for profile in plan.profiles}
+
+    # Case order comes from the manifest. Repeat numbers restart for each case/profile pair.
     slots = []
     max_calls = 0
+
     for case in plan.manifest.cases:
         for profile, config in configs.items():
             for repeat in range(1, plan.repeats + 1):
@@ -84,7 +88,10 @@ def preview(plan: PlanInput, settings) -> Preview:
                         repeat=repeat,
                     )
                 )
+
+                # An early stop can use fewer calls. The preview sums the worst case for every slot.
                 max_calls += config["model_calls"]
+
     return Preview(
         input_digest=digest(plan),
         manifest_id=plan.manifest.manifest_id,

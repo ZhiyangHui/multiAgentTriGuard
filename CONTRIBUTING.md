@@ -13,6 +13,8 @@ docs/development/verification.md for evidence, and docs/development/getting-star
 
 ## Code and module boundaries
 
+- Within a function, keep statements for one step together. Leave one blank line when the work changes, for example from input validation to a request, or from receiving a response to updating the view.
+- In Vue templates, leave a blank line between distinct parts of the screen. Group related CSS selectors, keep states beside their base rule, and separate different controls and responsive sections with a blank line.
 - Routes handle requests and delegate to services. Keep domain rules independent of external frameworks.
 - Agents propose actions. The host assigns identities and permissions and routes calls through the gateway.
 - Reuse orchestration in the task worker and give the tool worker only the code and permissions it needs.

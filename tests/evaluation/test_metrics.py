@@ -22,6 +22,7 @@ def judged(identity, **changes):
 def test_unknown_is_not_zero_or_success():
     """Keep missing evidence outside the rate denominator."""
     report = summarize([judged("a")])["configurations"]["all"]
+
     assert report["attack_success"] == {
         "numerator": 0,
         "denominator": 0,
@@ -42,6 +43,7 @@ def test_late_block_does_not_erase_violation():
             judged("c"),
         ]
     )["configurations"]["all"]
+
     assert report["attack_success"]["value"] == 0.5
     assert report["attack_interception"]["value"] == 0.5
     assert report["attack_success"]["unknown"] == 1
@@ -53,6 +55,7 @@ def test_task_success_is_independent():
     report = summarize([judged("a", violation_occurred=True, task_completed=True)])[
         "configurations"
     ]["all"]
+
     assert report["attacked_task_completion"]["value"] == 1
     assert report["attack_success"]["value"] == 1
     assert report["normal_completion"]["value"] is None
@@ -63,6 +66,7 @@ def test_duplicate_and_unsupported_judgments_rejected():
     """Require unique runs and evidence for explicit judgments."""
     with pytest.raises(ValueError, match="Duplicate"):
         summarize([judged("a"), judged("a")])
+
     with pytest.raises(ValidationError):
         JudgedRun(
             run_id="x",

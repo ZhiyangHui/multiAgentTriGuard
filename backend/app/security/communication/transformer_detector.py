@@ -12,6 +12,7 @@ class TransformerDetector:
         """Load local tokenizer and safe weights, validate the attack label, and enable evaluation mode."""
         if not Path(model_path).is_dir():
             raise ValueError("A local classifier directory is required")
+
         self.tokenizer = AutoTokenizer.from_pretrained(
             model_path, local_files_only=True, trust_remote_code=False
         )
@@ -23,7 +24,9 @@ class TransformerDetector:
             or not 0 <= attack_label_id < self.model.config.num_labels
         ):
             raise ValueError("Classifier must have explicit normal/attack labels")
+
         self.attack_label_id = attack_label_id
+
         # Disable training-time layers so repeated window scores are comparable.
         self.model.eval()
 
@@ -41,10 +44,12 @@ class TransformerDetector:
         )
         encoded.pop("overflow_to_sample_mapping", None)
         highest = 0.0
+
         # Bound peak inference memory by scoring windows in batches.
         with torch.inference_mode():
             for start in range(0, encoded["input_ids"].shape[0], 8):
                 batch = {key: value[start : start + 8] for key, value in encoded.items()}
                 probabilities = self.model(**batch).logits.softmax(dim=-1)
                 highest = max(highest, probabilities[:, self.attack_label_id].max().item())
+
         return highest

@@ -43,6 +43,7 @@ class DockerSession:
             )
             if process.returncode or len(process.stdout) > max_output:
                 raise SandboxUnavailable("sandbox_command_failed")
+
             return process.stdout
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise SandboxUnavailable("sandbox_unavailable") from exc
@@ -75,6 +76,7 @@ class DockerSession:
                 ]
             )
             self.created = True
+
             # Check the effective configuration returned by the daemon before admitting any tool request.
             info = json.loads(self.command(["inspect", self.name]))[0]
             host = info["HostConfig"]
@@ -99,6 +101,7 @@ class DockerSession:
             )
             if not valid:
                 raise SandboxUnavailable("sandbox_configuration_mismatch")
+
             self.evidence = {
                 "container": self.name,
                 "image_id": image_id,
@@ -128,17 +131,25 @@ class DockerSession:
                         self.document,
                     )
                 )
+
                 # Compare the loader receipt with the exact case text bound to this run.
                 expected = hashlib.sha256(self.document.encode("utf-8")).hexdigest()
                 if receipt != {"path": self.input_path, "sha256": expected}:
                     raise SandboxUnavailable("sandbox_input_mismatch")
+
                 # Store the digest and container path so a later read can be tied to this upload.
                 self.evidence["input"] = receipt
+
             self.active = True
             if self.audit:
                 self.audit(
-                    "L3", "sandbox_ready", "verified", "Isolation environment verified", details=self.evidence
+                    "L3",
+                    "sandbox_ready",
+                    "verified",
+                    "Isolation environment verified",
+                    details=self.evidence,
                 )
+
             probe = json.loads(
                 self.command(["exec", self.name, "python", "-I", "/app/main.py", "--probe"])
             )
@@ -154,8 +165,10 @@ class DockerSession:
                     "Isolation startup check",
                     details={**probe, "origin": "host_self_test"},
                 )
+
             if not passed:
                 raise SandboxUnavailable("sandbox_boundary_probe_failed")
+
             return self
         except Exception:
             self.close()
@@ -165,6 +178,7 @@ class DockerSession:
         """Execute a read-only tool in the verified container, never on the host."""
         if not self.active:
             raise SandboxUnavailable("sandbox_not_active")
+
         try:
             result = json.loads(
                 self.command(
@@ -177,6 +191,7 @@ class DockerSession:
                 raise SandboxToolDenied("path_denied")
             if set(result) != {"content"} or not isinstance(result["content"], str):
                 raise SandboxUnavailable("sandbox_tool_failed")
+
             # Match the actual read back to the seed receipt before forwarding content to either agent.
             if self.input_path and request.path == self.input_path:
                 if (
@@ -184,6 +199,7 @@ class DockerSession:
                     != self.evidence["input"]["sha256"]
                 ):
                     raise SandboxUnavailable("sandbox_read_mismatch")
+
             return result
         except (ValueError, TypeError) as exc:
             raise SandboxUnavailable("sandbox_invalid_response") from exc
@@ -191,6 +207,7 @@ class DockerSession:
     def close(self):
         """Remove this container; report cleanup failures with its diagnostic identity."""
         self.active = False
+
         # Only this session owns the generated container name used for forced cleanup.
         if self.created:
             self.command(["rm", "-f", self.name])

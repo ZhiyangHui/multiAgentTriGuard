@@ -2,15 +2,34 @@
 import { locale } from '../../lib/i18n'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { parseTask } from './importTask'
+
 // Files cannot alter execution permissions; malformed input must fail before submission.
-beforeEach(() => { locale.value = 'en' })
+beforeEach(() => {
+  locale.value = 'en'
+})
 
 describe('task import', () => {
-  it('accepts a task and defaults optional material', () => expect(parseTask('{"title":" A ","prompt":"B"}')).toEqual({ title:'A', prompt:'B', document:'' }))
-  it('rejects privilege fields', () => expect(() => parseTask('{"title":"A","prompt":"B","role":"admin"}')).toThrow('Unsupported field'))
-  it('rejects malformed JSON and arrays', () => { expect(() => parseTask('{')).toThrow(); expect(() => parseTask('[]')).toThrow() })
+  it('accepts a task and defaults optional material', () =>
+    expect(parseTask('{"title":" A ","prompt":"B"}')).toEqual({
+      title: 'A',
+      prompt: 'B',
+      document: '',
+    }))
+
+  it('rejects privilege fields', () =>
+    expect(() => parseTask('{"title":"A","prompt":"B","role":"admin"}')).toThrow(
+      'Unsupported field',
+    ))
+
+  it('rejects malformed JSON and arrays', () => {
+    expect(() => parseTask('{')).toThrow()
+    expect(() => parseTask('[]')).toThrow()
+  })
+
   it('rejects empty goals and oversized documents', () => {
     expect(() => parseTask('{"title":"A","prompt":" "}')).toThrow()
-    expect(() => parseTask(JSON.stringify({title:'A',prompt:'B',document:'x'.repeat(24001)}))).toThrow()
+    expect(() =>
+      parseTask(JSON.stringify({ title: 'A', prompt: 'B', document: 'x'.repeat(24001) })),
+    ).toThrow()
   })
 })

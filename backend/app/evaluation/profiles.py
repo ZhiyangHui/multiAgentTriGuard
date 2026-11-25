@@ -13,6 +13,7 @@ def available_profiles(settings):
     """Advertise only profiles reproducible on this host with the versioned L1 rules."""
     if settings.provider_mode != "deepseek" or settings.classifier_model_path:
         return []
+
     return list(get_args(Profile))
 
 
@@ -20,6 +21,7 @@ def requested_config(settings, profile: Profile):
     """Freeze public comparison settings. The worker must match them before starting."""
     if profile not in available_profiles(settings):
         raise ValueError("profile_unavailable")
+
     return {
         "profile": profile,
         "model": settings.model_name,

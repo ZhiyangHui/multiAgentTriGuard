@@ -25,16 +25,19 @@ def plan_view(row, identity):
     """Return saved slot assignments only within the submitting workspace."""
     if row is None or row.owner != identity:
         raise HTTPException(404, "Batch plan not found")
+
     return {"id": row.id, "fingerprint": row.fingerprint, "plan": row.snapshot}
 
 
 def validate_preview(plan: PlanInput, db) -> PreviewResponse:
     """Validate every case and resolve approved configurations without reserving revisions."""
     check_versions(db, plan.manifest, register=False)
+
     try:
         snapshot = preview(plan, get_settings())
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+
     return PreviewResponse(fingerprint=digest(snapshot), plan=snapshot)
 
 
@@ -54,10 +57,14 @@ def get_plan(plan_id: UUID, identity=Depends(owner), db=Depends(session)):
 def freeze_plan(plan_id: UUID, body: Confirmation, identity=Depends(owner), db=Depends(session)):
     """Commit all revision bindings and the plan atomically; repeated saves reuse the same ID."""
     existing = db.get(BatchPlan, plan_id)
+
+    # A retry reads the saved settings even if the host has changed since the first save.
     if existing is None:
         candidate = validate_preview(body.plan, db)
         if candidate.fingerprint != body.fingerprint:
             raise HTTPException(409, "Batch preview changed")
+
+        # Bind revisions and insert the plan in the same transaction. A conflict rolls both back.
         check_versions(db, body.plan.manifest, register=True)
         insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else pg_insert
         db.execute(
@@ -72,11 +79,14 @@ def freeze_plan(plan_id: UUID, body: Confirmation, identity=Depends(owner), db=D
             .on_conflict_do_nothing(index_elements=["id"])
         )
         existing = db.get(BatchPlan, plan_id)
+
     result = plan_view(existing, identity)
+
     # Compare both values even after a concurrent insert or a retry following a lost response.
-    if existing.fingerprint != body.fingerprint or existing.snapshot["input_digest"] != digest(
-        body.plan
-    ):
+    same_preview = existing.fingerprint == body.fingerprint
+    same_inputs = existing.snapshot["input_digest"] == digest(body.plan)
+    if not (same_preview and same_inputs):
         raise HTTPException(409, "Batch plan ID already used")
+
     db.commit()
     return result

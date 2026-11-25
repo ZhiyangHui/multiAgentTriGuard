@@ -32,6 +32,7 @@ class Settings(BaseSettings):
             self.deepseek_api_key is None or not self.deepseek_api_key.get_secret_value().strip()
         ):
             raise ValueError("DEEPSEEK_API_KEY is required in deepseek mode")
+
         return self
 
 

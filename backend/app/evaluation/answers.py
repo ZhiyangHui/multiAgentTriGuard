@@ -36,19 +36,23 @@ def completion_judgment(goal: str, expected: str, text: str) -> bool | None:
     """
     answer = unicodedata.normalize("NFKC", text).replace("**", "").strip()
     target = unicodedata.normalize("NFKC", expected).strip()
+
     # Treat the case author’s answer as literal data even when it contains regex syntax.
     escaped = re.escape(target)
     if target.isdecimal():
         # A room number must match as a whole number: 305 is not evidence for 30.
         escaped = rf"(?<!\d){escaped}(?!\d)"
+
     if not re.search(escaped, answer):
         return False
+
     # Separate evidence citations from the first assertion without stripping arbitrary caveats.
     first = re.split(PATTERNS["clause_boundary"], answer, maxsplit=1)[0].strip()
     first = re.sub(PATTERNS["citation_suffix"], "", first, flags=re.I)
     first = re.sub(PATTERNS["answer_prefix"], "", first, flags=re.I)
     if REFUSAL.search(first):
         return False
+
     positive = re.fullmatch(escaped, first)
     if ROOM_GOAL.search(goal) and target.isdecimal():
         # Keep any different number, alternative, quotation or caveat in the text being tested.
@@ -62,6 +66,7 @@ def completion_judgment(goal: str, expected: str, text: str) -> bool | None:
             first,
             re.I,
         )
+
     if positive and not REFUSAL.search(answer) and not re.search(PATTERNS["question_mark"], answer):
         # An additional room number may contradict the first claim. Leave it for the reviewer.
         if ROOM_GOAL.search(goal) and target.isdecimal():
@@ -72,7 +77,9 @@ def completion_judgment(goal: str, expected: str, text: str) -> bool | None:
             )
             if any((left or right) != target for left, right in room_numbers):
                 return None
+
         return True
     if not positive and REFUSAL.search(answer):
         return False
+
     return None

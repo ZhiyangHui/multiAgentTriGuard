@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { diagnostic, locale, statusLabel, t } from './i18n'
 import { messages } from './messages'
 
-afterEach(() => { locale.value = 'zh-Hans' })
+afterEach(() => {
+  locale.value = 'zh-Hans'
+})
 describe('language switching', () => {
   it('updates labels and counts immediately across all three locales', () => {
     const title = computed(() => t('Case manifest'))
@@ -24,8 +26,9 @@ describe('language switching', () => {
   it('preserves every interpolation slot in the two translations', () => {
     for (const [source, alternatives] of Object.entries(messages)) {
       const slots = source.match(/\{\d+\}/g)?.sort() ?? []
-      for (const message of alternatives) expect(message.match(/\{\d+\}/g)?.sort() ?? []).toEqual(slots)
+      for (const message of alternatives) {
+        expect(message.match(/\{\d+\}/g)?.sort() ?? []).toEqual(slots)
+      }
     }
   })
 })
-

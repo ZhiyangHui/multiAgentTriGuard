@@ -23,3 +23,5 @@ The report distinguishes the requested read policy from verified readiness. A fi
 snapshot from an active layer can establish zero operations. Partial streams show
 observed counts, and absent evidence remains unknown. L3 startup probes are counted
 separately from tool execution.
+
+The report page owns the selected tab and review state. `useRunStream.ts` reads the task and resumes live events from the last accepted sequence. `run-report.css` contains the page's scoped styles. `reportLabels.ts` maps protocol values to display text and holds metric definitions.

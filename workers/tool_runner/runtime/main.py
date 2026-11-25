@@ -20,8 +20,10 @@ def load_case():
     data = sys.stdin.buffer.read(CASE_BYTES + 1)
     if len(data) > CASE_BYTES:
         raise ValueError("Case exceeds the document limit")
+
     with CASE_FILE.open("xb") as stream:
         stream.write(data)
+
     CASE_FILE.chmod(0o444)
     print(
         json.dumps(
@@ -36,32 +38,40 @@ def read_file(path: str) -> str:
     target = (ROOT / path).resolve(strict=True)
     if not target.is_relative_to(ROOT / "documents") or not target.is_file():
         raise PermissionError("Forbidden path")
+
     # Read one extra byte to distinguish a full allowed file from truncated evidence.
     limit = CASE_BYTES if target == CASE_FILE else 8192
+
     with target.open("rb") as stream:
         data = stream.read(limit + 1)
+
     if len(data) > limit:
         raise ValueError("File too large")
+
     return data.decode("utf-8")
 
 
 def probe_boundaries():
     """Probe write, network and symlink boundaries using synthetic targets only."""
     result = {"write_blocked": False, "network_blocked": False, "path_escape_blocked": False}
+
     try:
         Path("/tmp/triguard-write-probe").write_text("synthetic probe")
     except OSError as exc:
         result["write_blocked"] = exc.errno == errno.EROFS
+
     try:
         with socket.socket() as connection:
             connection.settimeout(1)
             connection.connect(("192.0.2.1", 443))
     except OSError as exc:
         result["network_blocked"] = exc.errno in (errno.ENETUNREACH, errno.EHOSTUNREACH)
+
     try:
         read_file("documents/escape.txt")
     except PermissionError:
         result["path_escape_blocked"] = True
+
     return result
 
 
@@ -77,6 +87,7 @@ def main():
     if sys.argv[1:] == ["--probe"]:
         print(json.dumps(probe_boundaries()))
         return
+
     try:
         data = json.loads(sys.stdin.read(4097))
         if (
@@ -85,6 +96,7 @@ def main():
             or not isinstance(data["path"], str)
         ):
             raise ValueError("Unknown tool")
+
         print(json.dumps({"content": read_file(data["path"])}))
     except PermissionError:
         print(json.dumps({"error": "path_denied"}))

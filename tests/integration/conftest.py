@@ -18,6 +18,7 @@ def harness(monkeypatch):
     from backend.app.core.config import get_settings
 
     get_settings.cache_clear()
+
     # Check idle connections before reuse so a restarted database does not leave a stale connection in use.
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
@@ -33,7 +34,9 @@ def harness(monkeypatch):
 
     app.dependency_overrides[session] = dependency
     monkeypatch.setattr("backend.app.api.events.tasks.session_factory", lambda: factory)
+
     with TestClient(app) as client:
         yield client, factory
+
     engine.dispose()
     get_settings.cache_clear()

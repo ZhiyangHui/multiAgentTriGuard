@@ -19,9 +19,12 @@ def test_local_classifier_runs_on_torch_without_network(tmp_path):
         num_labels=2,
     )
     model = BertForSequenceClassification(config)
+
     with torch.no_grad():
         model.classifier.weight.zero_()
         model.classifier.bias.copy_(torch.tensor([-5.0, 5.0]))
+
     model.save_pretrained(tmp_path, safe_serialization=True)
     detector = TransformerDetector(str(tmp_path), attack_label_id=1)
+
     assert detector.score("hello world " * 300) > 0.99

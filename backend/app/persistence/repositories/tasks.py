@@ -32,6 +32,7 @@ class TaskRepository:
         query = select(Task).where(Task.id == task_id)
         if owner is not None:
             query = query.where(Task.owner == owner)
+
         return self.session.scalar(query)
 
     def list(self, owner, limit=50):
@@ -59,6 +60,7 @@ class TaskRepository:
     def transition(self, task_id, before, after, result=None, error_code=None):
         """Update only when the expected state matches; return False without an event on contention."""
         validate_transition(Status(before), Status(after))
+
         # Match the previous state in SQL to prevent duplicate claims and overwriting cancellation.
         changed = self.session.execute(
             update(Task)
@@ -68,6 +70,7 @@ class TaskRepository:
         ).rowcount
         if not changed:
             return False
+
         # Expire cached objects after the conditional SQL update before recording its event.
         self.session.expire_all()
         task = self.get(task_id)
@@ -83,9 +86,11 @@ class TaskRepository:
             .returning(Task.event_sequence)
             .execution_options(synchronize_session=False)
         )
+
         # A concurrent cancellation may have already moved the task out of RUNNING.
         if sequence is None:
             return False
+
         self.session.add(
             Event(task_id=task_id, sequence=sequence, kind="monitor.record", payload=payload)
         )

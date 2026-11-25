@@ -29,6 +29,7 @@ class DemoWorkflow:
         self.guard = guard or CommunicationGuard()
         graph = StateGraph(State)
         graph.add_node("inspect", self.inspect)
+
         # LangChain runnable forms the explicit replaceable provider seam.
         graph.add_node("preview", RunnableLambda(self.preview))
         graph.add_edge(START, "inspect")
@@ -87,6 +88,7 @@ class CloudWorkflow(DemoWorkflow):
         """Inspect generated text and withhold the raw output when it is blocked."""
         result = self.provider.generate(state["prompt"], state["document"])
         decision = self.guard.inspect(result["text"], "model_output")
+
         # Retain evidence and usage without publishing blocked text.
         evidence = {
             "checks": state["checks"]
@@ -100,7 +102,9 @@ class CloudWorkflow(DemoWorkflow):
             "model_calls": 1,
             "usage": result.get("usage", {}),
         }
+
         # Retain the decision and usage for accounting even when the generated text is withheld.
         if not decision.allowed:
             return {**evidence, "blocked": True, "reasons": list(decision.reasons)}
+
         return {**evidence, "result": result}

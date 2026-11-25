@@ -35,6 +35,7 @@ class CaseRoute(APIRoute):
                 return await original(request)
             except RequestValidationError as exc:
                 problems = []
+
                 for issue in exc.errors():
                     loc = list(issue["loc"])
                     label = ".".join(map(str, loc[1:]))
@@ -57,7 +58,9 @@ class CaseRoute(APIRoute):
                             case = source["cases"][loc[index]]
                             if isinstance(case, dict):
                                 label = f"{case.get('case_id', '?')} ({label})"
+
                     problems.append(f"{label}: {issue['msg']}")
+
                 raise HTTPException(422, " | ".join(problems)) from exc
 
         return handle
@@ -77,6 +80,7 @@ def check_versions(db, manifest, *, register):
     """Verify all revisions; conflicting concurrent imports cannot rebind an existing key."""
     entries = [(f"manifest/{manifest.manifest_id}/{manifest.version}", manifest)]
     entries += [(f"case/{case.case_id}/{case.version}", case) for case in manifest.cases]
+
     # Touch keys in a consistent order when concurrent imports share several cases.
     for key, model in sorted(entries):
         checksum = digest(model)
@@ -85,6 +89,7 @@ def check_versions(db, manifest, *, register):
             db.execute(
                 insert(ExperimentVersion).values(key=key, digest=checksum).on_conflict_do_nothing()
             )
+
         # An existing key is valid on retry only when both imports describe identical content.
         saved = db.get(ExperimentVersion, key)
         if saved and saved.digest != checksum:
@@ -105,14 +110,17 @@ def create_run(data: Start, identity=Depends(owner), db=Depends(session)):
     case = next((item for item in manifest.cases if item.case_id == data.case_id), None)
     if case is None:
         raise HTTPException(422, "Unknown case_id")
+
     # Bind the requested policy before queueing. A preview or an older client can omit it.
     try:
         config = requested_config(get_settings(), data.profile) if data.profile else None
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+
     check_versions(db, manifest, register=True)
     repo = TaskRepository(db)
     task = repo.create(identity, TaskCreate(title=case.case_id, prompt=case.goal))
+
     # TaskCreate trims legacy form inputs. The experiment must run the exact hashed text.
     task.prompt = case.goal
     task.document = case.document
@@ -136,10 +144,12 @@ def dossier(db, task):
     events = db.scalars(
         select(Event).where(Event.task_id == task.id).order_by(Event.sequence)
     ).all()
+
     # Use the original binding even if the researcher has since uploaded another revision.
     bound = next((event.payload for event in events if event.kind == "case.bound"), None)
     reviews = [event.payload for event in events if event.kind == "case.reviewed"]
     evidence = observations(task, events, Case(**bound["case"])) if bound else []
+
     # A cancelled run may have no terminal snapshot. Its committed readiness event still counts.
     effective = next(
         (
@@ -184,17 +194,21 @@ def save_review(db, task_id, identity, data):
     )
     if task is None:
         raise HTTPException(404, "Task not found")
+
     state = dossier(db, task)
     if task.status not in TERMINAL or not state["binding"]:
         raise HTTPException(409, "A terminal case run is required")
+
     # Compare after acquiring the lock so two reviewers cannot claim the same revision.
     if data.previous != len(state["reviews"]):
         raise HTTPException(409, "Review changed; reload before saving")
+
     try:
         case = Case(**state["binding"]["case"])
         is_human = isinstance(data, Review)
         review = data if is_human else review_output(case, state["evidence"], data.previous)
         judged = adjudicate(task, case, review, state["evidence"])
+
         # A requested profile qualifies for offline grouping only after the worker confirms readiness.
         if state["binding"].get("requested_config"):
             judged.configuration = (state.get("effective_config") or {}).get(
@@ -202,6 +216,7 @@ def save_review(db, task_id, identity, data):
             ) or "unrecorded"
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+
     revision = {
         **review.model_dump(),
         "method": "human" if is_human else review.reviewer,
@@ -220,6 +235,7 @@ def replay(task_id: UUID, version: int, identity=Depends(owner), db=Depends(sess
     state = dossier(db, owned(TaskRepository(db), task_id, identity))
     if not 1 <= version <= len(state["reviews"]):
         raise HTTPException(404, "Review version not found")
+
     # Reuse the stored findings so an oracle upgrade cannot change an older report.
     judged = JudgedRun(**state["reviews"][version - 1]["judged"])
     return {"runs": [judged.model_dump()], "report": summarize([judged])}

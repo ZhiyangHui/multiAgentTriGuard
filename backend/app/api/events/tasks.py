@@ -27,12 +27,14 @@ def events(
     """Authorize task access and stream events after the last received sequence."""
     if TaskRepository(db).get(task_id, identity) is None:
         raise HTTPException(404, "Task not found")
+
     # Use the furthest acknowledged sequence when both reconnect cursors are present.
     if last_event_id is not None:
         try:
             after = max(after, int(last_event_id))
         except ValueError as exc:
             raise HTTPException(422, "Invalid event ID") from exc
+
     # Release the dependency connection before holding a long-lived stream.
     db.rollback()
 
@@ -43,20 +45,25 @@ def events(
             task = repo.get(task_id, identity)
             if task is None:
                 return [], True
+
             batch = [EventView.model_validate(e) for e in repo.events(task_id, cursor)]
             return batch, task.status in TERMINAL
 
     async def generate():
         """Emit ordered events until the task is terminal or the browser disconnects."""
         cursor = after
+
         while not await request.is_disconnected():
             batch, done = await run_in_threadpool(read_batch, cursor)
+
             for event in batch:
                 cursor = event.sequence
                 yield {"id": str(cursor), "event": "task", "data": event.model_dump_json()}
+
             # A full batch may have more history behind it even after the task has finished.
             if done and len(batch) < 100:
                 break
+
             await asyncio.sleep(1)
 
     return EventSourceResponse(generate(), ping=15, headers={"Cache-Control": "no-store"})

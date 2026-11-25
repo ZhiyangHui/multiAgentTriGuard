@@ -20,4 +20,3 @@ def upgrade():
 def downgrade():
     """Remove the version registry; run snapshots remain in task events."""
     op.drop_table("experiment_versions")
-

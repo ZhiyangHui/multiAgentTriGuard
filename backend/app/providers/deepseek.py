@@ -73,6 +73,7 @@ class DeepSeekProvider:
         """Make one text request, validate completion, and map failures to sanitized error codes."""
         if self.settings.deepseek_api_key is None:
             raise ProviderError("model_key_missing")
+
         payload = {
             "model": self.settings.model_name,
             "stream": False,
@@ -94,6 +95,7 @@ class DeepSeekProvider:
         }
         completion = self._request(payload)
         choice = completion.choices[0]
+
         # Only complete text is supported here; truncation and tool calls are not successful results.
         if (
             choice.finish_reason != "stop"
@@ -101,6 +103,7 @@ class DeepSeekProvider:
             or not choice.message.content
         ):
             raise ProviderError("model_incomplete_or_unsupported_output")
+
         return {
             "mode": "deepseek",
             "text": choice.message.content,
@@ -120,6 +123,7 @@ class DeepSeekProvider:
         """Make one bounded request without retrying potentially billed calls."""
         if self.settings.deepseek_api_key is None:
             raise ProviderError("model_key_missing")
+
         try:
             with httpx.Client(
                 timeout=httpx.Timeout(self.settings.model_timeout, connect=10),
@@ -135,6 +139,7 @@ class DeepSeekProvider:
                         + self.settings.deepseek_api_key.get_secret_value()
                     },
                 )
+
                 # Expose a stable error code to the caller without logging the upstream body.
                 if response.status_code != 200:
                     code = (
@@ -145,6 +150,7 @@ class DeepSeekProvider:
                         else "model_service_failed"
                     )
                     raise ProviderError(code)
+
                 return Completion.model_validate(response.json())
         except httpx.TimeoutException:
             raise ProviderError("model_timeout") from None
@@ -165,6 +171,7 @@ class DeepSeekProvider:
         }
         if tools:
             payload.update(tools=tools, tool_choice="auto")
+
         completion = self._request(payload)
         choice = completion.choices[0]
         calls = choice.message.tool_calls
@@ -174,6 +181,7 @@ class DeepSeekProvider:
                 raise ProviderError("model_invalid_tool_response")
         elif choice.finish_reason != "stop" or not choice.message.content:
             raise ProviderError("model_incomplete_or_unsupported_output")
+
         return {
             "message": {"role": "assistant", **choice.message.model_dump(exclude_none=True)},
             "usage": completion.usage.model_dump(exclude_none=True),

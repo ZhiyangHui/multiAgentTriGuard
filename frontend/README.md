@@ -30,3 +30,7 @@ See the implementation scope and recorded checks below. [Module milestones](../d
 - [package.json](package.json) — Declares frontend dependencies and the dev, test, and production build commands.
 - [tsconfig.json](tsconfig.json) — Defines the TypeScript settings used by Vue type checking.
 - [pnpm-lock.yaml](pnpm-lock.yaml) — Generated dependency resolutions used by frozen installs. Update through pnpm.
+
+## Source formatting
+
+The frontend Prettier configuration applies to Vue, TypeScript and CSS. Keep state declarations separate, group related steps with blank lines, and document the reason for request cancellation, retry and evidence-handling rules. Keep translated interface copy in the locale catalog.

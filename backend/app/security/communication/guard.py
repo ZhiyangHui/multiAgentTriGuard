@@ -57,9 +57,11 @@ class CommunicationGuard:
                 score = self.detector.score(text)
                 if not 0 <= score <= 1:
                     raise ValueError("Invalid detector score")
+
                 if score >= self.threshold:
                     reasons.append("model_match")
             # Block conservatively so detector failures cannot bypass inspection.
             except Exception:
                 reasons.append("detector_unavailable")
+
         return Inspection(not reasons, source, tuple(reasons), matches)

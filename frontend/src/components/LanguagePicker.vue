@@ -3,7 +3,11 @@
 import { nextTick, onMounted, onBeforeUnmount, ref, useId } from 'vue'
 import { locale, t, type Locale } from '../lib/i18n'
 
-const languages: Record<Locale, string> = { 'zh-Hans': '简体中文', 'zh-Hant': '繁體中文', en: 'English' }
+const languages: Record<Locale, string> = {
+  'zh-Hans': '简体中文',
+  'zh-Hant': '繁體中文',
+  en: 'English',
+}
 const panelId = useId()
 const root = ref<HTMLElement>()
 const trigger = ref<HTMLButtonElement>()
@@ -32,47 +36,105 @@ function selectLanguage(value: Locale) {
 
 // Arrow keys move between the choices without changing the language until activation.
 function moveFocus(event: KeyboardEvent) {
-  const choices = Array.from(root.value?.querySelectorAll<HTMLButtonElement>('.language-choice') ?? [])
+  const choices = Array.from(
+    root.value?.querySelectorAll<HTMLButtonElement>('.language-choice') ?? [],
+  )
   const current = choices.indexOf(event.target as HTMLButtonElement)
-  if (current < 0) return
+  if (current < 0) {
+    return
+  }
+
   let next = current
   switch (event.key) {
-    case 'ArrowDown': next = (current + 1) % choices.length; break
-    case 'ArrowUp': next = (current + choices.length - 1) % choices.length; break
-    case 'Home': next = 0; break
-    case 'End': next = choices.length - 1; break
-    default: return
+    case 'ArrowDown':
+      next = (current + 1) % choices.length
+      break
+    case 'ArrowUp':
+      next = (current + choices.length - 1) % choices.length
+      break
+    case 'Home':
+      next = 0
+      break
+    case 'End':
+      next = choices.length - 1
+      break
+    default:
+      return
   }
+
   event.preventDefault()
   choices[next]?.focus()
 }
 
 // Closing on an outside click or tab should leave focus at the user's new destination.
 function dismissOutside(event: Event) {
-  if (event.target instanceof Node && !root.value?.contains(event.target)) open.value = false
+  if (event.target instanceof Node && !root.value?.contains(event.target)) {
+    open.value = false
+  }
 }
+
 onMounted(() => {
   document.addEventListener('pointerdown', dismissOutside)
   document.addEventListener('focusin', dismissOutside)
 })
+
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', dismissOutside)
   document.removeEventListener('focusin', dismissOutside)
 })
 </script>
+
 <template>
-  <div ref="root" class="language-menu" @keydown.esc="open && closeAndFocus()">
-    <button ref="trigger" class="language-trigger" type="button" :aria-expanded="open"
-      :aria-controls="panelId" @click="toggle" @keydown.down.prevent="!open && toggle()">
-      <span class="globe" aria-hidden="true"></span>
-      <span>{{ t('Change language') }}</span><strong :lang="locale">{{ languages[locale] }}</strong>
-      <span class="chevron" aria-hidden="true"></span>
+  <div
+    ref="root"
+    class="language-menu"
+    @keydown.esc="open && closeAndFocus()"
+  >
+    <button
+      ref="trigger"
+      class="language-trigger"
+      type="button"
+      :aria-expanded="open"
+      :aria-controls="panelId"
+      @click="toggle"
+      @keydown.down.prevent="!open && toggle()"
+    >
+      <span
+        class="globe"
+        aria-hidden="true"
+      ></span>
+      <span>{{ t('Change language') }}</span>
+      <strong :lang="locale">{{ languages[locale] }}</strong>
+      <span
+        class="chevron"
+        aria-hidden="true"
+      ></span>
     </button>
-    <div v-show="open" :id="panelId" class="language-panel" role="group"
-      :aria-label="t('Interface language')" @keydown="moveFocus">
-      <button v-for="(name, code) in languages" :key="code" class="language-choice" type="button"
-        :aria-pressed="locale === code" :lang="code" @click="selectLanguage(code)">
-        {{ name }}<span v-if="locale === code" aria-hidden="true">✓</span>
+
+    <div
+      v-show="open"
+      :id="panelId"
+      class="language-panel"
+      role="group"
+      :aria-label="t('Interface language')"
+      @keydown="moveFocus"
+    >
+      <button
+        v-for="(name, code) in languages"
+        :key="code"
+        class="language-choice"
+        type="button"
+        :aria-pressed="locale === code"
+        :lang="code"
+        @click="selectLanguage(code)"
+      >
+        {{ name }}
+        <span
+          v-if="locale === code"
+          aria-hidden="true"
+        >
+          ✓
+        </span>
       </button>
     </div>
   </div>

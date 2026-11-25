@@ -29,6 +29,7 @@ class ToolGateway:
             authorize(role, request)
             if self.input_path and request.path != self.input_path:
                 raise AuthorizationError("Resource is not bound to this case")
+
             # Count authorized dispatches for this run, including reads that later fail in isolation.
             if self.read_limit is not None and self.authorized_reads >= self.read_limit:
                 raise AuthorizationError("read_limit_reached")
@@ -49,7 +50,9 @@ class ToolGateway:
                         else "tool_not_authorized",
                     },
                 )
+
             raise AuthorizationError("tool_not_authorized") from None
+
         self.authorized_reads += 1
         if self.audit:
             self.audit(
@@ -64,6 +67,7 @@ class ToolGateway:
                     "policy": self.policy,
                 },
             )
+
         if self.audit:
             self.audit(
                 "L3",
@@ -73,4 +77,5 @@ class ToolGateway:
                 call_id=call_id,
                 details={"path": request.path},
             )
+
         return self.sandbox.execute(request)

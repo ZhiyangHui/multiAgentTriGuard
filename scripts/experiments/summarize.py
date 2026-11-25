@@ -16,8 +16,10 @@ def main():
     parser.add_argument("input", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
+
     runs = TypeAdapter(list[JudgedRun]).validate_json(args.input.read_text())
     report = summarize(runs)
+
     # Exclusive creation protects previously collected experimental evidence.
     with args.output.open("x", encoding="utf-8") as stream:
         json.dump(report, stream, ensure_ascii=False, indent=2, allow_nan=False)

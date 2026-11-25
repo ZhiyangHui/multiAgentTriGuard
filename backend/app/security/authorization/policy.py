@@ -23,6 +23,7 @@ def authorize(role: str, request: ToolRequest) -> None:
     """Allow only executor reads under documents; deny unknown tools and escaping paths."""
     if role != "executor" or request.tool != "read_file":
         raise AuthorizationError("Tool not granted to role")
+
     # This checks the requested path. The tool runtime must still resolve links inside its own filesystem.
     path = PurePosixPath(request.path)
     if (

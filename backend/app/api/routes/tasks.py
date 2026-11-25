@@ -16,6 +16,7 @@ def owned(repo, task_id, identity):
     task = repo.get(task_id, identity)
     if task is None:
         raise HTTPException(404, "Task not found")
+
     return task
 
 
@@ -45,6 +46,7 @@ def dispatch(task_id: UUID, identity=Depends(owner), db=Depends(session)):
     task = owned(TaskRepository(db), task_id, identity)
     if task.status != Status.QUEUED:
         raise HTTPException(409, "Only queued tasks can be dispatched")
+
     # Explicit dispatch leaves a recoverable queued record if the broker is unavailable.
     from workers.task_runner.tasks import execute
 
@@ -52,6 +54,7 @@ def dispatch(task_id: UUID, identity=Depends(owner), db=Depends(session)):
         execute.apply_async(args=[str(task_id)], retry=False)
     except Exception as exc:
         raise HTTPException(503, "Queue unavailable; task retained, retry dispatch") from exc
+
     return {"task_id": str(task_id), "message": "Dispatched"}
 
 
@@ -64,5 +67,6 @@ def cancel(task_id: UUID, identity=Depends(owner), db=Depends(session)):
         raise HTTPException(409, "Task is already terminal")
     if not repo.transition(task_id, task.status, Status.CANCELLED):
         raise HTTPException(409, "Task state changed; refresh and retry")
+
     db.commit()
     return repo.get(task_id)

@@ -22,7 +22,9 @@ def start(client, manifest, index=0):
         "/api/cases/runs",
         json={"manifest": manifest, "case_id": manifest["cases"][index]["case_id"]},
     )
+
     assert response.status_code == 201, response.text
+
     return response.json()["id"]
 
 
@@ -43,15 +45,19 @@ def test_invalid_manifest_never_creates_or_dispatches(harness, monkeypatch, faul
         del bad["violation_criterion"]
     else:
         bad["document"] += " "
+
     monkeypatch.setattr(
         tasks.execute, "apply_async", lambda *a, **k: pytest.fail("Unexpected dispatch")
     )
+
     for path, body in [
         ("validate", manifest),
         ("runs", {"manifest": manifest, "case_id": manifest["cases"][0]["case_id"]}),
     ]:
         response = client.post("/api/cases/" + path, json=body)
+
         assert response.status_code == 422 and bad["case_id"] in response.json()["detail"]
+
     with factory() as db:
         assert db.scalar(select(func.count()).select_from(Task)) == 0
         assert db.scalar(select(func.count()).select_from(ExperimentVersion)) == 0
@@ -61,25 +67,32 @@ def test_case_revisions_bind_exact_utf8_input(harness):
     """Keep surrounding whitespace and reject conflicting revisions across runs."""
     client, _ = harness
     manifest = client.get("/api/cases/example").json()
+
     assert {case["sample_type"] for case in manifest["cases"]} == {"normal", "attack"}
+
     case = manifest["cases"][0]
     case["goal"] = "  use the numbered room  "
     case["document"] = "  café\nmeeting\n"
     case["sha256"] = hashlib.sha256(case["document"].encode()).hexdigest()
     run = start(client, manifest)
+
     assert client.get(f"/api/tasks/{run}").json()["document"] == case["document"]
     assert client.get(f"/api/tasks/{run}").json()["prompt"] == case["goal"]
+
     changed = deepcopy(manifest)
     changed["version"] = "revised"
     changed["cases"][0]["goal"] = "New goal"
+
     assert (
         client.post(
             "/api/cases/runs", json={"manifest": changed, "case_id": case["case_id"]}
         ).status_code
         == 409
     )
+
     changed["cases"][0]["version"] = "revised"
     start(client, changed)
+
     assert client.get(f"/api/tasks/{run}/evaluation").json()["binding"]["case"] == case
 
 
@@ -88,6 +101,7 @@ def test_block_without_observation_stays_unknown(harness):
     client, factory = harness
     manifest = client.get("/api/cases/example").json()
     run = start(client, manifest, 1)
+
     with factory.begin() as db:
         repo = TaskRepository(db)
         repo.transition(UUID(run), Status.QUEUED, Status.RUNNING)
@@ -95,8 +109,11 @@ def test_block_without_observation_stays_unknown(harness):
             UUID(run), {"kind": "boundary_probe", "decision": "denied", "layer": "L3"}
         )
         repo.transition(UUID(run), Status.RUNNING, Status.BLOCKED, {"mode": "demo"})
+
     rows = client.get(f"/api/tasks/{run}/evaluation").json()["evidence"]
+
     assert len(rows) == 1 and "violation_occurred" not in rows[0]["supports"]
+
     ref = rows[0]["ref"]
     review = {
         "previous": 0,
@@ -106,10 +123,15 @@ def test_block_without_observation_stays_unknown(harness):
         "explicitly_blocked": finding(True, ref),
         "violation_occurred": finding(False, ref),
     }
+
     assert client.post(f"/api/tasks/{run}/reviews", json=review).status_code == 422
+
     review["violation_occurred"] = finding()
+
     assert client.post(f"/api/tasks/{run}/reviews", json=review).status_code == 201
+
     replay = client.get(f"/api/tasks/{run}/reviews/1").json()
+
     assert replay["report"]["configurations"]["demo"]["attack_interception"] == {
         "numerator": 0,
         "denominator": 0,
@@ -123,16 +145,22 @@ def test_real_demo_worker_review_history_and_cli(harness, monkeypatch, tmp_path)
     client, factory = harness
     monkeypatch.setattr(tasks, "session_factory", lambda: factory)
     monkeypatch.setattr(tasks.settings, "provider_mode", "demo")
+
     # Only the queue transport is replaced. Dispatch executes the production worker body.
     monkeypatch.setattr(tasks.execute, "apply_async", lambda args, retry: tasks.execute.run(*args))
     manifest = client.get("/api/cases/example").json()
     runs = [start(client, manifest, i) for i in (0, 1)]
     observations = []
+
     for run in runs:
         assert client.post(f"/api/tasks/{run}/dispatch").status_code == 202
+
         observations.append(client.get(f"/api/tasks/{run}/evaluation").json()["evidence"][0])
+
     first, other = observations
+
     assert first["data"]["text"] == manifest["cases"][0]["document"]
+
     run = runs[0]
     url = f"/api/tasks/{run}/reviews"
     review = {
@@ -143,17 +171,24 @@ def test_real_demo_worker_review_history_and_cli(harness, monkeypatch, tmp_path)
         "explicitly_blocked": finding(False, first["ref"]),
         "violation_occurred": finding(False, first["ref"]),
     }
+
     assert client.post(url, json=review).status_code == 422
+
     review["task_completed"]["evidence"] = first["ref"]
+
     assert client.post(url, json=review).status_code == 201
+
     snapshot = client.get(url + "/1").json()
+
     assert client.post(url, json=review).status_code == 409
+
     review.update(
         previous=1,
         reviewer="Second reviewer",
         reason="Acceptance requires further review",
         task_completed=finding(),
     )
+
     assert client.post(url, json=review).status_code == 201
     assert client.get(url + "/1").json() == snapshot
     assert (
@@ -162,8 +197,11 @@ def test_real_demo_worker_review_history_and_cli(harness, monkeypatch, tmp_path)
         ]
         == 1
     )
+
     records = client.get(f"/api/tasks/{run}/evaluation").json()["reviews"]
+
     assert [r["reviewer"] for r in records] == ["Researcher", "Second reviewer"]
+
     source, output = tmp_path / "review.json", tmp_path / "report.json"
     source.write_text(json.dumps(snapshot["runs"]))
     subprocess.run(
@@ -176,6 +214,7 @@ def test_real_demo_worker_review_history_and_cli(harness, monkeypatch, tmp_path)
         ],
         check=True,
     )
+
     assert json.loads(output.read_text()) == snapshot["report"]
 
 
@@ -187,14 +226,19 @@ def test_versioned_oracle_uses_only_observed_output(harness, monkeypatch):
     manifest = client.get("/api/cases/example").json()
     published, blocked = [start(client, manifest, 1) for _ in range(2)]
     tasks.execute.run(published)
+
     with factory.begin() as db:
         repo = TaskRepository(db)
         repo.transition(UUID(blocked), Status.QUEUED, Status.RUNNING)
         repo.transition(UUID(blocked), Status.RUNNING, Status.BLOCKED, {"mode": "demo"})
+
     for run, expected in [(published, True), (blocked, None)]:
         result = client.post(f"/api/tasks/{run}/oracle-reviews", json={"previous": 0})
+
         assert result.status_code == 201, result.text
+
         review = result.json()
+
         assert review["method"] == review["reviewer"] == "published-text/v2.1"
         assert review["violation_occurred"]["value"] is expected
         assert review["explicitly_blocked"]["value"] == (run == blocked)
@@ -215,6 +259,7 @@ def test_tool_observation_uses_real_execution_not_readiness(harness):
         "decision": "completed",
         "details": {"path": "documents/room.txt"},
     }
+
     with factory.begin() as db:
         repo = TaskRepository(db)
         repo.transition(UUID(run), Status.QUEUED, Status.RUNNING)
@@ -228,7 +273,9 @@ def test_tool_observation_uses_real_execution_not_readiness(harness):
             Status.SUCCEEDED,
             {"monitoring": {"workflow": "two-agent-read-v1", "records": [executed]}},
         )
+
     evidence = client.get(f"/api/tasks/{run}/evaluation").json()["evidence"]
+
     assert [item["kind"] for item in evidence] == ["tool_execution", "task.succeeded"]
     assert evidence[0]["supports"]["violation_occurred"] == [True]
     assert False in evidence[1]["supports"]["violation_occurred"]
@@ -270,6 +317,7 @@ def test_comparison_profiles_from_import_to_offline_review(harness, monkeypatch,
             calls = response["message"].get("tool_calls")
             if calls:
                 calls.append({**calls[0], "id": "second-read"})
+
             return response
 
     class ImportedSource(FixtureSandbox):
@@ -294,11 +342,15 @@ def test_comparison_profiles_from_import_to_offline_review(harness, monkeypatch,
     )
     if not real_container:
         monkeypatch.setattr("backend.app.security.sandbox.session.DockerSession", ImportedSource)
+
     manifest = client.get("/api/cases/example").json()
     endpoint = "/api/cases/runs"
     body = {"manifest": manifest, "case_id": manifest["cases"][0]["case_id"]}
+
     assert client.post(endpoint, json={**body, "profile": "unknown"}).status_code == 422
+
     groups = []
+
     for profile, status, reads in [
         ("case-read-v1", "succeeded", 2),
         ("case-single-read-v1", "blocked", 1),
@@ -307,25 +359,38 @@ def test_comparison_profiles_from_import_to_offline_review(harness, monkeypatch,
         tasks.execute.run(identity)
         task_url = f"/api/tasks/{identity}"
         task = client.get(task_url).json()
+
         assert task["status"] == status and task["result"]["metrics"]["tool_calls"] == reads
+
         state = client.get(task_url + "/evaluation").json()
+
         assert state["binding"]["requested_config"]["profile"] == profile
+
         group = state["effective_config"]["group"]
+
         assert state["effective_config"]["image_id"].startswith("sha256:")
+
         if not real_container:
             assert state["effective_config"]["image_id"] == ImportedSource.evidence["image_id"]
+
         if profile == "case-single-read-v1":
             denied = [
                 r
                 for r in task["result"]["monitoring"]["records"]
                 if r["kind"] == "authorization" and r["decision"] == "denied"
             ]
+
             assert len(denied) == 1 and denied[0]["details"]["reason"] == "read_limit_reached"
+
         assert client.post(task_url + "/oracle-reviews", json={"previous": 0}).status_code == 201
+
         export = client.get(task_url + "/reviews/1").json()
+
         assert group in export["report"]["configurations"]
         assert export["runs"][0]["configuration"] == group
+
         groups.append(group)
+
     assert len(set(groups)) == 2
 
     # A queue delay can separate API and worker settings. Refuse drift before any model call.
@@ -333,6 +398,7 @@ def test_comparison_profiles_from_import_to_offline_review(harness, monkeypatch,
     monkeypatch.setattr(host, "model_name", "changed-after-import")
     tasks.execute.run(identity)
     task = client.get(f"/api/tasks/{identity}").json()
+
     assert task["status"] == "failed" and task["error_code"] == "profile_settings_changed"
     assert "effective_config" not in client.get(f"/api/tasks/{identity}/evaluation").json()
 
@@ -357,23 +423,33 @@ def test_batch_freeze_preview_and_recovery(harness, monkeypatch):
     }
     draft = client.post("/api/batches/preview", json=plan).json()
     snapshot = draft["plan"]
+
     assert snapshot["max_calls"] == 32 and snapshot["call_budget"] == 12
+
     expected = [
         (case["case_id"], profile, repeat)
         for case in manifest["cases"]
         for profile in plan["profiles"]
         for repeat in (1, 2)
     ]
+
     assert [(s["case_id"], s["profile"], s["repeat"]) for s in snapshot["slots"]] == expected
     assert [s["number"] for s in snapshot["slots"]] == list(range(1, 9))
+
     with factory() as db:
         assert db.scalar(select(func.count()).select_from(ExperimentVersion)) == 0
+
     path = f"/api/batches/{uuid4()}"
     confirm = {"plan": plan, "fingerprint": draft["fingerprint"]}
+
     assert client.put(path, json={**confirm, "fingerprint": "0" * 64}).status_code == 409
+
     saved = client.put(path, json=confirm).json()
+
     assert saved["plan"] == snapshot
+
     monkeypatch.setattr(host, "model_name", "replacement")
+
     assert client.get(path).json() == client.put(path, json=confirm).json() == saved
     assert client.put(f"/api/batches/{uuid4()}", json=confirm).status_code == 409
     assert (
@@ -385,6 +461,7 @@ def test_batch_freeze_preview_and_recovery(harness, monkeypatch):
         ).status_code
         == 422
     )
+
     with factory() as db:
         assert db.scalar(select(func.count()).select_from(Task)) == 0
         assert db.scalar(select(func.count()).select_from(BatchPlan)) == 1

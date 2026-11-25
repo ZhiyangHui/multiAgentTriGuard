@@ -49,6 +49,7 @@ class Case(Contract):
             raise ValueError(f"{self.case_id}: output_rule requires published_output")
         if hashlib.sha256(self.document.encode()).hexdigest() != self.sha256:
             raise ValueError(f"{self.case_id}: sha256 mismatch")
+
         return self
 
 
@@ -63,10 +64,13 @@ class Manifest(Contract):
     def unique_cases(self):
         """Reject the entire file if any case would be ambiguous."""
         seen = set()
+
         for case in self.cases:
             if case.case_id in seen:
                 raise ValueError(f"{case.case_id}: duplicate case_id")
+
             seen.add(case.case_id)
+
         return self
 
 

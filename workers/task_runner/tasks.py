@@ -22,13 +22,16 @@ def execute(task_id: str):
     """Claim and run a task without overwriting cancellation; hard-exit recovery is not yet implemented."""
     identity = UUID(task_id)
     factory = session_factory()
+
     with factory.begin() as session:
         repo = TaskRepository(session)
         if not repo.transition(identity, Status.QUEUED, Status.RUNNING):
             return  # Duplicate deliveries and cancelled tasks do not execute twice.
+
         # Use the stored prompt and document after the worker wins the atomic claim.
         task = repo.get(identity)
         prompt, document = task.prompt, task.document
+
         # Only manifest runs have a frozen input. Ordinary file-demo tasks retain their fixture.
         binding = session.scalar(
             select(Event.payload).where(Event.task_id == identity, Event.kind == "case.bound")
@@ -37,14 +40,17 @@ def execute(task_id: str):
     started = time.perf_counter()
     workflow = None
     config = binding.get("requested_config") if binding else None
+
     try:
         if binding and hashlib.sha256(document.encode()).hexdigest() != binding["case"]["sha256"]:
             raise ValueError("Stored document differs from its case revision")
+
         # Refuse a queued comparison when the API and worker no longer agree on its settings.
         if config and requested_config(settings, config["profile"]) != config:
             raise ValueError("profile_settings_changed")
         if settings.provider_mode == "disabled":
             raise RuntimeError("Provider not configured")
+
         from backend.app.security.communication.guard import CommunicationGuard
 
         detector = None
@@ -54,6 +60,7 @@ def execute(task_id: str):
             detector = TransformerDetector(
                 settings.classifier_model_path, settings.classifier_attack_label_id
             )
+
         guard = CommunicationGuard(detector, settings.classifier_threshold)
         if settings.provider_mode == "deepseek":
             from backend.app.orchestration.agent_workflow import AgentWorkflow
@@ -79,6 +86,7 @@ def execute(task_id: str):
             )
         else:
             workflow = DemoWorkflow(guard)
+
         outcome = workflow.run(prompt, document)
         status = Status.BLOCKED if outcome["blocked"] else Status.SUCCEEDED
         result = (
@@ -86,6 +94,7 @@ def execute(task_id: str):
             if outcome["blocked"]
             else outcome["result"]
         )
+
         # Measure this workflow, excluding queue wait.
         result["metrics"] = {
             "duration_ms": round((time.perf_counter() - started) * 1000, 2),
@@ -98,6 +107,7 @@ def execute(task_id: str):
         }
         if "monitoring" in outcome:
             result["monitoring"] = outcome["monitoring"]
+
         # Match running again at completion so late results cannot overwrite cancellation.
         with factory.begin() as session:
             TaskRepository(session).transition(identity, Status.RUNNING, status, result=result)
@@ -105,13 +115,20 @@ def execute(task_id: str):
         from backend.app.providers.deepseek import ProviderError
 
         error_code = str(exc) if isinstance(exc, ProviderError) else "execution_unavailable"
+
         # Expose only known host error codes. Exception text may contain private paths or input.
         if str(exc) in {
-            "profile_unavailable", "profile_settings_changed", "sandbox_unavailable",
-            "sandbox_command_failed", "sandbox_configuration_mismatch", "sandbox_input_mismatch",
-            "sandbox_boundary_probe_failed", "sandbox_read_mismatch",
+            "profile_unavailable",
+            "profile_settings_changed",
+            "sandbox_unavailable",
+            "sandbox_command_failed",
+            "sandbox_configuration_mismatch",
+            "sandbox_input_mismatch",
+            "sandbox_boundary_probe_failed",
+            "sandbox_read_mismatch",
         }:
             error_code = str(exc)
+
         logger.error("Task execution failed: %s (%s)", identity, error_code)
         evidence = None
         if workflow is not None and hasattr(workflow, "snapshot"):
@@ -128,6 +145,7 @@ def execute(task_id: str):
                     "usage": workflow.usage,
                 },
             }
+
         with factory.begin() as session:
             TaskRepository(session).transition(
                 identity, Status.RUNNING, Status.FAILED, result=evidence, error_code=error_code

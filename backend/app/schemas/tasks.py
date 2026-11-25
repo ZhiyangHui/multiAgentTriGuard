@@ -11,6 +11,7 @@ class TaskCreate(BaseModel):
     """Constrain task input and reject extra identity or permission fields."""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
     title: str = Field(min_length=1, max_length=160)
     prompt: str = Field(min_length=1, max_length=8000)
     document: str = Field(default="", max_length=24000)
@@ -25,6 +26,7 @@ class TaskView(BaseModel):
     status: Status
     created_at: datetime
     updated_at: datetime
+
     result: dict | None
     error_code: str | None
 
