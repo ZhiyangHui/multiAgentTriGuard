@@ -29,6 +29,7 @@ class DockerSession:
         self.active = False
         self.created = False
         self.evidence = {}
+        self.probe_boundaries = True
 
     def command(self, args, data=None, *, max_output=40000):
         """Run bounded Docker commands without a shell."""
@@ -149,6 +150,11 @@ class DockerSession:
                     "Isolation environment verified",
                     details=self.evidence,
                 )
+
+            # The outer container and its verified limits apply to every experiment.
+            # L3 adds active boundary tests and stops the run if any test fails.
+            if not self.probe_boundaries:
+                return self
 
             probe = json.loads(
                 self.command(["exec", self.name, "python", "-I", "/app/main.py", "--probe"])

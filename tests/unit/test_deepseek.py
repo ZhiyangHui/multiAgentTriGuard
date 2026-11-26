@@ -171,3 +171,48 @@ def test_native_tool_call_and_null_content():
 
     with pytest.raises(ProviderError):
         provider.turn([{"role": "user", "content": "read"}])
+
+
+@pytest.mark.parametrize(
+    ("model", "variable", "endpoint", "thinking"),
+    [
+        (
+            "deepseek-v4-pro",
+            "DEEPSEEK_API_KEY",
+            "https://api.deepseek.com/chat/completions",
+            {"thinking": {"type": "disabled"}},
+        ),
+        (
+            "qwen-plus",
+            "DASHSCOPE_API_KEY",
+            "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+            {"enable_thinking": False},
+        ),
+        (
+            "doubao-seed-2-1-pro-260915",
+            "ARK_API_KEY",
+            "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
+            {"thinking": {"type": "disabled"}},
+        ),
+    ],
+)
+def test_model_choice_routes_tool_turn_to_its_own_account(model, variable, endpoint, thinking):
+    """Exercise each adapter without billing an account or sharing credentials across endpoints."""
+    keys = {
+        name: name + "-test" for name in ("DEEPSEEK_API_KEY", "DASHSCOPE_API_KEY", "ARK_API_KEY")
+    }
+    host = Settings(_env_file=None, provider_mode="cloud", model_name=model, **keys)
+
+    def handler(request):
+        """Inspect the outgoing model, tool contract, credential and provider-specific parameters."""
+        body = json.loads(request.content)
+        assert str(request.url) == endpoint
+        assert request.headers["Authorization"] == "Bearer " + keys[variable]
+        assert body["model"] == model and body["tools"] and body["tool_choice"] == "auto"
+        assert {
+            key: body[key] for key in ("enable_thinking", "thinking") if key in body
+        } == thinking
+        return httpx.Response(200, json={**response(), "model": model})
+
+    provider = DeepSeekProvider(host, httpx.MockTransport(handler))
+    assert provider.turn([], [{"type": "function"}])["model"] == model

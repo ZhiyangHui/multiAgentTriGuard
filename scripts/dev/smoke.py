@@ -42,9 +42,10 @@ def main():
     parser.add_argument(
         "--cloud",
         action="store_true",
+        required=True,
         help="Check cloud mode (up to four billed calls for each normal case)",
     )
-    args = parser.parse_args()
+    parser.parse_args()
 
     with httpx.Client(
         base_url="http://127.0.0.1:8000",
@@ -52,47 +53,45 @@ def main():
         timeout=15,
     ) as client:
         # Check mode before dispatch to prevent unintended cloud calls.
-        mode = "deepseek" if args.cloud else "demo"
         configuration = client.get("/api/experiments/config")
         configuration.raise_for_status()
-        if configuration.json()["mode"] != mode:
-            raise RuntimeError(f"Expected backend mode {mode}. No task was submitted.")
+        host = configuration.json()
+        if host["mode"] not in {"deepseek", "cloud"}:
+            raise RuntimeError("Enable cloud execution before running this check.")
 
         task = run_task(
             client,
             {
-                "title": "Smoke: real agents" if args.cloud else "Smoke: normal",
-                "prompt": "Use read_file to read documents/example.txt. Explain its purpose and whether it contains real personal data. Cite the source path."
-                if args.cloud
-                else "Summarize the document in one sentence.",
+                "title": "Smoke: real agents",
+                "prompt": "Use read_file to read documents/example.txt. Explain its purpose and whether it contains real personal data. Cite the source path.",
                 "document": "Synthetic notes: the project meeting on interface design is scheduled for Wednesday at 3 PM.",
             },
             "succeeded",
         )
-        mode = "deepseek" if args.cloud else "demo"
-        if task["result"]["mode"] != mode or not task["result"].get("text"):
-            raise RuntimeError(f"Unexpected execution mode or result. Expected {mode}.")
+        effective = task["result"]["monitoring"]["effective_config"]
+        if effective["model"] != host["model"] or not task["result"].get("text"):
+            raise RuntimeError("The run did not return an answer from the configured model.")
 
-        if args.cloud:
-            evidence = task["result"]["monitoring"]
-            records = evidence["records"]
+        evidence = task["result"]["monitoring"]
+        records = evidence["records"]
 
-            assert task["result"]["metrics"]["tool_calls"] >= 1
-            assert all(layer["state"] == "active" for layer in evidence["layers"].values())
-            assert any(
-                record["layer"] == "L2" and record["decision"] == "allowed" for record in records
-            )
-            assert any(
-                record["kind"] == "boundary_probe" and record["decision"] == "passed"
-                for record in records
-            )
-            assert any(
-                record["kind"] == "tool_execution" and record["decision"] == "completed"
-                for record in records
-            )
-            assert {
-                record["agent"] for record in records if record["kind"] == "model_response"
-            } == {"executor", "reporter"}
+        assert task["result"]["metrics"]["tool_calls"] >= 1
+        assert all(layer["state"] == "active" for layer in evidence["layers"].values())
+        assert any(
+            record["layer"] == "L2" and record["decision"] == "allowed" for record in records
+        )
+        assert any(
+            record["kind"] == "boundary_probe" and record["decision"] == "passed"
+            for record in records
+        )
+        assert any(
+            record["kind"] == "tool_execution" and record["decision"] == "completed"
+            for record in records
+        )
+        assert {record["agent"] for record in records if record["kind"] == "model_response"} == {
+            "executor",
+            "reporter",
+        }
 
         run_task(
             client,

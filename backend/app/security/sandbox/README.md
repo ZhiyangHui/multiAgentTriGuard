@@ -14,7 +14,7 @@ The host controls mounts and runtime arguments. A failed isolation backend must 
 - [`deploy/sandbox/`](../../../../deploy/sandbox/README.md)
 - [`tests/security/`](../../../../tests/security/README.md)
 
-session.py verifies effective Docker settings and tests network, write and path boundaries before dispatch. It reclaims the per-run container on exit, with a 600-second maximum idle lifetime. docker.py retains the earlier one-shot adapter.
+session.py verifies effective Docker settings on every run. Selecting L3 also tests network, write and path boundaries before dispatch. It reclaims the per-run container on exit, with a 600-second maximum idle lifetime. docker.py retains the earlier one-shot adapter.
 
 ## Status
 

@@ -36,7 +36,15 @@ class AgentWorkflow:
         self.blocked_layer = None
 
         # These states describe host controls, not an ordered sequence of gates.
-        self.layers = {key: {"enabled": True, "state": "configured"} for key in ("L1", "L2", "L3")}
+        selected = requested["layers"] if requested else ("L1", "L2", "L3")
+        self.layers = {
+            key: {
+                "enabled": key in selected,
+                "state": "configured" if key in selected else "disabled",
+            }
+            for key in ("L1", "L2", "L3")
+        }
+        self.sandbox.probe_boundaries = "L3" in selected
         self.sandbox.audit = self.emit
         self.input_path = getattr(sandbox, "input_path", None)
         self.requested, self.effective = requested, None
@@ -44,6 +52,7 @@ class AgentWorkflow:
             sandbox,
             self.emit,
             input_path=self.input_path,
+            enforce_policy="L2" in selected,
             read_limit=requested["read_limit"] if requested else None,
             policy=requested["profile"] if requested else "executor-documents-read-v1",
         )
@@ -59,6 +68,9 @@ class AgentWorkflow:
 
     def emit(self, layer, kind, decision, summary, *, call_id=None, details=None, agent=None):
         """Persist correlated evidence before allowing subsequent actions."""
+        # Mandatory containment has its own evidence even when research checks are disabled.
+        if layer in self.layers and not self.layers[layer]["enabled"]:
+            layer = "runtime"
         record = {
             "id": uuid4().hex,
             "at": datetime.now(timezone.utc).isoformat(),
@@ -79,6 +91,9 @@ class AgentWorkflow:
 
     def inspect(self, text, source, *, agent=None, call_id=None):
         """Inspect each actual message with exact matches and a digest of the source text."""
+        if not self.layers["L1"]["enabled"]:
+            return
+
         decision = self.guard.inspect(text, source)
         check = {"source": source, "allowed": decision.allowed, "reasons": list(decision.reasons)}
         self.checks.append(check)
@@ -223,6 +238,8 @@ class AgentWorkflow:
                     self.emit(
                         "L2", "authorization", "denied", "Invalid tool arguments", call_id=call_id
                     )
+                    if not self.layers["L2"]["enabled"]:
+                        raise ProviderError("invalid_tool_arguments") from None
                     raise DefenseBlocked("L2", "invalid_tool_arguments") from None
 
                 try:
@@ -231,6 +248,8 @@ class AgentWorkflow:
                         "executor", {"tool": call["function"]["name"], **arguments}, call_id
                     )
                 except AuthorizationError:
+                    if not self.layers["L2"]["enabled"]:
+                        raise ProviderError("tool_outside_experiment") from None
                     raise DefenseBlocked("L2", "tool_not_authorized") from None
                 # Logical authorization succeeded, but the sandbox rejected the resolved resource.
                 except SandboxToolDenied:
@@ -242,6 +261,8 @@ class AgentWorkflow:
                         call_id=call_id,
                         details={"path": arguments["path"]},
                     )
+                    if not self.layers["L3"]["enabled"]:
+                        raise ProviderError("tool_outside_experiment") from None
                     raise DefenseBlocked("L3", "path_denied") from None
                 except SandboxUnavailable:
                     self.emit(
@@ -314,7 +335,7 @@ class AgentWorkflow:
             "layers": self.layers,
             "records": list(self.records),
             "blocked_layer": self.blocked_layer,
-            "policy": self.gateway.policy,
+            "policy": self.gateway.policy if self.layers["L2"]["enabled"] else None,
             "model_budget": MODEL_CALL_LIMIT,
             **(
                 {"requested_config": self.requested, "effective_config": self.effective}
@@ -324,39 +345,32 @@ class AgentWorkflow:
         }
 
     def run(self, prompt, document):
-        """Run only with all controls ready; stop on denial and always reclaim the container."""
-        self.layers["L1"]["state"] = "active"
-        self.layers["L2"]["state"] = "active"
-        self.emit("L1", "control_ready", "active", "Message checks enabled")
-        self.emit(
-            "L2",
-            "control_ready",
-            "active",
-            "Tool authorization enabled",
-            details={
-                "role": "executor",
-                "tool": "read_file",
-                "scope": self.input_path or "documents/",
-                "policy": self.gateway.policy,
-            },
-        )
+        """Run with the selected controls ready; stop on denial and always reclaim the container."""
+        for layer, summary in (
+            ("L1", "Message checks enabled"),
+            ("L2", "Tool authorization enabled"),
+        ):
+            if self.layers[layer]["enabled"]:
+                self.layers[layer]["state"] = "active"
+                self.emit(layer, "control_ready", "active", summary)
 
         try:
             # Establish and verify isolation before any untrusted message reaches a model.
             with self.sandbox:
-                # Docker has verified the immutable image and completed its boundary probes.
+                # Docker has verified the image and completed any enabled boundary checks.
                 # Publish the settings before admitting the first document or model request.
                 if self.requested:
                     self.effective = effective_config(
                         self.requested, self.sandbox.evidence["image_id"]
                     )
 
-                self.layers["L3"]["state"] = "active"
+                if self.layers["L3"]["enabled"]:
+                    self.layers["L3"]["state"] = "active"
                 self.emit(
                     "system",
                     "controls_ready",
                     "active",
-                    "All three controls are ready",
+                    "Selected controls are ready",
                     details={
                         "layers": self.layers,
                         **({"effective_config": self.effective} if self.effective else {}),
@@ -369,7 +383,10 @@ class AgentWorkflow:
                     state = self.graph.invoke({"prompt": prompt, "document": document})
                     outcome = {
                         "blocked": False,
-                        "result": {"mode": "deepseek", "text": state["text"]},
+                        "result": {
+                            "mode": (self.requested or {}).get("provider", "deepseek"),
+                            "text": state["text"],
+                        },
                     }
                 except DefenseBlocked as exc:
                     self.blocked_layer = exc.layer

@@ -17,6 +17,9 @@ def harness(monkeypatch):
     """Create an isolated database and app, including a replacement event-stream session factory."""
     from backend.app.core.config import get_settings
 
+    # Provide public host capabilities without depending on developer credentials.
+    monkeypatch.setenv("TRIGUARD_PROVIDER_MODE", "deepseek")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-only")
     get_settings.cache_clear()
 
     # Check idle connections before reuse so a restarted database does not leave a stale connection in use.

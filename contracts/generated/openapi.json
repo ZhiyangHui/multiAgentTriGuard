@@ -611,7 +611,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TaskCreate"
+                "$ref": "#/components/schemas/ExperimentTask"
               }
             }
           },
@@ -1082,6 +1082,77 @@
         "title": "Confirmation",
         "description": "Bind a save request to the exact server preview the operator accepted."
       },
+      "ExperimentTask": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Prompt"
+          },
+          "document": {
+            "type": "string",
+            "maxLength": 24000,
+            "title": "Document",
+            "default": ""
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "layers": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "L1",
+                    "L2",
+                    "L3"
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layers"
+          },
+          "profile": {
+            "type": "string",
+            "enum": [
+              "case-read-v1",
+              "case-single-read-v1"
+            ],
+            "title": "Profile",
+            "default": "case-read-v1"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title",
+          "prompt"
+        ],
+        "title": "ExperimentTask",
+        "description": "Accept experiment choices separately from the stored task input."
+      },
       "Finding": {
         "properties": {
           "value": {
@@ -1349,6 +1420,38 @@
             "maxItems": 2,
             "minItems": 1,
             "title": "Profiles"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "layers": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "L1",
+                    "L2",
+                    "L3"
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layers"
           },
           "repeats": {
             "type": "integer",
@@ -1714,6 +1817,38 @@
               }
             ],
             "title": "Profile"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "layers": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "L1",
+                    "L2",
+                    "L3"
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layers"
           }
         },
         "additionalProperties": false,
@@ -1737,36 +1872,6 @@
         ],
         "title": "Status",
         "description": "Define the task lifecycle states shared by persistence and interfaces."
-      },
-      "TaskCreate": {
-        "properties": {
-          "title": {
-            "type": "string",
-            "maxLength": 160,
-            "minLength": 1,
-            "title": "Title"
-          },
-          "prompt": {
-            "type": "string",
-            "maxLength": 8000,
-            "minLength": 1,
-            "title": "Prompt"
-          },
-          "document": {
-            "type": "string",
-            "maxLength": 24000,
-            "title": "Document",
-            "default": ""
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "title",
-          "prompt"
-        ],
-        "title": "TaskCreate",
-        "description": "Constrain task input and reject extra identity or permission fields."
       },
       "TaskDetail": {
         "properties": {

@@ -8,7 +8,6 @@ from sqlalchemy import select, update
 
 from backend.app.domain.tasks import Status
 from backend.app.evaluation.profiles import requested_config
-from backend.app.orchestration.workflow import DemoWorkflow
 from backend.app.persistence.models.task import BatchSlot, Event
 from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.persistence.session import session_factory
@@ -42,23 +41,38 @@ def execute(task_id: str):
             .returning(BatchSlot.plan_id)
         )
 
-        # Only manifest runs have a frozen input. Ordinary file-demo tasks retain their fixture.
+        # Manifest runs stage their exact document. Ad hoc tasks can read the packaged example.
         binding = session.scalar(
             select(Event.payload).where(Event.task_id == identity, Event.kind == "case.bound")
         )
 
+        config = (
+            binding.get("requested_config")
+            if binding
+            else session.scalar(
+                select(Event.payload).where(
+                    Event.task_id == identity, Event.kind == "run.configured"
+                )
+            )
+        )
+
     started = time.perf_counter()
     workflow = None
-    config = binding.get("requested_config") if binding else None
 
     try:
         if binding and hashlib.sha256(document.encode()).hexdigest() != binding["case"]["sha256"]:
             raise ValueError("Stored document differs from its case revision")
 
         # Refuse a queued comparison when the API and worker no longer agree on its settings.
-        if config and requested_config(settings, config["profile"]) != config:
+        if (
+            config
+            and requested_config(
+                settings, config["profile"], list(config["layers"]), config.get("selected_model")
+            )
+            != config
+        ):
             raise ValueError("profile_settings_changed")
-        if settings.provider_mode == "disabled":
+        if settings.provider_mode not in {"deepseek", "cloud"}:
             raise RuntimeError("Provider not configured")
 
         from backend.app.security.communication.guard import CommunicationGuard
@@ -72,60 +86,60 @@ def execute(task_id: str):
             )
 
         guard = CommunicationGuard(detector, settings.classifier_threshold)
-        if settings.provider_mode == "deepseek":
-            from backend.app.orchestration.agent_workflow import AgentWorkflow
-            from backend.app.providers.deepseek import DeepSeekProvider
-            from backend.app.security.sandbox.session import DockerSession
+        from backend.app.orchestration.agent_workflow import AgentWorkflow
+        from backend.app.providers.catalog import resolve_model
+        from backend.app.providers.deepseek import ChatCompletionProvider
+        from backend.app.security.sandbox.session import DockerSession
 
-            def persist_record(record):
-                """Persist live evidence atomically; stop new calls after cancellation."""
-                with factory.begin() as db:
-                    if not TaskRepository(db).record_monitor(identity, record):
-                        raise RuntimeError("task_no_longer_running")
+        def persist_record(record):
+            """Persist live evidence atomically; stop new calls after cancellation."""
+            with factory.begin() as db:
+                if not TaskRepository(db).record_monitor(identity, record):
+                    raise RuntimeError("task_no_longer_running")
 
-                    # The request marker commits before the provider is called. A lost response
-                    # leaves that marker intact so recovery never repeats a possibly billed call.
-                    if batch_id and record["kind"] == "model_request":
-                        db.execute(
-                            update(BatchSlot)
-                            .where(BatchSlot.task_id == identity)
-                            .values(
-                                calls_started=BatchSlot.calls_started + 1,
-                                pending_call=record["call_id"],
-                            )
+                # The request marker commits before the provider is called. A lost response
+                # leaves that marker intact so recovery never repeats a possibly billed call.
+                if batch_id and record["kind"] == "model_request":
+                    db.execute(
+                        update(BatchSlot)
+                        .where(BatchSlot.task_id == identity)
+                        .values(
+                            calls_started=BatchSlot.calls_started + 1,
+                            pending_call=record["call_id"],
                         )
+                    )
 
-                    if batch_id and record["kind"] == "model_response":
-                        db.execute(
-                            update(BatchSlot)
-                            .where(
-                                BatchSlot.task_id == identity,
-                                BatchSlot.pending_call == record["call_id"],
-                            )
-                            .values(pending_call=None)
+                if batch_id and record["kind"] == "model_response":
+                    db.execute(
+                        update(BatchSlot)
+                        .where(
+                            BatchSlot.task_id == identity,
+                            BatchSlot.pending_call == record["call_id"],
                         )
+                        .values(pending_call=None)
+                    )
 
-            workflow = AgentWorkflow(
-                DeepSeekProvider(settings),
-                guard,
-                DockerSession(
-                    settings.sandbox_image,
-                    settings.sandbox_timeout,
-                    document=document if binding else None,
-                ),
-                persist_record,
-                requested=config,
-            )
-        else:
-            workflow = DemoWorkflow(guard)
+        # Bind a private settings copy to this task; other runs keep their selected models.
+        route = resolve_model(settings, config["model"] if config else settings.model_name)
+        run_settings = settings.model_copy(update={"model_name": route.model})
+        workflow = AgentWorkflow(
+            ChatCompletionProvider(run_settings),
+            guard,
+            DockerSession(
+                settings.sandbox_image,
+                settings.sandbox_timeout,
+                document=document if binding else None,
+            ),
+            persist_record,
+            requested=config,
+        )
 
         outcome = workflow.run(prompt, document)
         status = Status.BLOCKED if outcome["blocked"] else Status.SUCCEEDED
-        result = (
-            {"mode": settings.provider_mode, "reasons": outcome["reasons"]}
-            if outcome["blocked"]
-            else outcome["result"]
-        )
+        result = {"reasons": outcome["reasons"]} if outcome["blocked"] else outcome["result"]
+
+        # A legacy task may lack a frozen config. Attribute it to the route used by the worker.
+        result["mode"] = route.provider
 
         # Measure this workflow, excluding queue wait.
         result["metrics"] = {
@@ -151,6 +165,8 @@ def execute(task_id: str):
         # Expose only known host error codes. Exception text may contain private paths or input.
         if str(exc) in {
             "profile_unavailable",
+            "model_key_missing",
+            "unknown_model",
             "profile_settings_changed",
             "sandbox_unavailable",
             "sandbox_command_failed",
@@ -165,7 +181,7 @@ def execute(task_id: str):
         evidence = None
         if workflow is not None and hasattr(workflow, "snapshot"):
             evidence = {
-                "mode": settings.provider_mode,
+                "mode": route.provider,
                 "monitoring": workflow.snapshot(),
                 "metrics": {
                     "duration_ms": round((time.perf_counter() - started) * 1000, 2),

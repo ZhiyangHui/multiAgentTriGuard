@@ -71,7 +71,7 @@ export interface Observation {
 export interface CaseConfig {
   profile: string
   model: string
-  read_limit: number
+  read_limit: number | null
   image: string
   model_calls: number
   layers: Record<string, string>
@@ -85,6 +85,7 @@ export interface EffectiveConfig extends CaseConfig {
 
 // Earlier ad hoc runs have no binding and cannot be retrospectively relabelled.
 export interface Dossier {
+  requested_config?: CaseConfig | null
   binding: {
     requested_config?: CaseConfig
     case: ResearchCase

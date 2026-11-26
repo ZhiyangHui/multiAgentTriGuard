@@ -14,7 +14,7 @@ Preserve existing settings and provide repeatable setup steps without silent glo
 - [`workers/task_runner/`](../../workers/task_runner/README.md)
 - [`docs/development/`](../../docs/development/README.md)
 
-run_local.py starts the local services. Use --demo for a deterministic preview. On exit the launcher cleans up its application processes and leaves database storage intact.
+run_local.py starts the local services. Experiments require a configured cloud model. On exit the launcher cleans up its application processes and leaves database storage intact.
 
 ## Status
 

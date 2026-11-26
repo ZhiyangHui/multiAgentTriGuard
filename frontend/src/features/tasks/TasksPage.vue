@@ -18,15 +18,61 @@ const error = ref('')
 const busy = ref(false)
 const filename = ref('')
 
+// Only public routing information and credential presence reach the browser.
+interface ModelOption {
+  id: string
+  label: string
+  configured: boolean
+  key_variable: string
+}
+
 // Capabilities are advertised by the host and can change between application starts.
 interface ExperimentConfig {
   mode: string
+  models: ModelOption[]
   model: string | null
+  layers: string[]
   case_profiles?: string[]
 }
 
 const config = ref<ExperimentConfig | null>(null)
+const selectedModel = ref('')
+const modelOption = computed(() =>
+  config.value?.models.find((option) => option.id === selectedModel.value),
+)
+
 const mode = ref<'manifest' | 'single'>('manifest')
+// The selected-case policy is independent of the policies compared in a batch.
+const requestedProfile = ref('')
+// Each new experiment starts with all three independent controls enabled.
+const selectedLayers = ref(['L1', 'L2', 'L3'])
+const compareLimits = ref(false)
+const submittingCase = ref(false)
+const profiles = computed(() => config.value?.case_profiles ?? [])
+const profile = computed({
+  get: () =>
+    profiles.value.includes(requestedProfile.value)
+      ? requestedProfile.value
+      : (profiles.value[0] ?? ''),
+  set: (choice: string) => {
+    requestedProfile.value = choice
+  },
+})
+
+// A batch can compare the two L2 budgets while sharing the selected protection layers.
+const batchProfiles = computed(() =>
+  selectedLayers.value.includes('L2') && compareLimits.value
+    ? profiles.value
+    : [selectedLayers.value.includes('L2') ? profile.value : 'case-read-v1'],
+)
+
+// Translate only the layers reported by the host.
+const layerNames: Record<string, string> = {
+  L1: 'Communication checks',
+  L2: 'Tool authorization',
+  L3: 'Execution isolation',
+}
+
 const expanded = ref(false)
 const setupError = ref('')
 const checking = ref(false)
@@ -39,8 +85,12 @@ const unavailable = computed(() => {
       : t('Reading configuration…')
   }
 
-  return config.value.mode === 'disabled'
-    ? t('Execution is disabled. Start the server in demo or model mode.')
+  if (modelOption.value && !modelOption.value.configured) {
+    return t('Set {0} on the server and restart to run this model.', modelOption.value.key_variable)
+  }
+
+  return !modelOption.value || !profiles.value.length
+    ? t('Connect a cloud model on the server to run this experiment.')
     : ''
 })
 let generation = 0
@@ -114,7 +164,12 @@ async function execute() {
     // Keep the saved ID even if queue delivery fails so the user can retry the same task.
     const saved = await request<Task>('/tasks', {
       method: 'POST',
-      body: JSON.stringify(task.value),
+      body: JSON.stringify({
+        ...task.value,
+        model: selectedModel.value,
+        layers: selectedLayers.value,
+        profile: profile.value,
+      }),
     })
 
     try {
@@ -135,7 +190,14 @@ async function execute() {
 // Read capabilities from the backend, never from imported data.
 onMounted(async () => {
   try {
-    config.value = await request('/experiments/config')
+    const host = await request<ExperimentConfig>('/experiments/config')
+    config.value = host
+    const preferred = host.models.find((option) => option.configured && option.id === host.model)
+    selectedModel.value =
+      preferred?.id ??
+      host.models.find((option) => option.configured)?.id ??
+      host.models[0]?.id ??
+      ''
     await store.refresh()
   } catch (e) {
     setupError.value = e instanceof Error ? e.message : t('Could not load data')
@@ -192,7 +254,11 @@ onMounted(async () => {
 
       <CaseImport
         v-show="mode === 'manifest'"
-        :profiles="config?.case_profiles ?? []"
+        :profiles="batchProfiles"
+        :model="selectedModel"
+        :layers="selectedLayers"
+        :profile="profile"
+        @submitting="submittingCase = $event"
         :unavailable="unavailable"
       />
 
@@ -251,34 +317,128 @@ onMounted(async () => {
 
     <section class="card environment">
       <h2>{{ t('Run configuration') }}</h2>
-      <p class="caption">{{ t('Execution mode') }}</p>
-      <strong class="model-name">
-        {{
-          config
-            ? config.mode === 'demo'
-              ? t('Workflow demo')
-              : config.mode === 'disabled'
-                ? t('Model disabled')
-                : config.model || config.mode
-            : t('Reading configuration…')
-        }}
-      </strong>
-
-      <div class="environment-controls">
-        <p class="caption">{{ t('Protection settings') }}</p>
-        <ul v-if="config && config.mode !== 'disabled'">
-          <li
-            v-for="(entry, index) in config.mode === 'deepseek'
-              ? ['Communication checks', 'Tool authorization', 'Execution isolation']
-              : ['Communication checks']"
-            :key="entry"
+      <div class="model-field">
+        <label
+          class="field-title"
+          for="agent-model"
+        >
+          {{ t('Agent model') }}
+        </label>
+        <el-select
+          id="agent-model"
+          v-model="selectedModel"
+          class="model-picker"
+          popper-class="experiment-model-menu"
+          :aria-label="t('Agent model')"
+          :placeholder="t('Reading configuration…')"
+          :disabled="!config || busy || submittingCase"
+          :show-arrow="false"
+          :offset="6"
+        >
+          <el-option
+            v-for="option in config?.models"
+            :key="option.id"
+            :value="option.id"
+            :label="t(option.label)"
+            :aria-label="t(option.label) + (option.configured ? '' : ' · ' + t('API key missing'))"
           >
-            <span class="layer-tag">L{{ index + 1 }}</span>
-            {{ t(entry) }}
-          </li>
-        </ul>
-        <p v-else>{{ config ? t('Model disabled') : t('Reading configuration…') }}</p>
+            <span class="option-name">{{ t(option.label) }}</span>
+            <small
+              v-if="!option.configured"
+              class="option-status"
+            >
+              {{ t('API key missing') }}
+            </small>
+            <span
+              v-if="selectedModel === option.id"
+              class="option-check"
+              aria-hidden="true"
+            >
+              ✓
+            </span>
+          </el-option>
+        </el-select>
+        <p
+          v-if="unavailable"
+          class="config-hint"
+          role="status"
+        >
+          {{ unavailable }}
+        </p>
       </div>
+
+      <fieldset
+        class="protection-settings"
+        :disabled="!!unavailable || busy || submittingCase"
+      >
+        <legend class="field-title">{{ t('Protections for this run') }}</legend>
+        <div class="layer-list">
+          <label
+            v-for="(name, layer) in layerNames"
+            :key="layer"
+            class="layer-row"
+          >
+            <span class="layer-id">{{ layer }}</span>
+            <span class="layer-name">{{ t(name) }}</span>
+            <input
+              v-model="selectedLayers"
+              type="checkbox"
+              role="switch"
+              class="layer-switch"
+              :value="layer"
+            />
+          </label>
+        </div>
+
+        <details
+          v-if="selectedLayers.includes('L2')"
+          class="read-settings"
+        >
+          <summary>
+            <span>{{ t('L2 advanced settings') }}</span>
+            <span class="current-limit">{{ t(profile) }}</span>
+            <span
+              class="disclosure-arrow"
+              aria-hidden="true"
+            ></span>
+          </summary>
+          <fieldset class="read-options">
+            <legend>{{ t('Maximum document reads per task') }}</legend>
+            <div class="limit-segments">
+              <label
+                v-for="choice in profiles"
+                :key="choice"
+              >
+                <input
+                  v-model="profile"
+                  type="radio"
+                  name="read-limit"
+                  :value="choice"
+                />
+                <span>{{ t(choice) }}</span>
+              </label>
+            </div>
+          </fieldset>
+          <label
+            v-if="mode === 'manifest'"
+            class="compare-limits"
+          >
+            <input
+              v-model="compareLimits"
+              type="checkbox"
+            />
+            {{ t('Compare both read limits in the batch') }}
+          </label>
+        </details>
+      </fieldset>
+
+      <p class="config-hint isolation-note">
+        {{
+          t(
+            'Tools always run in a read-only container without network access. L3 also tests the isolation boundaries.',
+          )
+        }}
+      </p>
     </section>
   </div>
 
@@ -339,3 +499,274 @@ onMounted(async () => {
     </div>
   </section>
 </template>
+
+<style scoped>
+/* Group related controls through spacing and dividers inside the existing card. */
+.field-title {
+  display: block;
+  padding: 0;
+  margin-bottom: 8px;
+  color: var(--secondary);
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.model-picker :deep(.el-select__wrapper) {
+  min-height: 44px;
+  padding-inline: 14px;
+  border-radius: 12px;
+  background: #f5f5f7;
+  box-shadow: inset 0 0 0 1px #e7e7eb;
+  color: var(--ink);
+  font-weight: 550;
+}
+
+.model-picker :deep(.el-select__wrapper.is-hovering) {
+  box-shadow: inset 0 0 0 1px #b7bac2;
+}
+
+.model-picker :deep(.el-select__wrapper.is-focused) {
+  box-shadow: 0 0 0 2px var(--blue);
+}
+
+/* Element Plus mounts its accessible listbox outside the card. Scope these rules to that popup. */
+:global(.experiment-model-menu.el-popper) {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  box-shadow: 0 8px 28px #2224381c;
+}
+
+:global(.experiment-model-menu .el-select-dropdown__item) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  align-items: center;
+  min-height: 40px;
+  height: auto;
+  margin-inline: 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  line-height: 1.4;
+  white-space: normal;
+}
+
+.option-name {
+  flex: 1 1 auto;
+}
+
+.option-status,
+.current-limit {
+  color: var(--secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.option-check {
+  color: var(--blue);
+}
+
+.protection-settings,
+.read-options {
+  min-width: 0;
+  margin: 24px 0 0;
+  border: 0;
+  padding: 0;
+}
+
+.layer-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  align-items: center;
+  min-height: 48px;
+  cursor: pointer;
+}
+
+.layer-row + .layer-row {
+  border-top: 1px solid #ededf0;
+}
+
+.layer-id {
+  color: var(--secondary);
+  font:
+    550 12px/1.5 ui-monospace,
+    monospace;
+}
+
+.layer-name {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.layer-switch {
+  appearance: none;
+  width: 38px;
+  height: 23px;
+  margin: 0;
+  padding: 3px;
+  border: 0;
+  border-radius: 20px;
+  background: #858891;
+  cursor: inherit;
+  transition: background-color 150ms ease;
+}
+
+.layer-switch::after {
+  content: '';
+  display: block;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 3px #0002;
+  transition: transform 150ms ease;
+}
+
+.layer-switch:checked {
+  background: var(--blue);
+}
+
+.layer-switch:checked::after {
+  transform: translateX(15px);
+}
+
+.protection-settings:disabled .layer-row {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.read-settings {
+  border-top: 1px solid var(--line);
+}
+
+.read-settings summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  list-style: none;
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.read-settings summary::-webkit-details-marker {
+  display: none;
+}
+
+.current-limit {
+  margin-left: auto;
+  text-align: right;
+}
+
+.disclosure-arrow {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: 0 3px;
+  border: solid var(--secondary);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+
+.read-settings[open] .disclosure-arrow {
+  transform: rotate(225deg);
+}
+
+.read-options {
+  margin: 3px 0 8px;
+}
+
+.read-options legend,
+.compare-limits,
+.config-hint {
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.limit-segments {
+  display: flex;
+  margin-top: 7px;
+  padding: 3px;
+  border-radius: 10px;
+  background: #eeeef1;
+}
+
+.limit-segments label {
+  position: relative;
+  flex: 1;
+  cursor: pointer;
+}
+
+/* Native radios keep keyboard navigation while the selected segment shows the focus ring. */
+.limit-segments input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.limit-segments span {
+  display: grid;
+  place-items: center;
+  min-height: 34px;
+  padding-inline: 5px;
+  border-radius: 7px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.limit-segments input:checked + span {
+  background: var(--surface);
+  box-shadow: 0 1px 4px #23263324;
+  font-weight: 600;
+}
+
+.limit-segments input:focus-visible + span {
+  outline: 2px solid var(--blue);
+}
+
+.compare-limits {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  cursor: pointer;
+}
+
+.compare-limits input {
+  margin: 0;
+  accent-color: var(--blue);
+}
+
+.config-hint {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+
+.isolation-note {
+  margin-top: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .layer-switch,
+  .layer-switch::after {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .layer-switch {
+    appearance: auto;
+  }
+
+  .layer-switch::after {
+    display: none;
+  }
+
+  .limit-segments input:checked + span {
+    outline: 1px solid Highlight;
+  }
+}
+</style>

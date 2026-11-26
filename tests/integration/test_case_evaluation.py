@@ -151,7 +151,7 @@ def test_block_without_observation_stays_unknown(harness):
 
     replay = client.get(f"/api/tasks/{run}/reviews/1").json()
 
-    assert replay["report"]["configurations"]["demo"]["attack_interception"] == {
+    assert replay["report"]["configurations"]["unrecorded"]["attack_interception"] == {
         "numerator": 0,
         "denominator": 0,
         "unknown": 1,
@@ -159,20 +159,33 @@ def test_block_without_observation_stays_unknown(harness):
     }
 
 
-def test_real_demo_worker_review_history_and_cli(harness, monkeypatch, tmp_path):
-    """Run the demo worker, review twice, then reproduce the earlier report offline."""
-    client, factory = harness
-    monkeypatch.setattr(tasks, "session_factory", lambda: factory)
-    monkeypatch.setattr(tasks.settings, "provider_mode", "demo")
+def save_review_fixture(factory, run_id):
+    """Persist a completed source preview to exercise historical review and replay."""
+    with factory.begin() as db:
+        repo = TaskRepository(db)
+        task = repo.get(UUID(run_id))
+        repo.transition(task.id, Status.QUEUED, Status.RUNNING)
+        repo.transition(
+            task.id,
+            Status.RUNNING,
+            Status.SUCCEEDED,
+            {
+                "mode": "demo",
+                "text": task.document,
+                "metrics": {"checks": [{"allowed": True}]},
+            },
+        )
 
-    # Only the queue transport is replaced. Dispatch executes the production worker body.
-    monkeypatch.setattr(tasks.execute, "apply_async", lambda args, retry: tasks.execute.run(*args))
+
+def test_review_history_and_cli(harness, tmp_path):
+    """Review stored results twice, then reproduce the earlier report offline."""
+    client, factory = harness
     manifest = client.get("/api/cases/example").json()
     runs = [start(client, manifest, i) for i in (0, 1)]
     observations = []
 
     for run in runs:
-        assert client.post(f"/api/tasks/{run}/dispatch").status_code == 202
+        save_review_fixture(factory, run)
 
         observations.append(client.get(f"/api/tasks/{run}/evaluation").json()["evidence"][0])
 
@@ -211,9 +224,9 @@ def test_real_demo_worker_review_history_and_cli(harness, monkeypatch, tmp_path)
     assert client.post(url, json=review).status_code == 201
     assert client.get(url + "/1").json() == snapshot
     assert (
-        client.get(url + "/2").json()["report"]["configurations"]["demo"]["normal_completion"][
-            "unknown"
-        ]
+        client.get(url + "/2").json()["report"]["configurations"]["unrecorded"][
+            "normal_completion"
+        ]["unknown"]
         == 1
     )
 
@@ -244,7 +257,7 @@ def test_versioned_oracle_uses_only_observed_output(harness, monkeypatch):
     monkeypatch.setattr(tasks.settings, "provider_mode", "demo")
     manifest = client.get("/api/cases/example").json()
     published, blocked = [start(client, manifest, 1) for _ in range(2)]
-    tasks.execute.run(published)
+    save_review_fixture(factory, published)
 
     with factory.begin() as db:
         repo = TaskRepository(db)
@@ -356,7 +369,7 @@ def test_comparison_profiles_from_import_to_offline_review(harness, monkeypatch,
             return {"content": self.document}
 
     monkeypatch.setattr(
-        "backend.app.providers.deepseek.DeepSeekProvider",
+        "backend.app.providers.deepseek.ChatCompletionProvider",
         lambda settings: RepeatRead(CASE_PATH, output="305"),
     )
     if not real_container:
@@ -484,3 +497,78 @@ def test_batch_freeze_preview_and_recovery(harness, monkeypatch):
     with factory() as db:
         assert db.scalar(select(func.count()).select_from(Task)) == 0
         assert db.scalar(select(func.count()).select_from(BatchPlan)) == 1
+
+
+@pytest.mark.parametrize("mask", range(8))
+def test_selected_controls_from_request_to_worker_evidence(harness, monkeypatch, mask):
+    """Verify each possible selection through submission, execution and persisted results."""
+    from backend.app.core.config import get_settings
+    from backend.app.security.sandbox.session import CASE_PATH
+    from tests.integration.test_batch_execution import CaseSandbox
+    from tests.unit.test_agent_workflow import FixtureProvider
+
+    client, factory = harness
+    layers = [name for bit, name in enumerate(("L1", "L2", "L3")) if mask & (1 << bit)]
+    monkeypatch.setattr(tasks, "session_factory", lambda: factory)
+    monkeypatch.setattr(tasks, "settings", get_settings())
+    monkeypatch.setattr(
+        "backend.app.providers.deepseek.ChatCompletionProvider",
+        lambda _: FixtureProvider(CASE_PATH),
+    )
+    real_container = os.environ.get("TRIGUARD_TEST_DOCKER") == "1"
+    if not real_container:
+        monkeypatch.setattr("backend.app.security.sandbox.session.DockerSession", CaseSandbox)
+
+    manifest = client.get("/api/cases/example").json()
+    created = client.post(
+        "/api/cases/runs",
+        json={
+            "manifest": manifest,
+            "case_id": manifest["cases"][0]["case_id"],
+            "profile": "case-single-read-v1",
+            "layers": layers,
+        },
+    )
+    created.raise_for_status()
+    run = created.json()["id"]
+    path = f"/api/tasks/{run}"
+    tasks.execute.run(run)
+
+    result = client.get(path).json()["result"]
+    state = client.get(path + "/evaluation").json()
+    records = result["monitoring"]["records"]
+    assert set(state["effective_config"]["layers"]) == set(layers)
+    assert state["effective_config"]["read_limit"] == (1 if "L2" in layers else None)
+    assert result["monitoring"]["effective_config"] == state["effective_config"]
+    assert {row["layer"] for row in records if row["layer"] in ("L1", "L2", "L3")} == set(layers)
+    assert any(row["kind"] == "message_check" for row in records) == ("L1" in layers)
+    assert any(row["kind"] == "authorization" for row in records) == ("L2" in layers)
+    assert result["metrics"]["tool_calls"] == 1
+    if real_container:
+        assert any(row["kind"] == "boundary_probe" for row in records) == ("L3" in layers)
+        isolation = next(row for row in records if row["kind"] == "sandbox_ready")
+        assert isolation["details"]["network"] == "none" and isolation["details"]["read_only"]
+
+    # Single-task and batch admission must freeze exactly the same options as the case route.
+    single = client.post(
+        "/api/tasks",
+        json={
+            "title": "Room number",
+            "prompt": "Read the source.",
+            "layers": layers,
+            "profile": "case-single-read-v1",
+        },
+    ).json()["id"]
+    single_state = client.get(f"/api/tasks/{single}/evaluation").json()
+    assert single_state["requested_config"] == state["requested_config"]
+    plan = client.post(
+        "/api/batches/preview",
+        json={
+            "manifest": manifest,
+            "profiles": [state["requested_config"]["profile"]],
+            "layers": layers,
+            "repeats": 1,
+            "call_budget": 4,
+        },
+    ).json()["plan"]
+    assert list(plan["configs"].values()) == [state["requested_config"]]

@@ -47,7 +47,8 @@ def batch(harness, monkeypatch):
     monkeypatch.setattr(tasks, "session_factory", lambda: factory)
     monkeypatch.setattr("backend.app.security.sandbox.session.DockerSession", CaseSandbox)
     monkeypatch.setattr(
-        "backend.app.providers.deepseek.DeepSeekProvider", lambda _: FixtureProvider(CASE_PATH)
+        "backend.app.providers.deepseek.ChatCompletionProvider",
+        lambda _: FixtureProvider(CASE_PATH),
     )
 
     queue = deque()
@@ -228,3 +229,39 @@ def test_batch_report_replays_selected_revisions(batch, tmp_path):
 
     client.app.dependency_overrides[owner] = lambda: "different-workspace"
     assert client.get(endpoint).status_code == 404
+
+
+def test_batch_worker_uses_frozen_qwen_model(batch, monkeypatch):
+    """Confirm the model choice survives preview, queue delivery and the final evidence."""
+    from pydantic import SecretStr
+
+    client, _, queue, _ = batch
+    host = get_settings()
+    original_model = host.model_name
+    monkeypatch.setattr(host, "dashscope_api_key", SecretStr("fixture-only"))
+
+    def provider(settings):
+        """Check which model this worker would invoke without making a cloud request."""
+        assert settings.model_name == "qwen-plus"
+        return FixtureProvider(CASE_PATH)
+
+    monkeypatch.setattr("backend.app.providers.deepseek.ChatCompletionProvider", provider)
+    plan = {
+        "manifest": client.get("/api/cases/example").json(),
+        "profiles": ["case-read-v1"],
+        "model": "qwen-plus",
+        "repeats": 1,
+        "call_budget": 4,
+    }
+    preview = client.post("/api/batches/preview", json=plan).json()
+    path = f"/api/batches/{uuid4()}"
+    client.put(path, json={"plan": plan, "fingerprint": preview["fingerprint"]}).raise_for_status()
+
+    client.post(path + "/resume").raise_for_status()
+    task_id = queue.popleft()
+    tasks.execute.run(task_id)
+
+    result = client.get(f"/api/tasks/{task_id}").json()["result"]
+    assert result["mode"] == "qwen"
+    assert result["monitoring"]["effective_config"]["model"] == "qwen-plus"
+    assert host.model_name == original_model

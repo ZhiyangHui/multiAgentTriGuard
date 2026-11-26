@@ -1,7 +1,7 @@
 <!-- Preview all cases and dispatch only the selected version after server validation. -->
 <script setup lang="ts">
 import { t } from '../../lib/i18n'
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { parseManifestFile } from './parseManifestFile'
 import CaseComposer from './CaseComposer.vue'
 import { composeManifest, type CaseDraft } from './composeManifest'
@@ -13,19 +13,14 @@ import { request } from '../../api/client'
 import type { Manifest } from '../../types/evaluation'
 import type { Task } from '../../types/tasks'
 
-const props = defineProps<{ unavailable: string; profiles: string[] }>()
-const profile = ref('')
-
-// Keep the selection valid if the workspace mode or approved host policies change.
-watch(
-  () => props.profiles,
-  (choices) => {
-    if (!choices.includes(profile.value)) {
-      profile.value = choices[0] ?? ''
-    }
-  },
-  { immediate: true },
-)
+const props = defineProps<{
+  unavailable: string
+  profiles: string[]
+  profile: string
+  model: string
+  layers: string[]
+}>()
+const emit = defineEmits<{ submitting: [busy: boolean] }>()
 
 const router = useRouter()
 const manifest = ref<Manifest>()
@@ -140,6 +135,7 @@ async function execute() {
   }
 
   busy.value = true
+  emit('submitting', true)
   error.value = ''
 
   try {
@@ -148,7 +144,9 @@ async function execute() {
       body: JSON.stringify({
         manifest: manifest.value,
         case_id: selected.value,
-        ...(profile.value ? { profile: profile.value } : {}),
+        layers: props.layers,
+        model: props.model,
+        ...(props.profile ? { profile: props.profile } : {}),
       }),
     })
 
@@ -165,6 +163,7 @@ async function execute() {
     error.value = err instanceof Error ? err.message : String(err)
   } finally {
     busy.value = false
+    emit('submitting', false)
   }
 }
 </script>
@@ -275,21 +274,6 @@ async function execute() {
         <p>v{{ active.version }}</p>
         <code>{{ active.sha256 }}</code>
       </details>
-      <label v-if="profiles.length">
-        {{ t('Case read policy') }}
-        <select
-          v-model="profile"
-          :disabled="busy"
-        >
-          <option
-            v-for="choice in profiles"
-            :key="choice"
-            :value="choice"
-          >
-            {{ t(choice) }}
-          </option>
-        </select>
-      </label>
     </template>
 
     <div
@@ -324,11 +308,13 @@ async function execute() {
       @run="execute"
     />
 
-    <details v-if="manifest && profiles.length">
+    <details v-if="manifest && !unavailable && profiles.length">
       <summary>{{ t('Plan a batch') }}</summary>
       <BatchPlanner
         :manifest="manifest"
+        :model="model"
         :profiles="profiles"
+        :layers="layers"
       />
     </details>
   </section>

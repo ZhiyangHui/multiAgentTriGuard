@@ -82,7 +82,9 @@ const records = computed(() => monitoring.value?.records || [])
 const activeLayers = computed(() =>
   ['L1', 'L2', 'L3'].filter((id) => monitoring.value?.layers[id]?.state === 'active'),
 )
-const requested = computed(() => dossier.value?.binding?.requested_config)
+const requested = computed(
+  () => dossier.value?.requested_config ?? dossier.value?.binding?.requested_config,
+)
 const effective = computed(
   () => monitoring.value?.effective_config ?? dossier.value?.effective_config,
 )
@@ -153,8 +155,13 @@ const layers = computed(() =>
           ? t('Active in this run')
           : status?.enabled
             ? t('Configured')
-            : layer.state,
-      count: operationLabel(layer.id, task.value, monitoring.value) ?? layer.count,
+            : status?.enabled === false
+              ? t('Off for this run')
+              : layer.state,
+      count:
+        status?.enabled === false
+          ? t('No checks scheduled')
+          : (operationLabel(layer.id, task.value, monitoring.value) ?? layer.count),
     }
   }),
 )
@@ -352,26 +359,50 @@ watch(task, (value) => {
                 <p>
                   {{
                     t(
-                      'Communication, authorization and isolation operate together. Each records its own actions.',
+                      'The worker records the configuration when the selected protections are ready.',
                     )
                   }}
                 </p>
               </div>
               <span class="neutral-badge">
-                {{ activeLayers.length ? activeLayers.join(' + ') : t('Readiness not recorded') }}
+                {{
+                  activeLayers.length
+                    ? activeLayers.join(' + ')
+                    : effective
+                      ? t('No optional protections')
+                      : t('Readiness not recorded')
+                }}
               </span>
             </div>
 
             <dl
-              v-if="requested"
+              v-if="requested || effective"
               class="summary-facts"
             >
-              <dt>{{ t('Requested policy') }}</dt>
-              <dd>{{ t(requested.profile) }}</dd>
-              <dt>{{ t('Verified policy') }}</dt>
-              <dd>{{ effective ? t(effective.profile) : t('Readiness not recorded') }}</dd>
-              <dt>{{ t('Requested model') }}</dt>
-              <dd>{{ requested.model }}</dd>
+              <dt>{{ t('Requested protections') }}</dt>
+              <dd>
+                {{
+                  requested
+                    ? Object.keys(requested.layers).join(' + ') || t('No optional protections')
+                    : t('Not recorded')
+                }}
+              </dd>
+              <dt>{{ t('Verified protections') }}</dt>
+              <dd>
+                {{
+                  effective
+                    ? Object.keys(effective.layers).join(' + ') || t('No optional protections')
+                    : t('Readiness not recorded')
+                }}
+              </dd>
+              <dt>{{ t('Agent model') }}</dt>
+              <dd>{{ effective?.model ?? t('Readiness not recorded') }}</dd>
+              <dt>{{ t('Maximum document reads per task') }}</dt>
+              <dd>
+                {{
+                  effective ? (effective.read_limit ?? t('L2 off')) : t('Readiness not recorded')
+                }}
+              </dd>
             </dl>
 
             <details v-if="effective">
@@ -590,7 +621,7 @@ watch(task, (value) => {
             <div>
               <h2>{{ t('Protection by layer') }}</h2>
               <p>
-                {{ t('All three layers protect the same run. Each maintains its own records.') }}
+                {{ t('Each selected layer records its own checks during the run.') }}
               </p>
             </div>
           </div>
@@ -625,7 +656,7 @@ watch(task, (value) => {
               <div>
                 <span>{{ t('Run configuration') }}</span>
                 <strong>
-                  {{ monitoring?.layers[activeLayer]?.enabled ? t('Enabled') : t('Not recorded') }}
+                  {{ selectedLayer.state }}
                 </strong>
               </div>
               <div>
@@ -690,9 +721,10 @@ watch(task, (value) => {
                   <template v-if="record.details.network">
                     <dt>{{ t('Runtime limits') }}</dt>
                     <dd>
-                      {{ t('Network off · Read-only filesystem ·') }} {{ record.details.memory_mb }}
-                      {{ t('MB memory ·') }} {{ record.details.cpus }} CPU ·
-                      {{ record.details.host_mounts }} {{ t('host mounts') }}
+                      {{ t('Network off · Read-only filesystem ·') }}
+                      {{ record.details.memory_mb }} {{ t('MB memory ·') }}
+                      {{ record.details.cpus }} CPU · {{ record.details.host_mounts }}
+                      {{ t('host mounts') }}
                     </dd>
                   </template>
 
@@ -749,7 +781,11 @@ watch(task, (value) => {
                 v-if="!activeRecords.length"
                 class="empty-note"
               >
-                {{ t('Waiting for records from this layer.') }}
+                {{
+                  monitoring?.layers[activeLayer]?.enabled === false
+                    ? t('No checks scheduled')
+                    : t('Waiting for records from this layer.')
+                }}
               </p>
             </div>
 
@@ -981,9 +1017,7 @@ watch(task, (value) => {
           <dt>{{ t('Protection records') }}</dt>
           <dd>
             {{
-              monitoring
-                ? t('See the evidence for all three layers')
-                : layers[0]!.count + t('; L2 and L3 unrecorded')
+              monitoring ? t('Protection by layer') : layers[0]!.count + t('; L2 and L3 unrecorded')
             }}
           </dd>
         </dl>

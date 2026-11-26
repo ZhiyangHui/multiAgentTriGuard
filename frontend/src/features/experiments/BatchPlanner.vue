@@ -21,6 +21,10 @@ interface Slot {
 interface PlanView {
   fingerprint: string
   plan: {
+    configs: Record<
+      string,
+      { model: string; read_limit: number | null; layers: Record<string, string> }
+    >
     manifest_id: string
     manifest_version: string
     repeats: number
@@ -31,7 +35,13 @@ interface PlanView {
 }
 
 const props = withDefaults(
-  defineProps<{ manifest?: Manifest; profiles?: string[]; planId?: string }>(),
+  defineProps<{
+    manifest?: Manifest
+    profiles?: string[]
+    layers?: string[]
+    model?: string
+    planId?: string
+  }>(),
   { profiles: () => [] },
 )
 const router = useRouter()
@@ -55,7 +65,6 @@ function executionLabel(status?: string) {
   return status === 'needs_review' ? t('Needs evidence review') : statusLabel(status)
 }
 
-const selectedProfiles = ref<string[]>([])
 const repeats = ref(2)
 const budget = ref(32)
 
@@ -70,14 +79,16 @@ let planIdForSave = ''
 
 const input = computed(() => ({
   manifest: props.manifest,
-  profiles: selectedProfiles.value,
+  profiles: props.profiles,
+  layers: props.layers,
+  model: props.model,
   repeats: repeats.value,
   call_budget: budget.value,
 }))
 
 const canPreview = computed(
   () =>
-    selectedProfiles.value.length &&
+    props.profiles.length &&
     Number.isInteger(repeats.value) &&
     repeats.value >= 1 &&
     repeats.value <= 20 &&
@@ -103,14 +114,6 @@ const visibleSlots = computed(() => {
 })
 
 // Invalidate a stale preview whenever its manifest, controls or host capabilities change.
-watch(
-  () => props.profiles,
-  (profiles) => {
-    selectedProfiles.value = [...profiles]
-  },
-  { immediate: true },
-)
-
 watch(
   input,
   () => {
@@ -234,19 +237,7 @@ function refreshPreview() {
       @submit.prevent="submitPlan"
     >
       <fieldset :disabled="busy">
-        <legend>{{ t('Case read policy') }}</legend>
-        <label
-          v-for="profile in profiles"
-          :key="profile"
-        >
-          <input
-            v-model="selectedProfiles"
-            type="checkbox"
-            :value="profile"
-          />
-          {{ t(profile) }}
-        </label>
-
+        <legend>{{ t('Saved batch plan') }}</legend>
         <label>
           {{ t('Repetitions per combination') }}
           <input
@@ -293,6 +284,7 @@ function refreshPreview() {
     </p>
 
     <template v-if="previewResponse">
+      <p>{{ t('Agent model') }} · {{ Object.values(previewResponse.plan.configs)[0]?.model }}</p>
       <h3>{{ previewResponse.plan.manifest_id }} · v{{ previewResponse.plan.manifest_version }}</h3>
       <p>
         {{
@@ -384,7 +376,7 @@ function refreshPreview() {
           <tr>
             <th>#</th>
             <th>{{ t('Case') }}</th>
-            <th>{{ t('Case read policy') }}</th>
+            <th>{{ t('Requested protections') }}</th>
             <th>{{ t('Repetition') }}</th>
             <th v-if="planId">{{ t('Run status / attempts') }}</th>
           </tr>
@@ -397,7 +389,18 @@ function refreshPreview() {
           >
             <td>{{ slot.number }}</td>
             <td>{{ slot.case_id }} · v{{ slot.case_version }}</td>
-            <td>{{ t(slot.profile) }}</td>
+            <td>
+              {{
+                Object.keys(previewResponse.plan.configs[slot.profile].layers).join(' + ') ||
+                t('No optional protections')
+              }}
+              ·
+              {{
+                previewResponse.plan.configs[slot.profile].read_limit === null
+                  ? t('L2 off')
+                  : t(slot.profile)
+              }}
+            </td>
             <td>{{ slot.repeat }}</td>
             <td v-if="planId">
               <RouterLink

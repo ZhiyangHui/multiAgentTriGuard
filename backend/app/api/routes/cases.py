@@ -112,9 +112,11 @@ def create_run(data: Start, identity=Depends(owner), db=Depends(session)):
     if case is None:
         raise HTTPException(422, "Unknown case_id")
 
-    # Bind the requested policy before queueing. A preview or an older client can omit it.
+    # Freeze the selected controls before queueing. Older clients default to all layers.
     try:
-        config = requested_config(get_settings(), data.profile) if data.profile else None
+        config = requested_config(
+            get_settings(), data.profile or "case-read-v1", data.layers, data.model
+        )
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -148,6 +150,8 @@ def dossier(db, task):
     )
     return {
         "binding": bound,
+        "requested_config": (bound or {}).get("requested_config")
+        or next((event.payload for event in events if event.kind == "run.configured"), None),
         "evidence": evidence,
         "reviews": reviews,
         **({"effective_config": effective} if effective else {}),

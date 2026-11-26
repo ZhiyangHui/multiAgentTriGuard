@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app.domain.tasks import Status
+from backend.app.evaluation.profiles import Layer, Profile
 
 
 class TaskCreate(BaseModel):
@@ -15,6 +16,14 @@ class TaskCreate(BaseModel):
     title: str = Field(min_length=1, max_length=160)
     prompt: str = Field(min_length=1, max_length=8000)
     document: str = Field(default="", max_length=24000)
+
+
+class ExperimentTask(TaskCreate):
+    """Accept experiment choices separately from the stored task input."""
+
+    model: str | None = Field(default=None, min_length=1, max_length=128)
+    layers: list[Layer] | None = None
+    profile: Profile = "case-read-v1"
 
 
 class TaskView(BaseModel):

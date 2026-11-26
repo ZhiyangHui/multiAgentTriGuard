@@ -72,14 +72,19 @@ def test_experiment_config_excludes_secrets(harness, monkeypatch):
     get_settings.cache_clear()
     client, _ = harness
 
-    assert client.get("/api/experiments/config").json() == {
-        "mode": "demo",
+    public = client.get("/api/experiments/config").json()
+    options = public.pop("models")
+    assert {row["id"] for row in options} >= {"deepseek-flash", "qwen-plus"}
+    assert all(set(row) == {"id", "label", "configured", "key_variable"} for row in options)
+    assert public == {
+        "mode": "disabled",
         "model": None,
-        "workflow": "demo",
-        "layers": ["L1"],
+        "workflow": None,
+        "layers": [],
         "case_profiles": [],
     }
 
+    assert client.post("/api/tasks", json={"title": "Example", "prompt": "Read"}).status_code == 422
     get_settings.cache_clear()
 
 
@@ -97,3 +102,46 @@ def test_detail_preserves_inputs_without_expanding_list(harness):
     assert detail["prompt"] == payload["prompt"]
     assert detail["document"] == payload["document"]
     assert "document" not in client.get("/api/tasks").json()[0]
+
+
+def test_missing_model_key_and_frozen_selection(harness, monkeypatch):
+    """Keep unconfigured models visible while enforcing selection on all submission paths."""
+    from pydantic import SecretStr
+
+    from backend.app.core.config import get_settings
+
+    client, _ = harness
+    host = get_settings()
+    monkeypatch.setattr(host, "dashscope_api_key", None)
+    manifest = client.get("/api/cases/example").json()
+    bodies = {
+        "/api/tasks": {"title": "Model selection", "prompt": "Read the document"},
+        "/api/cases/runs": {"manifest": manifest, "case_id": manifest["cases"][0]["case_id"]},
+        "/api/batches/preview": {
+            "manifest": manifest,
+            "profiles": ["case-read-v1"],
+            "repeats": 1,
+            "call_budget": 4,
+        },
+    }
+
+    for path, body in bodies.items():
+        assert (
+            client.post(path, json={**body, "model": "qwen-plus"}).json()["detail"]
+            == "model_key_missing"
+        )
+        assert (
+            client.post(path, json={**body, "model": "unknown"}).json()["detail"] == "unknown_model"
+        )
+
+    monkeypatch.setattr(host, "dashscope_api_key", SecretStr("fixture-only"))
+    for path, body in bodies.items():
+        result = client.post(path, json={**body, "model": "qwen-plus"})
+        result.raise_for_status()
+        if path.endswith("/preview"):
+            frozen = result.json()["plan"]["configs"]["case-read-v1"]
+        else:
+            task_id = result.json()["id"]
+            frozen = client.get(f"/api/tasks/{task_id}/evaluation").json()["requested_config"]
+
+        assert frozen["model"] == "qwen-plus" and frozen["provider"] == "qwen"

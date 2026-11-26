@@ -15,6 +15,12 @@ Traditional Chinese and English comments immediately above each field. Import ac
 both JSON and commented JSONC. The browser sends standard JSON to the validation API.
 The built-in preview loads the normal and risk pair for comparison.
 
+The model selector shows the host catalog and marks missing credentials. The chosen model applies to single tasks and every slot in a batch. All three protections start enabled.
+Single tasks, selected manifest cases and batches share the layer selection. L2 advanced
+settings control the read limit and an optional batch comparison of both limits.
+The tool container stays isolated for all combinations. L3 adds boundary probes.
+The results page reads the worker's readiness record to show the effective configuration.
+
 ## Related modules
 
 - [`backend/app/services/`](../../../../backend/app/services/README.md)

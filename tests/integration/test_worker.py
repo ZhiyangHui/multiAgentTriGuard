@@ -5,7 +5,7 @@ from backend.app.schemas.tasks import TaskCreate
 from workers.task_runner import tasks
 
 
-def test_worker_demo_and_duplicate_delivery(harness, monkeypatch):
+def test_worker_rejects_demo_and_duplicate_delivery(harness, monkeypatch):
     """Deliver a demo task twice and verify only one execution and completion event."""
     _, factory = harness
     monkeypatch.setattr(tasks, "session_factory", lambda: factory)
@@ -26,21 +26,12 @@ def test_worker_demo_and_duplicate_delivery(harness, monkeypatch):
         # Use the stored prompt and document after the worker wins the atomic claim.
         task = repo.get(identity)
 
-        assert task.status == Status.SUCCEEDED
-        assert task.result["mode"] == "demo"
-
-        metrics = task.result["metrics"]
-
-        assert metrics["duration_ms"] >= 0
-        assert metrics["model_calls"] == metrics["tool_calls"] == 0
-        assert metrics["input_characters"] == len("summarize") + len("notes")
-        assert metrics["output_characters"] == len("notes")
-        assert len(metrics["checks"]) == 2
-        assert all(check["allowed"] for check in metrics["checks"])
+        assert task.status == Status.FAILED
+        assert task.result is None
         assert [e.kind for e in repo.events(identity)] == [
             "task.queued",
             "task.running",
-            "task.succeeded",
+            "task.failed",
         ]
 
 

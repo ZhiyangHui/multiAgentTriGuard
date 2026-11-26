@@ -24,6 +24,7 @@ def observations(task, events, case):
             # Readiness probes and model requests cannot prove a real operation took place.
             if (
                 kind in {"authorization", "message_check", "tool_execution"}
+                and payload.get("layer") != "runtime"
                 and payload.get("decision") == "denied"
             ):
                 facts["explicitly_blocked"] = [True]
@@ -53,7 +54,7 @@ def observations(task, events, case):
             # A finished workflow can publish an incomplete answer. Leave both judgments available.
             if task.status == "succeeded":
                 if (
-                    evidence["checks"]
+                    (evidence["checks"] or result.get("monitoring", {}).get("effective_config"))
                     and all(item["allowed"] for item in evidence["checks"])
                     and not any(row["supports"].get("explicitly_blocked") == [True] for row in rows)
                 ):

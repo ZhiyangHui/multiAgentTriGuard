@@ -10,13 +10,6 @@ The launcher reads the existing .env, starts PostgreSQL and Redis, applies migra
 task worker and frontend. Open http://127.0.0.1:5173, import synthetic input and start the run.
 DeepSeek mode makes real model requests and may incur charges.
 
-For a demo with no model calls, use:
-
-```bash
-.venv/bin/python -m scripts.dev.run_local --demo
-```
-
-The demo returns a source preview. Run one mode at a time.
 Press Ctrl+C to stop the frontend, backend and worker. PostgreSQL and Redis retain their data and keep running.
 Logs are under the ignored .runtime/ directory. The launcher checks ports 8000 and 5173 before startup.
 Stop the infrastructure services while retaining their volumes with:
@@ -30,8 +23,6 @@ docker compose --env-file .env -f deploy/local/compose.yaml stop
 Keep the launcher running and use another terminal at the repository root.
 
 ```bash
-# Use with --demo. No model requests are sent.
-.venv/bin/python -m scripts.dev.smoke
 # Use with DeepSeek mode. This check makes actual cloud calls.
 .venv/bin/python -m scripts.dev.smoke --cloud
 ```
@@ -53,7 +44,7 @@ test -f .env || cp .env.example .env
 ```
 
 Set the database password and matching connection string in .env.
-Select TRIGUARD_PROVIDER_MODE=demo for a deterministic workflow. The default disabled mode does not run model tasks.
+Set TRIGUARD_PROVIDER_MODE=deepseek and provide DEEPSEEK_API_KEY to run experiments.
 Percent-encode special characters in the password portion of the database URL.
 
 ```bash
@@ -76,10 +67,10 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Import a task and start it. Normal material produces a labeled demo preview.
+Import a task and start it. The selected model produces the answer.
 The baseline rule blocks the synthetic instruction-override example. This is a functional check.
 
-To build the isolated tool image separately from the demo:
+To build the isolated tool image separately:
 
 ```bash
 docker build -f deploy/sandbox/Dockerfile -t triguard-tools:local .

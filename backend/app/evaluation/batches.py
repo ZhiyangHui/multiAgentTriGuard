@@ -4,7 +4,7 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from backend.app.evaluation.cases import Contract, Manifest, digest
-from backend.app.evaluation.profiles import Profile, requested_config
+from backend.app.evaluation.profiles import Layer, Profile, requested_config
 
 
 class PlanInput(Contract):
@@ -12,6 +12,8 @@ class PlanInput(Contract):
 
     manifest: Manifest
     profiles: list[Profile] = Field(min_length=1, max_length=2)
+    model: str | None = Field(default=None, min_length=1, max_length=128)
+    layers: list[Layer] | None = None
     repeats: int = Field(ge=1, le=20)
     call_budget: int = Field(ge=0)
 
@@ -20,6 +22,13 @@ class PlanInput(Contract):
         """Reject repeated profiles that would duplicate a case/profile/repetition slot."""
         if len(set(self.profiles)) != len(self.profiles):
             raise ValueError("Duplicate profile")
+
+        if (
+            self.layers is not None
+            and "L2" not in self.layers
+            and self.profiles != ["case-read-v1"]
+        ):
+            raise ValueError("Read-policy comparisons require L2")
 
         return self
 
@@ -70,7 +79,10 @@ class SavedPlan(PreviewResponse):
 
 def preview(plan: PlanInput, settings) -> Preview:
     """Expand in case, profile and repetition order, preserving independent repeat numbers."""
-    configs = {profile: requested_config(settings, profile) for profile in plan.profiles}
+    configs = {
+        profile: requested_config(settings, profile, plan.layers, plan.model)
+        for profile in plan.profiles
+    }
 
     # Case order comes from the manifest. Repeat numbers restart for each case/profile pair.
     slots = []

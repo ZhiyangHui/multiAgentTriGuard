@@ -4,7 +4,7 @@
 
 ## Run an experiment
 
-Start PostgreSQL, Redis, the task worker, API and Vue workspace with `.venv/bin/python -m scripts.dev.run_local`. Use `--demo` for a deterministic preview. On the setup page, import a case manifest, choose a case and run it. On the result page, compare the original material with the published answer, review the evidence and export the selected revision for offline evaluation.
+Start PostgreSQL, Redis, the task worker, API and Vue workspace with `.venv/bin/python -m scripts.dev.run_local`. Experiments use the configured cloud model. On the setup page, import a case manifest, choose a case and run it. On the result page, compare the original material with the published answer, review the evidence and export the selected revision for offline evaluation.
 
 - [Local setup and commands](docs/development/getting-started.md)
 - [Agent execution and isolation](docs/development/agent-demo.md)

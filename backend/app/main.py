@@ -6,6 +6,7 @@ from backend.app.api.routes.batches import router as batch_router
 from backend.app.api.routes.cases import router as case_router
 from backend.app.api.routes.tasks import router as task_router
 from backend.app.evaluation.profiles import available_profiles
+from backend.app.providers.catalog import model_catalog
 
 
 def create_app():
@@ -26,12 +27,23 @@ def create_app():
         from backend.app.core.config import get_settings
 
         settings = get_settings()
+        profiles = available_profiles(settings)
+        catalog = model_catalog(settings)
         return {
-            "mode": settings.provider_mode,
-            "case_profiles": available_profiles(settings),
-            "workflow": "two-agent-read-v1" if settings.provider_mode == "deepseek" else "demo",
-            "layers": ["L1", "L2", "L3"] if settings.provider_mode == "deepseek" else ["L1"],
-            "model": settings.model_name if settings.provider_mode == "deepseek" else None,
+            "models": [
+                {
+                    "id": option.model,
+                    "label": option.label,
+                    "configured": option.configured(settings),
+                    "key_variable": option.key_variable,
+                }
+                for option in catalog.values()
+            ],
+            "mode": settings.provider_mode if profiles else "disabled",
+            "case_profiles": profiles,
+            "workflow": "two-agent-read-v1" if profiles else None,
+            "layers": ["L1", "L2", "L3"] if profiles else [],
+            "model": settings.model_name if profiles else None,
         }
 
     @app.get("/api/health/live")

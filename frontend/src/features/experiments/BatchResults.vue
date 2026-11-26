@@ -32,9 +32,21 @@ interface JudgedRun {
 }
 
 // The response also carries the full input and fingerprint when serialized for download.
+interface FrozenControls {
+  model: string
+  layers: Record<string, string>
+  profile: string
+  read_limit: number | null
+}
+
+// Exported groups and individual slots refer to the same frozen controls.
 interface Report {
+  effective_configs: Record<string, FrozenControls>
   plan_id: string
-  plan: { slots: { number: number; case_id: string; repeat: number; profile: string }[] }
+  plan: {
+    configs: Record<string, FrozenControls>
+    slots: { number: number; case_id: string; repeat: number; profile: string }[]
+  }
   slots: Selection[]
   runs: JudgedRun[]
   metrics: { configurations: Record<string, Record<keyof typeof measures, Rate>> }
@@ -126,9 +138,19 @@ function download() {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
+// Show the actual protection combination alongside its optional L2 read limit.
+function controlLabel(config: FrozenControls) {
+  const layers = Object.keys(config.layers).join(' + ') || t('No optional protections')
+  const policy = config.read_limit === null ? layers : layers + ' · ' + t(config.profile)
+  return config.model + ' · ' + policy
+}
+
 // Verified image/settings hashes can split runs under one requested read policy.
 function groupLabel(key: string) {
   if (key === 'unrecorded') return t('Configuration unverified')
+
+  const verified = report.value?.effective_configs[key]
+  if (verified) return controlLabel(verified)
 
   const [profile, hash] = key.split('/')
   return hash ? t(profile) + ' · ' + hash.slice(0, 8) : t(profile)
@@ -249,7 +271,7 @@ onBeforeUnmount(() => {
           >
             <RouterLink :to="'/runs/' + slot.task_id">
               {{ report.plan.slots[slot.number - 1].case_id }} ·
-              {{ t(report.plan.slots[slot.number - 1].profile) }} ·
+              {{ controlLabel(report.plan.configs[report.plan.slots[slot.number - 1].profile]) }} ·
               {{ t('Repeat {0}', report.plan.slots[slot.number - 1].repeat) }}
             </RouterLink>
           </li>
@@ -263,7 +285,8 @@ onBeforeUnmount(() => {
             v-for="(slot, i) in report.slots"
             :key="slot.number"
           >
-            {{ report.plan.slots[i].case_id }} · {{ t(report.plan.slots[i].profile) }} ·
+            {{ report.plan.slots[i].case_id }} ·
+            {{ controlLabel(report.plan.configs[report.plan.slots[i].profile]) }} ·
             {{ t('Repeat {0}', report.plan.slots[i].repeat) }} —
             <RouterLink
               v-if="slot.task_id"

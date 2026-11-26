@@ -12,8 +12,11 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="TRIGUARD_", env_file=".env", extra="ignore")
     database_url: str = "postgresql+psycopg://triguard@127.0.0.1:5432/triguard"
     redis_url: str = "redis://127.0.0.1:6379/0"
-    provider_mode: Literal["disabled", "demo", "deepseek"] = "disabled"
+    provider_mode: Literal["disabled", "demo", "deepseek", "cloud"] = "disabled"
     deepseek_api_key: SecretStr | None = Field(default=None, validation_alias="DEEPSEEK_API_KEY")
+    # Each endpoint receives only its own credential. Unconfigured models remain visible.
+    dashscope_api_key: SecretStr | None = Field(default=None, validation_alias="DASHSCOPE_API_KEY")
+    ark_api_key: SecretStr | None = Field(default=None, validation_alias="ARK_API_KEY")
     model_name: str = "deepseek-flash"
     model_max_tokens: int = Field(default=1024, ge=1, le=4096)
     model_timeout: float = Field(default=45, ge=1, le=90)

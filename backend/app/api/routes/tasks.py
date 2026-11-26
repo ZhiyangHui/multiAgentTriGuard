@@ -4,9 +4,11 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 
 from backend.app.api.dependencies import owner, session
+from backend.app.core.config import get_settings
 from backend.app.domain.tasks import Status
+from backend.app.evaluation.profiles import requested_config
 from backend.app.persistence.repositories.tasks import TaskRepository
-from backend.app.schemas.tasks import TaskCreate, TaskDetail, TaskView
+from backend.app.schemas.tasks import ExperimentTask, TaskCreate, TaskDetail, TaskView
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -21,9 +23,17 @@ def owned(repo, task_id, identity):
 
 
 @router.post("", response_model=TaskView, status_code=201)
-def create(data: TaskCreate, identity=Depends(owner), db=Depends(session)):
+def create(data: ExperimentTask, identity=Depends(owner), db=Depends(session)):
     """Persist the task and its initial event; dispatch is a separate user action."""
-    task = TaskRepository(db).create(identity, data)
+    try:
+        config = requested_config(get_settings(), data.profile, data.layers, data.model)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+    repo = TaskRepository(db)
+    inputs = TaskCreate(**data.model_dump(exclude={"profile", "layers", "model"}))
+    task = repo.create(identity, inputs)
+    repo.add_event(task, "run.configured", config)
     db.commit()
     return task
 

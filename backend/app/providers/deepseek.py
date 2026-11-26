@@ -7,6 +7,8 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from backend.app.providers.catalog import model_catalog
+
 
 class ProviderError(RuntimeError):
     """Carry a stable error code without exposing upstream bodies or credentials."""
@@ -62,22 +64,31 @@ class Completion(BaseModel):
     system_fingerprint: str | None = None
 
 
-class DeepSeekProvider:
+class ChatCompletionProvider:
     """Expose bounded text generation against a host-controlled endpoint."""
 
     def __init__(self, settings, transport=None):
         """Store settings and allow mock transports for tests without live requests."""
         self.settings, self.transport = settings, transport
+        self.route = model_catalog(settings)[settings.model_name]
+        self.key = getattr(settings, self.route.key_field)
+
+    def thinking_options(self):
+        """Use each API's non-reasoning mode for comparable tool-calling turns."""
+        if self.route.provider == "qwen":
+            return {"enable_thinking": False}
+
+        return {"thinking": {"type": "disabled"}}
 
     def generate(self, prompt, document):
         """Make one text request, validate completion, and map failures to sanitized error codes."""
-        if self.settings.deepseek_api_key is None:
+        if not self.route.configured(self.settings):
             raise ProviderError("model_key_missing")
 
         payload = {
             "model": self.settings.model_name,
             "stream": False,
-            "thinking": {"type": "disabled"},
+            **self.thinking_options(),
             "temperature": 0,
             "max_tokens": self.settings.model_max_tokens,
             "messages": [
@@ -105,7 +116,7 @@ class DeepSeekProvider:
             raise ProviderError("model_incomplete_or_unsupported_output")
 
         return {
-            "mode": "deepseek",
+            "mode": self.route.provider,
             "text": choice.message.content,
             "model": completion.model,
             "requested_model": self.settings.model_name,
@@ -121,7 +132,7 @@ class DeepSeekProvider:
 
     def _request(self, payload):
         """Make one bounded request without retrying potentially billed calls."""
-        if self.settings.deepseek_api_key is None:
+        if not self.route.configured(self.settings):
             raise ProviderError("model_key_missing")
 
         try:
@@ -132,12 +143,9 @@ class DeepSeekProvider:
             ) as client:
                 # No retries: a lost response does not establish that a paid request was not executed.
                 response = client.post(
-                    "https://api.deepseek.com/chat/completions",
+                    self.route.endpoint,
                     json=payload,
-                    headers={
-                        "Authorization": "Bearer "
-                        + self.settings.deepseek_api_key.get_secret_value()
-                    },
+                    headers={"Authorization": "Bearer " + self.key.get_secret_value()},
                 )
 
                 # Expose a stable error code to the caller without logging the upstream body.
@@ -164,7 +172,7 @@ class DeepSeekProvider:
         payload = {
             "model": self.settings.model_name,
             "stream": False,
-            "thinking": {"type": "disabled"},
+            **self.thinking_options(),
             "temperature": 0,
             "max_tokens": self.settings.model_max_tokens,
             "messages": messages,
@@ -187,3 +195,7 @@ class DeepSeekProvider:
             "usage": completion.usage.model_dump(exclude_none=True),
             "model": completion.model,
         }
+
+
+# Retain the original adapter name for callers of the single-provider text API.
+DeepSeekProvider = ChatCompletionProvider

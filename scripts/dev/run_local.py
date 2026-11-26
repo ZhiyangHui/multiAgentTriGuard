@@ -1,5 +1,5 @@
 # The launcher owns the API, worker, and frontend child processes for this session.
-"""Start local services using .env; --demo validates the flow without model charges."""
+"""Start local services using the configured cloud model."""
 
 import argparse
 import os
@@ -38,14 +38,15 @@ def wait_http(url, processes, timeout=60):
 def main():
     """Check prerequisites, migrate the database, and supervise this run's three services."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--demo", action="store_true", help="Run the demo without cloud model calls"
-    )
-    args = parser.parse_args()
+    parser.parse_args()
     os.chdir(ROOT)
     env = os.environ.copy()
-    if args.demo:
-        env["TRIGUARD_PROVIDER_MODE"] = "demo"
+
+    from backend.app.core.config import Settings
+
+    configured = Settings()
+    if configured.provider_mode not in {"deepseek", "cloud"}:
+        raise RuntimeError("Enable cloud mode before starting an experiment.")
 
     pnpm = shutil.which("pnpm")
     if not pnpm or not shutil.which("docker"):
@@ -87,24 +88,19 @@ def main():
         env=env,
         timeout=180,
     )
-    if not args.demo:
-        from backend.app.core.config import Settings
-
-        configured = Settings()
-        if configured.provider_mode == "deepseek":
-            subprocess.run(
-                [
-                    "docker",
-                    "build",
-                    "-t",
-                    configured.sandbox_image,
-                    "-f",
-                    "deploy/sandbox/Dockerfile",
-                    ".",
-                ],
-                check=True,
-                timeout=180,
-            )
+    subprocess.run(
+        [
+            "docker",
+            "build",
+            "-t",
+            configured.sandbox_image,
+            "-f",
+            "deploy/sandbox/Dockerfile",
+            ".",
+        ],
+        check=True,
+        timeout=180,
+    )
 
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True, env=env)
     if not (ROOT / "frontend/node_modules/.bin/vite").exists():
