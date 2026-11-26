@@ -26,3 +26,10 @@ The same command accepts a batch-report/v1 JSON download. It recomputes metrics
 from the archived run judgments. The snapshot includes the frozen plan, effective
 configurations, selected review versions and an exclusion reason for each omitted
 slot. A subsequent review on the server does not affect the downloaded file.
+
+For paired layer experiments, the same command accepts a batch-report/v2 download.
+It reconstructs rates from the archived judgments and B-minus-A differences from
+slot measurements, keyed by case ID, case version and repetition. Execution and
+queue times are milliseconds. Model calls include started requests. Tokens are
+unknown if any request lacks complete usage. Monetary cost is unavailable without
+a frozen tariff. Missing, failed or configuration-mismatched pairs retain a reason.

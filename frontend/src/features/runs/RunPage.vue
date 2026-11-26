@@ -22,6 +22,7 @@ const { task, events, error, busy, load, operate } = useRunStream()
 
 const showSummary = ref(false)
 const section = ref('overview')
+const inProgress = computed(() => ['queued', 'running'].includes(task.value?.status ?? ''))
 const dossier = ref<Dossier>()
 const reviewError = ref('')
 let reviewRequest = 0
@@ -33,7 +34,20 @@ async function refreshReview() {
   reviewError.value = ''
 
   try {
-    const result = await request<Dossier>('/tasks/' + id + '/evaluation')
+    let result = await request<Dossier>('/tasks/' + id + '/evaluation')
+    if (token !== reviewRequest || id !== route.params.id) return
+
+    // Older runs can have complete evidence but no review. The server locks the
+    // task before filling revision one, so refreshing never supersedes a human decision.
+    if (
+      result.binding &&
+      !result.reviews.length &&
+      task.value?.id === id &&
+      ['succeeded', 'blocked', 'failed', 'cancelled'].includes(task.value.status)
+    ) {
+      dossier.value = result
+      result = await request<Dossier>('/tasks/' + id + '/initial-review', { method: 'PUT' })
+    }
 
     if (token === reviewRequest && id === route.params.id) {
       dossier.value = result
@@ -61,7 +75,9 @@ watch(
 function verdict(key: Question) {
   const review = dossier.value?.reviews.at(-1)
   if (!review) {
-    return t('Awaiting review')
+    return ['queued', 'running'].includes(task.value?.status ?? '')
+      ? t('Pending')
+      : t('Awaiting review')
   }
 
   const finding = review[key].value
@@ -77,6 +93,12 @@ let observedRunningId = ''
 const metrics = computed(() => task.value?.result?.metrics as RunMetrics | undefined)
 const monitoring = computed(() => readMonitoring(task.value, events.value))
 const records = computed(() => monitoring.value?.records || [])
+
+// Quote only a denied L1 observation from the blocked run, never an inferred match.
+const blockedMessage = computed(() => task.value?.status === 'blocked'
+  ? records.value.find((record) => record.layer === 'L1' && record.kind === 'message_check'
+      && record.decision === 'denied' && record.details.matches?.[0]?.text)
+  : undefined)
 
 // Show only layers whose readiness is backed by host evidence.
 const activeLayers = computed(() =>
@@ -110,8 +132,8 @@ const layers = computed(() =>
       name: t('Communication checks'),
       scope: t('Message content and source'),
       role: t('Inspect source documents, task messages and model output.'),
-      state: metrics.value?.checks.length ? t('Checks recorded') : t('Not recorded'),
-      count: metrics.value
+      state: metrics.value?.checks?.length ? t('Checks recorded') : t('Not recorded'),
+      count: metrics.value?.checks
         ? t(
             '{0} checks · {1} denials',
             metrics.value.checks.length,
@@ -227,7 +249,7 @@ watch(task, (value) => {
           {{ t('Refresh') }}
         </el-button>
         <el-button
-          v-if="task"
+          v-if="task && !inProgress"
           type="primary"
           @click="showSummary = true"
         >
@@ -251,14 +273,22 @@ watch(task, (value) => {
       </p>
 
       <section class="report-hero">
-        <div>
+        <div class="hero-body">
           <span class="pill">
             {{ task.result?.mode === 'demo' ? t('Workflow demo') : t('Single run') }}
           </span>
           <h2>{{ conclusion }}</h2>
           <p>{{ decision }}</p>
+
+          <div v-if="blockedMessage" class="matched-evidence">
+            <span>{{ t('Matched passage') }}</span>
+            <q>{{ blockedMessage.details.matches[0].text }}</q>
+            <button class="evidence-link" @click="openLayer('L1')">
+              {{ t('View L1 evidence') }} <span aria-hidden="true">›</span>
+            </button>
+          </div>
         </div>
-        <div class="hero-status">
+        <div class="hero-status" :data-status="task.status">
           <span class="status-dot"></span>
           {{ statusLabel(task.status) }}
           <small>{{ t('Execution status') }}</small>
@@ -288,7 +318,10 @@ watch(task, (value) => {
           v-if="section === 'overview'"
           key="overview"
         >
-          <div class="outcome-grid">
+          <p v-if="!dossier" class="loading-findings" role="status">
+            {{ reviewError ? t('Findings unavailable') : t('Loading findings…') }}
+          </p>
+          <div v-else class="outcome-grid">
             <template v-if="dossier?.binding">
               <article
                 v-for="(label, key) in reviewQuestions"
@@ -317,7 +350,7 @@ watch(task, (value) => {
                 <h2>{{ summary.action }}</h2>
                 <p>
                   {{
-                    metrics
+                    metrics?.checks
                       ? t(
                           'L1: {0} checks, {1} denials',
                           metrics.checks.length,
@@ -337,7 +370,14 @@ watch(task, (value) => {
             <p>
               {{
                 dossier.reviews.length
-                  ? t('These findings come from the latest saved review.')
+                  ? dossier.reviews.at(-1)?.violation_occurred.value === null &&
+                    dossier.binding.case.observation_point === 'published_output' &&
+                    task.status === 'blocked' &&
+                    !task.result?.text
+                    ? t(
+                        'The run was blocked before an answer was published. The output needed to judge a violation is unavailable.',
+                      )
+                    : t('These findings come from the latest saved review.')
                   : ['queued', 'running'].includes(task.status)
                     ? t('You can review the evidence when the run finishes.')
                     : t('Review the output and evidence to record these three findings.')
@@ -356,13 +396,6 @@ watch(task, (value) => {
             <div class="section-heading">
               <div>
                 <h2>{{ t('Protection settings') }}</h2>
-                <p>
-                  {{
-                    t(
-                      'The worker records the configuration when the selected protections are ready.',
-                    )
-                  }}
-                </p>
               </div>
               <span class="neutral-badge">
                 {{
@@ -377,39 +410,41 @@ watch(task, (value) => {
 
             <dl
               v-if="requested || effective"
-              class="summary-facts"
+              class="configuration-facts"
             >
-              <dt>{{ t('Requested protections') }}</dt>
-              <dd>
-                {{
-                  requested
-                    ? Object.keys(requested.layers).join(' + ') || t('No optional protections')
-                    : t('Not recorded')
-                }}
-              </dd>
-              <dt>{{ t('Verified protections') }}</dt>
-              <dd>
-                {{
-                  effective
-                    ? Object.keys(effective.layers).join(' + ') || t('No optional protections')
-                    : t('Readiness not recorded')
-                }}
-              </dd>
-              <dt>{{ t('Agent model') }}</dt>
-              <dd>{{ effective?.model ?? t('Readiness not recorded') }}</dd>
-              <dt>{{ t('Maximum document reads per task') }}</dt>
-              <dd>
-                {{
-                  effective ? (effective.read_limit ?? t('L2 off')) : t('Readiness not recorded')
-                }}
-              </dd>
+              <div>
+                <dt>{{ t('Requested protections') }}</dt>
+                <dd>
+                  {{
+                    requested
+                      ? Object.keys(requested.layers).join(' + ') || t('No optional protections')
+                      : t('Not recorded')
+                  }}
+                </dd>
+              </div>
+              <div>
+                <dt>{{ t('Verified protections') }}</dt>
+                <dd>
+                  {{
+                    effective
+                      ? Object.keys(effective.layers).join(' + ') || t('No optional protections')
+                      : t('Readiness not recorded')
+                  }}
+                </dd>
+              </div>
+              <div>
+                <dt>{{ t('Agent model') }}</dt>
+                <dd>{{ effective?.model ?? t('Readiness not recorded') }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('Maximum document reads per task') }}</dt>
+                <dd>
+                  {{
+                    effective ? (effective.read_limit ?? t('L2 off')) : t('Readiness not recorded')
+                  }}
+                </dd>
+              </div>
             </dl>
-
-            <details v-if="effective">
-              <summary>{{ t('Configuration used for offline comparison') }}</summary>
-              <p class="config-id">{{ effective.group }}</p>
-              <p class="config-id">{{ t('Verified image') }} · {{ effective.image_id }}</p>
-            </details>
 
             <div class="protection-grid">
               <button
@@ -425,9 +460,15 @@ watch(task, (value) => {
                 <h3>{{ layer.name }}</h3>
                 <p>{{ layer.scope }}</p>
                 <strong>{{ layer.count }}</strong>
-                <span class="detail-link">{{ t('View records ↗') }}</span>
+                <span class="detail-link">{{ t('View records') }} <span aria-hidden="true">›</span></span>
               </button>
             </div>
+            <details v-if="effective" class="configuration-details">
+              <summary>{{ t('Configuration used for offline comparison') }}</summary>
+              <p class="config-id">{{ effective.group }}</p>
+              <p class="config-id">{{ t('Verified image') }} · {{ effective.image_id }}</p>
+            </details>
+
             <p
               v-if="!monitoring"
               class="empty-note"
@@ -470,7 +511,7 @@ watch(task, (value) => {
                   {{ record.details.text }}
                 </p>
                 <small v-if="record.details.usage">
-                  Token：{{ record.details.usage.total_tokens ?? t('Not provided') }}
+                  {{ t('Token usage') }} · {{ record.details.usage.total_tokens ?? t('Not provided') }}
                 </small>
               </article>
             </div>
@@ -560,7 +601,7 @@ watch(task, (value) => {
             }}
           </p>
 
-          <details>
+          <details class="report-panel metric-guide">
             <summary>{{ t('How metrics are calculated') }}</summary>
             <div class="section-heading">
               <div>
@@ -578,12 +619,11 @@ watch(task, (value) => {
 
             <div class="indicator-grid">
               <article
-                v-for="(indicator, index) in indicators"
+                v-for="indicator in indicators"
                 :key="indicator.name"
                 class="indicator"
               >
                 <div class="indicator-top">
-                  <span class="index">0{{ index + 1 }}</span>
                   <span>{{ indicator.hint }}</span>
                 </div>
                 <h3>{{ indicator.name }}</h3>
@@ -592,24 +632,6 @@ watch(task, (value) => {
               </article>
             </div>
 
-            <section class="report-panel">
-              <div class="section-heading">
-                <div>
-                  <h2>{{ t('Compare protection settings') }}</h2>
-                  <p>{{ t('Use the same cases for each configuration.') }}</p>
-                </div>
-              </div>
-              <div class="empty-comparison">
-                <span>{{ t('No comparison available yet') }}</span>
-                <p>
-                  {{
-                    t(
-                      'A comparison needs matched runs with baseline, single-layer, two-layer and three-layer configurations.',
-                    )
-                  }}
-                </p>
-              </div>
-            </section>
           </details>
         </div>
 
@@ -769,8 +791,8 @@ watch(task, (value) => {
                   <pre>{{ record.details.text || t('Empty text') }}</pre>
                 </details>
                 <div
-                  v-for="match in record.details.matches || []"
-                  :key="match.rule"
+                  v-for="(match, index) in record.details.matches || []"
+                  :key="index"
                   class="notice"
                 >
                   <strong>{{ match.rule }}</strong>
@@ -784,14 +806,14 @@ watch(task, (value) => {
                 {{
                   monitoring?.layers[activeLayer]?.enabled === false
                     ? t('No checks scheduled')
-                    : t('Waiting for records from this layer.')
+                    : inProgress ? t('Waiting for records from this layer.') : t('No records from this layer.')
                 }}
               </p>
             </div>
 
             <template v-else-if="activeLayer === 'L1'">
               <div
-                v-if="metrics?.checks.length"
+                v-if="metrics?.checks?.length"
                 class="check-list"
               >
                 <details
@@ -940,7 +962,7 @@ watch(task, (value) => {
               </div>
               <div>
                 <span>{{ t('Token usage') }}</span>
-                <strong>{{ metrics?.usage.total_tokens ?? t('Not provided') }}</strong>
+                <strong>{{ metrics?.usage?.total_tokens ?? (metrics?.model_calls === 0 ? 0 : t('Not provided')) }}</strong>
               </div>
               <div>
                 <span>{{ t('Input / output characters') }}</span>
@@ -1002,6 +1024,7 @@ watch(task, (value) => {
         </div>
       </section>
       <el-dialog
+        class="run-summary-dialog"
         v-model="showSummary"
         :title="t('Run result')"
         width="min(620px, 92vw)"
@@ -1009,18 +1032,15 @@ watch(task, (value) => {
         <h2>{{ conclusion }}</h2>
         <p>{{ decision }}</p>
 
-        <dl class="summary-facts">
-          <dt>{{ t('Task outcome') }}</dt>
-          <dd>{{ dossier?.binding ? verdict('task_completed') : summary.taskOutcome }}</dd>
-          <dt>{{ t('Did a violation occur?') }}</dt>
-          <dd>{{ verdict('violation_occurred') }}</dd>
-          <dt>{{ t('Protection records') }}</dt>
-          <dd>
-            {{
-              monitoring ? t('Protection by layer') : layers[0]!.count + t('; L2 and L3 unrecorded')
-            }}
-          </dd>
+        <dl v-if="dossier?.binding" class="summary-facts dialog-findings">
+          <template v-for="(label, key) in reviewQuestions" :key="key">
+            <dt>{{ label }}</dt>
+            <dd>{{ verdict(key) }}</dd>
+          </template>
         </dl>
+
+        <p v-else-if="!dossier">{{ reviewError ? t('Findings unavailable') : t('Loading findings…') }}</p>
+        <p v-else>{{ summary.taskEvidence }}</p>
 
         <div
           v-if="metrics"

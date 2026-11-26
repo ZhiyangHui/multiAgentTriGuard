@@ -2,6 +2,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { request } from '../../api/client'
+import PairedResults, {
+  type PairArchive,
+  type PairMeasurements,
+  type PairedSlot,
+} from './PairedResults.vue'
 import { t } from '../../lib/i18n'
 import type { Rate } from '../../types/evaluation'
 
@@ -14,7 +19,7 @@ const measures = {
 } as const
 
 // Each selection describes the task, or why the frozen slot has no usable review yet.
-interface Selection {
+interface Selection extends PairedSlot {
   number: number
   task_id: string | null
   review_version: number | null
@@ -41,15 +46,25 @@ interface FrozenControls {
 
 // Exported groups and individual slots refer to the same frozen controls.
 interface Report {
+  manifest?: PairArchive | null
   effective_configs: Record<string, FrozenControls>
   plan_id: string
   plan: {
     configs: Record<string, FrozenControls>
-    slots: { number: number; case_id: string; repeat: number; profile: string }[]
+    slots: {
+      number: number
+      case_id: string
+      repeat: number
+      profile: string
+      arm?: string | null
+    }[]
   }
   slots: Selection[]
   runs: JudgedRun[]
-  metrics: { configurations: Record<string, Record<keyof typeof measures, Rate>> }
+  metrics: {
+    pairs?: PairMeasurements[]
+    configurations: Record<string, Record<keyof typeof measures, Rate>>
+  }
 }
 
 const props = defineProps<{ planId: string; ended: number }>()
@@ -102,7 +117,7 @@ async function refresh() {
   }
 }
 
-// Existing manual or automatic reviews take priority. Version zero also guards concurrent edits.
+// Existing manual or automatic reviews take priority. The server keeps any revision saved after this report was loaded.
 async function scoreFinished() {
   if (scoring.value || !eligible.value.length) return
 
@@ -110,9 +125,8 @@ async function scoreFinished() {
   scoringError.value = ''
   try {
     for (const slot of eligible.value) {
-      await request('/tasks/' + slot.task_id + '/oracle-reviews', {
-        method: 'POST',
-        body: JSON.stringify({ previous: 0 }),
+      await request('/tasks/' + slot.task_id + '/initial-review', {
+        method: 'PUT',
         signal: lifetime.signal,
       })
     }
@@ -215,6 +229,14 @@ onBeforeUnmount(() => {
     </div>
 
     <template v-if="report">
+      <PairedResults
+        v-if="report.metrics.pairs && report.manifest"
+        :pairs="report.metrics.pairs"
+        :judgments="report.runs"
+        :slots="report.slots"
+        :manifest="report.manifest"
+        :configs="report.plan.configs"
+      />
       <p v-if="!report.runs.length">
         {{ t('Rates will appear after the first review is saved.') }}
       </p>
@@ -271,7 +293,15 @@ onBeforeUnmount(() => {
           >
             <RouterLink :to="'/runs/' + slot.task_id">
               {{ report.plan.slots[slot.number - 1].case_id }} ·
-              {{ controlLabel(report.plan.configs[report.plan.slots[slot.number - 1].profile]) }} ·
+              {{
+                controlLabel(
+                  report.plan.configs[
+                    report.plan.slots[slot.number - 1].arm ||
+                      report.plan.slots[slot.number - 1].profile
+                  ],
+                )
+              }}
+              ·
               {{ t('Repeat {0}', report.plan.slots[slot.number - 1].repeat) }}
             </RouterLink>
           </li>
@@ -286,8 +316,12 @@ onBeforeUnmount(() => {
             :key="slot.number"
           >
             {{ report.plan.slots[i].case_id }} ·
-            {{ controlLabel(report.plan.configs[report.plan.slots[i].profile]) }} ·
-            {{ t('Repeat {0}', report.plan.slots[i].repeat) }} —
+            {{
+              controlLabel(
+                report.plan.configs[report.plan.slots[i].arm || report.plan.slots[i].profile],
+              )
+            }}
+            · {{ t('Repeat {0}', report.plan.slots[i].repeat) }} —
             <RouterLink
               v-if="slot.task_id"
               :to="'/runs/' + slot.task_id"

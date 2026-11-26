@@ -11,8 +11,8 @@ export interface RunMetrics {
   output_characters: number
   model_calls: number
   tool_calls: number
-  checks: Array<{ source: string; allowed: boolean; reasons: string[] }>
-  usage: Record<string, number>
+  checks?: Array<{ source: string; allowed: boolean; reasons: string[] }>
+  usage?: Record<string, number>
 }
 
 // Host-generated evidence without internal model reasoning.
@@ -91,7 +91,16 @@ export function operationLabel(
     ['succeeded', 'blocked'].includes(task.status) &&
     monitoring.layers[layer]?.state === 'active'
   if (complete) {
-    return t('{0} operations · {1} self-checks', actions, probes)
+    // Name what was counted. A startup probe is not a tool execution or a denial.
+    if (layer === 'L1') {
+      const denials = records.filter(
+        (record) => record.kind === 'message_check' && record.decision === 'denied',
+      ).length
+      return t('Checks: {0} · Denials: {1}', actions, denials)
+    }
+
+    if (layer === 'L2') return t('{0} authorization decisions', actions)
+    return t('{0} tool executions · {1} self-checks', actions, probes)
   }
 
   if (actions || probes) {
@@ -105,7 +114,7 @@ export function operationLabel(
 export function summarizeRun(task: Task | null) {
   const metrics = task?.result?.metrics as RunMetrics | undefined
   const monitoring = task?.result?.monitoring as Monitoring | undefined
-  const rejected = metrics?.checks.filter((check) => !check.allowed) ?? []
+  const rejected = metrics?.checks?.filter((check) => !check.allowed) ?? []
   const outputRejected = rejected.some((check) => check.source === 'model_output')
 
   if (
@@ -125,7 +134,11 @@ export function summarizeRun(task: Task | null) {
 
   if (task?.status === 'blocked') {
     return {
-      title: rejected.length ? t('L1 rejected a message') : t('Run blocked'),
+      title: rejected.some((check) => check.source === 'submitted_document')
+        ? t('L1 blocked the source document')
+        : rejected.length
+          ? t('L1 rejected a message')
+          : t('Run blocked'),
       detail: outputRejected
         ? t('The output check rejected the model response before publication.')
         : metrics?.model_calls === 0
@@ -162,7 +175,7 @@ export function summarizeRun(task: Task | null) {
       taskOutcome:
         task.result?.mode === 'demo' ? t('Demo · Not assessed') : t('Awaiting acceptance'),
       taskEvidence: t('No independent task acceptance recorded.'),
-      action: metrics ? t('No rejection recorded') : t('Not recorded'),
+      action: metrics?.checks ? t('No rejection recorded') : t('Not recorded'),
       outputTitle: t('No text output'),
     }
   }

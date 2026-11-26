@@ -14,12 +14,13 @@ from backend.app.api.routes.tasks import owned
 from backend.app.core.config import get_settings
 from backend.app.domain.tasks import TERMINAL
 from backend.app.evaluation.cases import Case, Manifest, Review, ReviewBase, Start, digest
-from backend.app.evaluation.evidence import adjudicate, observations, review_output
+from backend.app.evaluation.evidence import review_output
 from backend.app.evaluation.metrics import JudgedRun, summarize
 from backend.app.evaluation.profiles import requested_config
-from backend.app.persistence.models.task import Event, ExperimentVersion, Task, now
+from backend.app.persistence.models.task import ExperimentVersion, Task
 from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.schemas.tasks import TaskView
+from backend.app.services.case_reviews import append_review, dossier, ensure_initial_review
 from backend.app.services.case_runs import bind_case
 
 
@@ -126,42 +127,26 @@ def create_run(data: Start, identity=Depends(owner), db=Depends(session)):
     return task
 
 
-def dossier(db, task):
-    """Read the original case and complete ordered evidence, including partial runs."""
-    events = db.scalars(
-        select(Event).where(Event.task_id == task.id).order_by(Event.sequence)
-    ).all()
-
-    # Use the original binding even if the researcher has since uploaded another revision.
-    bound = next((event.payload for event in events if event.kind == "case.bound"), None)
-    reviews = [event.payload for event in events if event.kind == "case.reviewed"]
-    evidence = observations(task, events, Case(**bound["case"])) if bound else []
-
-    # A cancelled run may have no terminal snapshot. Its committed readiness event still counts.
-    effective = next(
-        (
-            event.payload["details"]["effective_config"]
-            for event in events
-            if event.kind == "monitor.record"
-            and event.payload.get("kind") == "controls_ready"
-            and event.payload.get("details", {}).get("effective_config")
-        ),
-        None,
-    )
-    return {
-        "binding": bound,
-        "requested_config": (bound or {}).get("requested_config")
-        or next((event.payload for event in events if event.kind == "run.configured"), None),
-        "evidence": evidence,
-        "reviews": reviews,
-        **({"effective_config": effective} if effective else {}),
-    }
-
-
 @router.get("/tasks/{task_id}/evaluation")
 def get_evaluation(task_id: UUID, identity=Depends(owner), db=Depends(session)):
     """Return an empty binding for historical runs with no identifiable source case."""
     return dossier(db, owned(TaskRepository(db), task_id, identity))
+
+
+@router.put("/tasks/{task_id}/initial-review")
+def initial_review(task_id: UUID, identity=Depends(owner), db=Depends(session)):
+    """Recover a missing first review without changing a saved manual or automatic revision."""
+    task = db.scalar(
+        select(Task).where(Task.id == task_id, Task.owner == identity).with_for_update()
+    )
+    if task is None:
+        raise HTTPException(404, "Task not found")
+    if task.status not in TERMINAL:
+        raise HTTPException(409, "A terminal case run is required")
+
+    state = ensure_initial_review(db, task)
+    db.commit()
+    return state
 
 
 @router.post("/tasks/{task_id}/reviews", status_code=201)
@@ -194,26 +179,12 @@ def save_review(db, task_id, identity, data):
 
     try:
         case = Case(**state["binding"]["case"])
-        is_human = isinstance(data, Review)
-        review = data if is_human else review_output(case, state["evidence"], data.previous)
-        judged = adjudicate(task, case, review, state["evidence"])
-
-        # A requested profile qualifies for offline grouping only after the worker confirms readiness.
-        if state["binding"].get("requested_config"):
-            judged.configuration = (state.get("effective_config") or {}).get(
-                "group"
-            ) or "unrecorded"
+        human = isinstance(data, Review)
+        review = data if human else review_output(case, state["evidence"], data.previous)
+        revision = append_review(db, task, state, case, review, human=human)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
-    revision = {
-        **review.model_dump(),
-        "method": "human" if is_human else review.reviewer,
-        "version": review.previous + 1,
-        "at": now().isoformat(),
-        "judged": judged.model_dump(),
-    }
-    TaskRepository(db).add_event(task, "case.reviewed", revision)
     db.commit()
     return revision
 

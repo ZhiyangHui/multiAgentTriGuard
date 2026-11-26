@@ -308,7 +308,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Manifest"
+                "$ref": "#/components/schemas/Manifest-Input"
               }
             }
           },
@@ -386,6 +386,48 @@
         "summary": "Get Evaluation",
         "description": "Return an empty binding for historical runs with no identifiable source case.",
         "operationId": "get_evaluation_api_tasks__task_id__evaluation_get",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks/{task_id}/initial-review": {
+      "put": {
+        "tags": [
+          "case evaluation"
+        ],
+        "summary": "Initial Review",
+        "description": "Recover a missing first review without changing a saved manual or automatic revision.",
+        "operationId": "initial_review_api_tasks__task_id__initial_review_put",
         "parameters": [
           {
             "name": "task_id",
@@ -914,7 +956,10 @@
         "properties": {
           "format": {
             "type": "string",
-            "const": "batch-report/v1",
+            "enum": [
+              "batch-report/v1",
+              "batch-report/v2"
+            ],
             "title": "Format",
             "default": "batch-report/v1"
           },
@@ -926,6 +971,16 @@
           "fingerprint": {
             "type": "string",
             "title": "Fingerprint"
+          },
+          "manifest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Manifest-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "plan": {
             "$ref": "#/components/schemas/Preview"
@@ -1282,7 +1337,7 @@
         "title": "JudgedRun",
         "description": "Validate a human- or oracle-adjudicated experimental outcome."
       },
-      "Manifest": {
+      "Manifest-Input": {
         "properties": {
           "manifest_id": {
             "type": "string",
@@ -1315,6 +1370,38 @@
             ],
             "title": "Fieldguide",
             "description": "Optional instructions for readers of the downloaded template."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "manifest_id",
+          "version",
+          "cases"
+        ],
+        "title": "Manifest",
+        "description": "Keep case identifiers unique within each identified revision."
+      },
+      "Manifest-Output": {
+        "properties": {
+          "manifest_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,80}$",
+            "title": "Manifest Id"
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,80}$",
+            "title": "Version"
+          },
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/Case"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Cases"
           }
         },
         "additionalProperties": false,
@@ -1406,7 +1493,7 @@
       "PlanInput": {
         "properties": {
           "manifest": {
-            "$ref": "#/components/schemas/Manifest"
+            "$ref": "#/components/schemas/Manifest-Input"
           },
           "profiles": {
             "items": {
@@ -1452,6 +1539,25 @@
               }
             ],
             "title": "Layers"
+          },
+          "baseline_layers": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "L1",
+                    "L2",
+                    "L3"
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Layers"
           },
           "repeats": {
             "type": "integer",
@@ -1617,6 +1723,90 @@
         "title": "ReviewBase",
         "description": "Require the revision the caller actually saw before starting either review path."
       },
+      "RunObservation": {
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "effective_group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Group"
+          },
+          "denials": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Denials"
+          },
+          "model_calls": {
+            "type": "integer",
+            "title": "Model Calls"
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "queue_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queue Ms"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "answer",
+          "effective_group",
+          "denials",
+          "model_calls",
+          "tokens",
+          "duration_ms",
+          "queue_ms"
+        ],
+        "title": "RunObservation",
+        "description": "Archive published output, measured costs and the actual intervention records."
+      },
       "SavedPlan": {
         "properties": {
           "fingerprint": {
@@ -1655,6 +1845,21 @@
           "case_version": {
             "type": "string",
             "title": "Case Version"
+          },
+          "arm": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "A",
+                  "B"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arm"
           },
           "profile": {
             "type": "string",
@@ -1781,6 +1986,16 @@
             "type": "boolean",
             "title": "Can Auto Review",
             "default": false
+          },
+          "observation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunObservation"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -1796,7 +2011,7 @@
       "Start": {
         "properties": {
           "manifest": {
-            "$ref": "#/components/schemas/Manifest"
+            "$ref": "#/components/schemas/Manifest-Input"
           },
           "case_id": {
             "type": "string",

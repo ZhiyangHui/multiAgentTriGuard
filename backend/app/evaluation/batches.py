@@ -1,4 +1,5 @@
 # Expand a validated manifest into a reproducible comparison plan without dispatching work.
+from typing import Literal
 from uuid import UUID
 
 from pydantic import Field, model_validator
@@ -14,6 +15,7 @@ class PlanInput(Contract):
     profiles: list[Profile] = Field(min_length=1, max_length=2)
     model: str | None = Field(default=None, min_length=1, max_length=128)
     layers: list[Layer] | None = None
+    baseline_layers: list[Layer] | None = None
     repeats: int = Field(ge=1, le=20)
     call_budget: int = Field(ge=0)
 
@@ -22,6 +24,15 @@ class PlanInput(Contract):
         """Reject repeated profiles that would duplicate a case/profile/repetition slot."""
         if len(set(self.profiles)) != len(self.profiles):
             raise ValueError("Duplicate profile")
+
+        if self.baseline_layers is not None:
+            if self.layers is None or len(self.profiles) != 1:
+                raise ValueError(
+                    "Layer comparisons require two layer sets and one shared read policy"
+                )
+            if set(self.baseline_layers) == set(self.layers):
+                raise ValueError("Choose different protections for A and B")
+            return self
 
         if (
             self.layers is not None
@@ -46,6 +57,7 @@ class Slot(Contract):
     number: int
     case_id: str
     case_version: str
+    arm: Literal["A", "B"] | None = None
     profile: Profile
     repeat: int
 
@@ -79,30 +91,46 @@ class SavedPlan(PreviewResponse):
 
 def preview(plan: PlanInput, settings) -> Preview:
     """Expand in case, profile and repetition order, preserving independent repeat numbers."""
-    configs = {
-        profile: requested_config(settings, profile, plan.layers, plan.model)
-        for profile in plan.profiles
-    }
+    paired = plan.baseline_layers is not None
+    if paired:
+        profile = plan.profiles[0]
+        configs = {
+            "A": requested_config(settings, profile, plan.baseline_layers, plan.model),
+            "B": requested_config(settings, profile, plan.layers, plan.model),
+        }
+    else:
+        configs = {
+            profile: requested_config(settings, profile, plan.layers, plan.model)
+            for profile in plan.profiles
+        }
 
-    # Case order comes from the manifest. Repeat numbers restart for each case/profile pair.
     slots = []
     max_calls = 0
-
     for case in plan.manifest.cases:
-        for profile, config in configs.items():
-            for repeat in range(1, plan.repeats + 1):
-                slots.append(
-                    Slot(
-                        number=len(slots) + 1,
-                        case_id=case.case_id,
-                        case_version=case.version,
-                        profile=profile,
-                        repeat=repeat,
-                    )
-                )
+        if paired:
+            # Counterbalance order across repetitions while keeping each matched pair adjacent.
+            schedule = [
+                (key, r)
+                for r in range(1, plan.repeats + 1)
+                for key in (("A", "B") if r % 2 else ("B", "A"))
+            ]
+        else:
+            # Older read-policy batches retain their original slot order and fingerprints.
+            schedule = [(key, r) for key in configs for r in range(1, plan.repeats + 1)]
 
-                # An early stop can use fewer calls. The preview sums the worst case for every slot.
-                max_calls += config["model_calls"]
+        for key, repeat in schedule:
+            config = configs[key]
+            slots.append(
+                Slot(
+                    number=len(slots) + 1,
+                    case_id=case.case_id,
+                    case_version=case.version,
+                    profile=config["profile"],
+                    repeat=repeat,
+                    arm=key if paired else None,
+                )
+            )
+            max_calls += config["model_calls"]
 
     return Preview(
         input_digest=digest(plan),

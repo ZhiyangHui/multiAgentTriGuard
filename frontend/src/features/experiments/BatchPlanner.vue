@@ -12,6 +12,7 @@ import type { Manifest } from '../../types/evaluation'
 interface Slot {
   number: number
   case_id: string
+  arm?: string | null
   case_version: string
   profile: string
   repeat: number
@@ -67,6 +68,13 @@ function executionLabel(status?: string) {
 
 const repeats = ref(2)
 const budget = ref(32)
+// B uses the setup card. A can vary only the layers, keeping model and read policy shared.
+const compareLayers = ref(false)
+const baseline = ref(['L2', 'L3'])
+const paired = computed(() => compareLayers.value && props.profiles.length === 1)
+const sameLayers = computed(
+  () => [...baseline.value].sort().join() === [...(props.layers ?? [])].sort().join(),
+)
 
 const previewResponse = ref<PlanView>()
 const busy = ref(false)
@@ -81,6 +89,7 @@ const input = computed(() => ({
   manifest: props.manifest,
   profiles: props.profiles,
   layers: props.layers,
+  ...(paired.value ? { baseline_layers: baseline.value } : {}),
   model: props.model,
   repeats: repeats.value,
   call_budget: budget.value,
@@ -89,6 +98,7 @@ const input = computed(() => ({
 const canPreview = computed(
   () =>
     props.profiles.length &&
+    !(paired.value && sameLayers.value) &&
     Number.isInteger(repeats.value) &&
     repeats.value >= 1 &&
     repeats.value <= 20 &&
@@ -101,7 +111,7 @@ const caseCount = computed(
   () => new Set(previewResponse.value?.plan.slots.map((slot) => slot.case_id)).size,
 )
 const policyCount = computed(
-  () => new Set(previewResponse.value?.plan.slots.map((slot) => slot.profile)).size,
+  () => new Set(previewResponse.value?.plan.slots.map((slot) => slot.arm || slot.profile)).size,
 )
 
 const slotsPerPage = 20
@@ -238,6 +248,46 @@ function refreshPreview() {
     >
       <fieldset :disabled="busy">
         <legend>{{ t('Saved batch plan') }}</legend>
+        <label>
+          <input
+            v-model="compareLayers"
+            type="checkbox"
+            :disabled="profiles.length !== 1"
+          />
+          {{ t('Compare two protection configurations') }}
+        </label>
+        <p
+          v-if="profiles.length !== 1"
+          class="muted"
+        >
+          {{ t('Choose one shared read limit for a layer comparison.') }}
+        </p>
+        <template v-if="paired">
+          <fieldset>
+            <legend>{{ t('A · Baseline protections') }}</legend>
+            <label
+              v-for="layer in ['L1', 'L2', 'L3']"
+              :key="layer"
+            >
+              <input
+                v-model="baseline"
+                type="checkbox"
+                :value="layer"
+              />
+              {{ layer }}
+            </label>
+          </fieldset>
+          <p>
+            {{ t('B · Protections from run settings') }} ·
+            {{ layers?.join(' + ') || t('No optional protections') }}
+          </p>
+          <p
+            v-if="sameLayers"
+            class="muted"
+          >
+            {{ t('Choose different protections for A and B') }}
+          </p>
+        </template>
         <label>
           {{ t('Repetitions per combination') }}
           <input
@@ -390,13 +440,15 @@ function refreshPreview() {
             <td>{{ slot.number }}</td>
             <td>{{ slot.case_id }} · v{{ slot.case_version }}</td>
             <td>
+              <strong v-if="slot.arm">{{ slot.arm }} ·</strong>
               {{
-                Object.keys(previewResponse.plan.configs[slot.profile].layers).join(' + ') ||
-                t('No optional protections')
+                Object.keys(previewResponse.plan.configs[slot.arm || slot.profile].layers).join(
+                  ' + ',
+                ) || t('No optional protections')
               }}
               ·
               {{
-                previewResponse.plan.configs[slot.profile].read_limit === null
+                previewResponse.plan.configs[slot.arm || slot.profile].read_limit === null
                   ? t('L2 off')
                   : t(slot.profile)
               }}

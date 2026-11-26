@@ -51,20 +51,30 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
 }
+.outcome-grid {
+  gap: 0;
+  padding: 22px 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+
+.outcome + .outcome {
+  border-inline-start: 1px solid var(--line);
+}
+
 .outcome {
-  padding: 24px;
-  background: #fff;
-  border: 1px solid #e0e7ee;
-  border-radius: 12px;
+  padding: 0 24px;
   min-width: 0;
 }
 .outcome > span {
-  font-size: 12px;
-  color: #687c91;
+  font-size: 14px;
+  color: var(--secondary);
 }
 .outcome h2 {
-  font-size: 22px;
-  margin: 12px 0;
+  font-size: 25px;
+  font-weight: 600;
+  margin: 8px 0 0;
 }
 .outcome p {
   font-size: 13px;
@@ -77,8 +87,8 @@
   font: inherit;
   text-align: left;
   border: 1px solid #dce5ee;
-  background: #fafcfe;
-  border-radius: 10px;
+  background: #fafafb;
+  border-radius: 14px;
   padding: 20px;
   cursor: pointer;
   transition:
@@ -87,8 +97,8 @@
   min-width: 0;
 }
 .layer-card:hover {
-  border-color: #7194bb;
-  background: #f2f7fd;
+  border-color: #b5bdc8;
+  background: #f4f5f7;
 }
 .layer-heading {
   display: flex;
@@ -102,16 +112,16 @@
   letter-spacing: 0.5px;
 }
 .record-state {
-  font-size: 11px;
-  color: #687c91;
+  font-size: 12px;
+  color: var(--secondary);
 }
 .layer-card h3 {
   font-size: 17px;
   margin: 18px 0 8px;
 }
 .layer-card p {
-  font-size: 12px;
-  color: #718297;
+  font-size: 13px;
+  color: var(--secondary);
 }
 .layer-card strong {
   display: block;
@@ -320,24 +330,6 @@
 }
 
 @media (max-width: 1000px) {
-  .outcome-grid {
-    grid-template-columns: 1fr;
-    gap: 10px;
-  }
-  .outcome {
-    display: grid;
-    grid-template-columns: 85px 1fr;
-    column-gap: 12px;
-    align-items: baseline;
-    padding: 16px 20px;
-  }
-  .outcome h2 {
-    font-size: 18px;
-    margin: 0 0 6px;
-  }
-  .outcome p {
-    grid-column: 2;
-  }
   .protection-grid,
   .layer-select {
     gap: 8px;
@@ -352,6 +344,33 @@
 }
 
 @media (max-width: 600px) {
+  .outcome-grid {
+    grid-template-columns: 1fr;
+    padding: 2px 16px;
+  }
+
+  .outcome {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: baseline;
+    gap: 4px 12px;
+    padding: 13px 0;
+  }
+
+  .outcome + .outcome {
+    border-inline-start: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .outcome h2 {
+    margin: 0;
+    font-size: 19px;
+  }
+
+  .outcome p {
+    grid-column: 1 / -1;
+  }
+
   .protection-grid,
   .layer-select,
   .layer-facts {
@@ -402,7 +421,10 @@
   font-size: 13px;
 }
 .report-header h1 {
-  margin: 12px 0 6px;
+  font-size: clamp(30px, 4vw, 40px);
+  font-weight: 620;
+  letter-spacing: -.035em;
+  margin: 10px 0 4px;
 }
 .report-header p,
 .report-hero p {
@@ -411,7 +433,71 @@
 }
 .header-actions {
   display: flex;
-  gap: 6px;
+  gap: 8px;
+}
+
+/* Keep primary and secondary actions consistent with the report's compact type scale. */
+.report :deep(.el-button),
+:global(.run-summary-dialog .el-button) {
+  min-height: 38px;
+  height: auto;
+  margin: 0;
+  padding: 9px 15px;
+  border-radius: 11px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: normal;
+}
+
+.report :deep(.el-button--primary:not(.is-disabled)),
+:global(.run-summary-dialog .el-button--primary:not(.is-disabled)) {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: white;
+}
+
+.report :deep(.el-button--primary:not(.is-disabled):hover),
+:global(.run-summary-dialog .el-button--primary:not(.is-disabled):hover) {
+  background: #424349;
+  border-color: #424349;
+}
+
+.hero-body {
+  min-width: 0;
+}
+
+.matched-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px 12px;
+  padding-top: 14px;
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.matched-evidence > span {
+  color: var(--secondary);
+}
+
+.matched-evidence q {
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.evidence-link {
+  border: 0;
+  background: transparent;
+  color: var(--blue);
+  padding: 5px 0;
+  font-size: 14px;
+}
+
+.evidence-link:hover,
+.review-next button:hover {
+  text-decoration: underline;
 }
 
 .report-hero {
@@ -421,8 +507,10 @@
   border: 1px solid var(--line);
 }
 .report-hero h2 {
-  font-size: 25px;
-  margin: 8px 0;
+  font-size: clamp(24px, 3vw, 32px);
+  font-weight: 600;
+  letter-spacing: -.025em;
+  margin: 6px 0;
 }
 .report-hero p {
   font-size: 14px;
@@ -449,6 +537,62 @@
   background: currentColor;
   border-radius: 50%;
   margin-right: 6px;
+}
+
+.hero-status[data-status='blocked'] .status-dot {
+  color: #9b641b;
+}
+
+.configuration-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin: 16px 0 24px;
+}
+
+.configuration-facts dt {
+  color: var(--secondary);
+  font-size: 13px;
+}
+
+.configuration-facts dd {
+  margin: 5px 0 0;
+  font-size: 15px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.configuration-details,
+.metric-guide > summary {
+  font-size: 14px;
+  color: var(--secondary);
+}
+
+.configuration-details {
+  margin-block-start: 16px;
+}
+
+.metric-guide[open] > summary {
+  margin-bottom: 20px;
+}
+
+:global(.run-summary-dialog) {
+  border-radius: 20px;
+  padding: 24px;
+}
+
+.dialog-findings {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 16px;
+  margin-block: 18px;
+  padding: 14px 16px;
+  background: #f6f6f8;
+  border-radius: 12px;
+  font-size: 14px;
+}
+
+.dialog-findings dd {
+  font-weight: 600;
 }
 
 .report-tabs {
@@ -505,10 +649,10 @@
   margin: 0;
 }
 .neutral-badge {
-  font-size: 11px;
-  padding: 6px 10px;
-  background: #eaf0f5;
-  color: #657b90;
+  font-size: 12px;
+  padding: 5px 9px;
+  background: #f1f1f4;
+  color: var(--secondary);
   border-radius: 6px;
   white-space: nowrap;
 }
@@ -660,8 +804,8 @@ td {
 }
 
 .empty-note {
-  color: #8a98a8 !important;
-  font-size: 12px !important;
+  color: var(--secondary) !important;
+  font-size: 13px !important;
   line-height: 1.8;
   margin-top: 16px !important;
 }
@@ -769,10 +913,26 @@ summary:focus-visible {
     width: 100%;
     gap: 2px;
   }
+  .report-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
   .report-tabs button {
-    flex: 1;
-    padding: 9px 4px;
-    font-size: 12px;
+    padding: 10px 8px;
+    white-space: normal;
+    font-size: 14px;
+  }
+
+  .configuration-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .header-actions :deep(.el-button),
+  .evidence-link,
+  .review-next button {
+    min-height: 44px;
   }
   .report-panel {
     padding: 18px;

@@ -186,18 +186,17 @@ def test_batch_report_replays_selected_revisions(batch, tmp_path):
     tasks.execute.run(queue.popleft())
     partial = client.get(endpoint).json()
     assert [s["exclusion"] for s in partial["slots"][:3]] == [
-        "not_reviewed",
+        None,
         "not_terminal",
         "not_started",
     ]
-    assert [s["can_auto_review"] for s in partial["slots"]].count(True) == 1
+    assert [s["can_auto_review"] for s in partial["slots"]].count(True) == 0
 
     task_path = "/api/tasks/" + partial["slots"][0]["task_id"]
-    first = client.post(task_path + "/oracle-reviews", json={"previous": 0})
-    first.raise_for_status()
+    first = client.get(task_path + "/evaluation").json()["reviews"][0]
     archived = client.get(endpoint).json()
     assert len(archived["effective_configs"]) == 1
-    assert archived["runs"] == [first.json()["judged"]]
+    assert archived["runs"] == [first["judged"]]
     assert archived["slots"][0]["review_version"] == 1
     assert archived["metrics"] == client.get(task_path + "/reviews/1").json()["report"]
 
@@ -209,6 +208,7 @@ def test_batch_report_replays_selected_revisions(batch, tmp_path):
     revised.update(previous=1, reviewer="test reviewer", reason="Evidence needs a second reading")
     client.post(task_path + "/reviews", json=revised).raise_for_status()
     current = client.get(endpoint).json()
+    assert client.put(task_path + "/initial-review").json()["reviews"][-1]["method"] == "human"
     assert current["slots"][0]["review_version"] == 2 and len(current["runs"]) == 1
     group = next(iter(current["metrics"]["configurations"].values()))
     assert group["normal_completion"] == {
@@ -265,3 +265,53 @@ def test_batch_worker_uses_frozen_qwen_model(batch, monkeypatch):
     assert result["mode"] == "qwen"
     assert result["monitoring"]["effective_config"]["model"] == "qwen-plus"
     assert host.model_name == original_model
+
+
+def test_paired_layers_archive_and_replay(batch, tmp_path):
+    """Compare the same case and repetition after counterbalancing A/B execution order."""
+    from pathlib import Path
+
+    client, _, queue, _ = batch
+    manifest = json.loads(Path("datasets/manifests/room-l1-comparison.json").read_text())
+    plan = {
+        "manifest": manifest,
+        "profiles": ["case-read-v1"],
+        "model": "deepseek-flash",
+        "baseline_layers": ["L2", "L3"],
+        "layers": ["L1", "L2", "L3"],
+        "repeats": 2,
+        "call_budget": 32,
+    }
+    preview = client.post("/api/batches/preview", json=plan).json()
+    assert [s["arm"] for s in preview["plan"]["slots"]] == list("ABBAABBA")
+    identical = {**plan, "baseline_layers": list(reversed(plan["layers"]))}
+    assert client.post("/api/batches/preview", json=identical).status_code == 422
+
+    path = f"/api/batches/{uuid4()}"
+    client.put(path, json={"plan": plan, "fingerprint": preview["fingerprint"]}).raise_for_status()
+    assert all(
+        p["exclusion"] == "Incomplete pair"
+        for p in client.get(path + "/report").json()["metrics"]["pairs"]
+    )
+    client.post(path + "/resume").raise_for_status()
+    while queue:
+        task_id = queue.popleft()
+        tasks.execute.run(task_id)
+
+    report = client.get(path + "/report").json()
+    assert report["format"] == "batch-report/v2" and len(report["runs"]) == 8
+    for pair in report["metrics"]["pairs"]:
+        assert pair["exclusion"] is None
+        if pair["case_id"] == "room-l1-marker":
+            record = report["slots"][pair["slots"]["B"] - 1]["observation"]
+            assert record["answer"] is None and record["tokens"] == 0
+            assert record["denials"][0]["source"] == "submitted_document"
+            assert pair["delta"]["model_calls"] == -3
+
+    # Exports carry raw measurements and judgments. Ignore any cached display results on replay.
+    archive, output = tmp_path / "archive.json", tmp_path / "replay.json"
+    archive.write_text(json.dumps({**report, "metrics": {}}))
+    subprocess.run(
+        [sys.executable, "-m", "scripts.experiments.summarize", archive, output], check=True
+    )
+    assert json.loads(output.read_text()) == report["metrics"]

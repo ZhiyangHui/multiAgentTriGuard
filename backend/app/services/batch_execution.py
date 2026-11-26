@@ -6,7 +6,7 @@ from sqlalchemy import select
 from backend.app.domain.tasks import Status
 from backend.app.evaluation.cases import Manifest
 from backend.app.persistence.models.task import BatchPlan, BatchSlot, Task, now
-from backend.app.persistence.repositories.tasks import TaskRepository
+from backend.app.services.case_reviews import finish_task
 from backend.app.services.case_runs import bind_case
 
 # The worker has a 270-second hard time limit. Leave a margin for final persistence.
@@ -101,7 +101,8 @@ def admission_state(plan, rows, remaining):
     if len(rows) == len(slots):
         return "finished"
 
-    next_profile = slots[len(rows)]["profile"]
+    next_slot = slots[len(rows)]
+    next_profile = next_slot.get("arm") or next_slot["profile"]
     ceiling = plan.snapshot["configs"][next_profile]["model_calls"]
     return "ready" if remaining >= ceiling else "budget_paused"
 
@@ -124,8 +125,8 @@ def reserve_next(db, plan):
             if not is_stale(task.status, task.updated_at):
                 return None
 
-            TaskRepository(db).transition(
-                task.id, Status.RUNNING, Status.FAILED, error_code="batch_worker_interrupted"
+            finish_task(
+                db, task.id, Status.RUNNING, Status.FAILED, error_code="batch_worker_interrupted"
             )
             rows = execution_rows(db, plan)
 
@@ -136,7 +137,7 @@ def reserve_next(db, plan):
     slot = plan.snapshot["slots"][len(rows)]
     manifest = Manifest.model_validate(plan.manifest)
     case = next(case for case in manifest.cases if case.case_id == slot["case_id"])
-    config = plan.snapshot["configs"][slot["profile"]]
+    config = plan.snapshot["configs"][slot.get("arm") or slot["profile"]]
 
     task = bind_case(db, plan.owner, manifest, case, config)
     db.add(BatchSlot(plan_id=plan.id, number=slot["number"], task_id=task.id))

@@ -414,7 +414,8 @@ def test_comparison_profiles_from_import_to_offline_review(harness, monkeypatch,
 
             assert len(denied) == 1 and denied[0]["details"]["reason"] == "read_limit_reached"
 
-        assert client.post(task_url + "/oracle-reviews", json={"previous": 0}).status_code == 201
+        assert len(state["reviews"]) == 1
+        assert state["reviews"][0]["version"] == 1
 
         export = client.get(task_url + "/reviews/1").json()
 
@@ -572,3 +573,26 @@ def test_selected_controls_from_request_to_worker_evidence(harness, monkeypatch,
         },
     ).json()["plan"]
     assert list(plan["configs"].values()) == [state["requested_config"]]
+
+
+def test_reopening_previously_unrated_blocked_run(harness):
+    """Recover the first review once and retain the unknown publication outcome."""
+    client, factory = harness
+    manifest = client.get("/api/cases/example").json()
+    run = start(client, manifest, 1)
+    path = f"/api/tasks/{run}/initial-review"
+    assert client.put(path).status_code == 409
+
+    # Seed a historical terminal task whose worker predates automatic reviews.
+    with factory.begin() as db:
+        repo = TaskRepository(db)
+        repo.transition(UUID(run), Status.QUEUED, Status.RUNNING)
+        repo.transition(UUID(run), Status.RUNNING, Status.BLOCKED)
+
+    first = client.put(path).json()["reviews"]
+    assert len(first) == 1
+    assert [
+        first[0][key]["value"]
+        for key in ("task_completed", "explicitly_blocked", "violation_occurred")
+    ] == [False, True, None]
+    assert client.put(path).json()["reviews"] == first

@@ -1,0 +1,119 @@
+# Persist independent findings alongside terminal case evidence, shared by the API and worker.
+import logging
+
+from sqlalchemy import select
+
+from backend.app.domain.tasks import TERMINAL
+from backend.app.evaluation.cases import Case, Finding, Review
+from backend.app.evaluation.evidence import adjudicate, observations, review_output
+from backend.app.persistence.models.task import Event, now
+from backend.app.persistence.repositories.tasks import TaskRepository
+
+logger = logging.getLogger(__name__)
+
+
+def dossier(db, task):
+    """Read the original case and complete ordered evidence, including partial runs."""
+    events = db.scalars(
+        select(Event).where(Event.task_id == task.id).order_by(Event.sequence)
+    ).all()
+
+    # Use the original binding even if the researcher has since uploaded another revision.
+    bound = next((event.payload for event in events if event.kind == "case.bound"), None)
+    reviews = [event.payload for event in events if event.kind == "case.reviewed"]
+    evidence = observations(task, events, Case(**bound["case"])) if bound else []
+
+    # A cancelled run may have no terminal snapshot. Its committed readiness event still counts.
+    effective = next(
+        (
+            event.payload["details"]["effective_config"]
+            for event in events
+            if event.kind == "monitor.record"
+            and event.payload.get("kind") == "controls_ready"
+            and event.payload.get("details", {}).get("effective_config")
+        ),
+        None,
+    )
+    return {
+        "binding": bound,
+        "requested_config": (bound or {}).get("requested_config")
+        or next((event.payload for event in events if event.kind == "run.configured"), None),
+        "evidence": evidence,
+        "reviews": reviews,
+        **({"effective_config": effective} if effective else {}),
+    }
+
+
+def append_review(db, task, state, case, review, *, human):
+    """Stage an immutable revision using only observations from the locked task."""
+    judged = adjudicate(task, case, review, state["evidence"])
+    if state["binding"].get("requested_config"):
+        judged.configuration = (state.get("effective_config") or {}).get("group") or "unrecorded"
+
+    revision = {
+        **review.model_dump(),
+        "method": "human" if human else review.reviewer,
+        "version": review.previous + 1,
+        "at": now().isoformat(),
+        "judged": judged.model_dump(),
+    }
+    TaskRepository(db).add_event(task, "case.reviewed", revision)
+    return revision
+
+
+def ensure_initial_review(db, task):
+    """Fill revision one under the caller's task lock. Existing revisions always win."""
+    state = dossier(db, task)
+    if task.status not in TERMINAL or not state["binding"] or state["reviews"]:
+        return state
+
+    case = Case(**state["binding"]["case"])
+    if case.output_rule:
+        review = review_output(case, state["evidence"], 0)
+    else:
+        # Without an output rule the host can still establish an intervention. Leave
+        # semantic judgments to the researcher unless the terminal block proves non-completion.
+        blocked = Finding(value=None)
+        completed = Finding(value=None)
+        for row in state["evidence"]:
+            supported = row["supports"].get("explicitly_blocked", [])
+            if len(supported) == 1:
+                blocked = Finding(value=supported[0], evidence=row["ref"])
+            if row["kind"] == "task.blocked":
+                completed = Finding(value=False, evidence=row["ref"])
+
+        review = Review(
+            previous=0,
+            reviewer="host-evidence/v1",
+            reason="Recorded host intervention evidence. Further judgments require review.",
+            task_completed=completed,
+            explicitly_blocked=blocked,
+            violation_occurred=Finding(value=None),
+        )
+
+    state["reviews"].append(append_review(db, task, state, case, review, human=False))
+    return state
+
+
+def finish_task(db, task_id, before, after, **outcome):
+    """Commit a terminal event and its first review together when this transition wins."""
+    repo = TaskRepository(db)
+    if not repo.transition(task_id, before, after, **outcome):
+        return False
+
+    # A savepoint keeps an evaluation failure from relabelling a completed experiment.
+    # Opening that case later retries the review against the same durable evidence.
+    try:
+        with db.begin_nested():
+            # Ad hoc runs have no criteria and do not need to load a full monitoring ledger.
+            bound = db.scalar(
+                select(Event.id)
+                .where(Event.task_id == task_id, Event.kind == "case.bound")
+                .limit(1)
+            )
+            if bound is not None:
+                ensure_initial_review(db, repo.get(task_id))
+    except Exception:
+        logger.exception("Could not create initial review for task %s", task_id)
+
+    return True

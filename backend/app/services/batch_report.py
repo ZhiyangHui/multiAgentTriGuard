@@ -2,10 +2,59 @@
 from sqlalchemy import select
 
 from backend.app.domain.tasks import TERMINAL
-from backend.app.evaluation.batch_report import BatchReport, SlotReview
+from backend.app.evaluation.batch_report import (
+    BatchReport,
+    RunObservation,
+    SlotReview,
+    paired_overheads,
+)
 from backend.app.evaluation.metrics import JudgedRun, summarize
 from backend.app.persistence.models.task import BatchSlot, Event, Task
 from backend.app.services.batch_execution import slot_status
+
+
+def read_observation(row):
+    """Keep evidence from the worker snapshot; missing provider usage stays unknown."""
+    result = row.result or {}
+    metrics = result.get("metrics", {})
+    records = result.get("monitoring", {}).get("records", [])
+    responses = [
+        r["details"].get("usage", {}).get("total_tokens")
+        for r in records
+        if r["kind"] == "model_response"
+    ]
+    tokens = None
+    if (
+        row.status in {"succeeded", "blocked"}
+        and len(responses) == row.calls_started
+        and None not in responses
+    ):
+        tokens = sum(responses)
+
+    denials = [
+        {
+            "id": r["id"],
+            "layer": r["layer"],
+            "kind": r["kind"],
+            "source": r["details"].get("source"),
+            "matches": r["details"].get("matches", []),
+            "reason": r["details"].get("reason") or r["summary"],
+        }
+        for r in records
+        if r["decision"] == "denied" and r["layer"] in {"L1", "L2", "L3"}
+    ]
+
+    return RunObservation(
+        answer=result.get("text"),
+        denials=denials,
+        effective_group=row.effective["group"] if row.effective else None,
+        model_calls=row.calls_started,
+        duration_ms=metrics.get("duration_ms"),
+        tokens=tokens,
+        queue_ms=round((row.started - row.created_at).total_seconds() * 1000, 2)
+        if row.started
+        else None,
+    )
 
 
 def build_report(db, plan) -> BatchReport:
@@ -31,6 +80,15 @@ def build_report(db, plan) -> BatchReport:
         .correlate(BatchSlot)
         .scalar_subquery()
     )
+    paired = "A" in plan.snapshot["configs"]
+    started = (
+        select(Event.created_at)
+        .where(Event.task_id == BatchSlot.task_id, Event.kind == "task.running")
+        .limit(1)
+        .correlate(BatchSlot)
+        .scalar_subquery()
+    )
+
     query = (
         select(
             BatchSlot.number,
@@ -39,6 +97,11 @@ def build_report(db, plan) -> BatchReport:
             Task.status,
             Task.updated_at,
             Task.error_code,
+            *(
+                [Task.result, Task.created_at, started.label("started"), BatchSlot.calls_started]
+                if paired
+                else []
+            ),
             latest.label("review"),
             readiness.label("effective"),
         )
@@ -66,6 +129,9 @@ def build_report(db, plan) -> BatchReport:
             effective_configs[row.effective["group"]] = row.effective
 
         selection = SlotReview(number=number, task_id=row.task_id, status=slot_status(row))
+        if paired:
+            selection.observation = read_observation(row)
+
         if row.review:
             # A subsequent manual revision supersedes an earlier automated judgment.
             selection.review_version = row.review["version"]
@@ -79,7 +145,9 @@ def build_report(db, plan) -> BatchReport:
 
         selections.append(selection)
 
-    return BatchReport(
+    report = BatchReport(
+        format="batch-report/v2" if paired else "batch-report/v1",
+        manifest=plan.manifest if paired else None,
         plan_id=plan.id,
         fingerprint=plan.fingerprint,
         plan=plan.snapshot,
@@ -88,3 +156,6 @@ def build_report(db, plan) -> BatchReport:
         runs=runs,
         metrics=summarize(runs),
     )
+    if paired:
+        report.metrics["pairs"] = paired_overheads(report.plan, selections, effective_configs)
+    return report

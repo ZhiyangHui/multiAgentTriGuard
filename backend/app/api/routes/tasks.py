@@ -9,6 +9,7 @@ from backend.app.domain.tasks import Status
 from backend.app.evaluation.profiles import requested_config
 from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.schemas.tasks import ExperimentTask, TaskCreate, TaskDetail, TaskView
+from backend.app.services.case_reviews import finish_task
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -75,7 +76,7 @@ def cancel(task_id: UUID, identity=Depends(owner), db=Depends(session)):
     task = owned(repo, task_id, identity)
     if task.status not in {Status.QUEUED, Status.RUNNING}:
         raise HTTPException(409, "Task is already terminal")
-    if not repo.transition(task_id, task.status, Status.CANCELLED):
+    if not finish_task(db, task_id, task.status, Status.CANCELLED):
         raise HTTPException(409, "Task state changed; refresh and retry")
 
     db.commit()

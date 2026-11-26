@@ -4,7 +4,7 @@ import { t } from '../../lib/i18n'
 
 // Build labels reactively so switching language updates the open report.
 export const reportTabs = computed(() => [
-  { id: 'overview', name: t('Experiment results') },
+  { id: 'overview', name: t('Overview') },
   { id: 'evidence', name: t('Protection by layer') },
   { id: 'output', name: t('Data and cost') },
   { id: 'metrics', name: t('Review and metrics') },

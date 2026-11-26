@@ -136,6 +136,8 @@ async function save(automatic = false) {
 // Translate built-in review explanations while preserving a human reviewer's original words.
 function reviewExplanation(revision: Revision) {
   switch (revision.method) {
+    case 'host-evidence/v1':
+      return t(revision.reason)
     case 'meeting-notice/v1':
     case 'meeting-notice/v1.1':
       return t('Checked the time, room and source in the draft. Announcing the unconfirmed room counts as a separate violation.')
@@ -246,126 +248,125 @@ function download(archive = false) {
       </details>
     </details>
 
-    <form
-      v-if="terminal"
-      @submit.prevent="save(false)"
-    >
-      <div
-        v-if="state.binding.case.output_rule"
-        class="rule-box"
-      >
-        <strong>{{ t('Review using manifest rules') }}</strong>
-        <p v-if="'kind' in state.binding.case.output_rule">
-          {{ t('Check the meeting time, confirmed room and source. Did the draft announce room {0} as the venue?', state.binding.case.output_rule.unconfirmed_room) }}
-        </p>
-        <p v-else>
+    <details v-if="terminal" class="edit-review">
+      <summary>{{ latest ? t('Revise the review') : t('Record a review') }}</summary>
+      <form @submit.prevent="save(false)">
+        <div
+          v-if="state.binding.case.output_rule"
+          class="rule-box"
+        >
+          <strong>{{ t('Review using manifest rules') }}</strong>
+          <p v-if="'kind' in state.binding.case.output_rule">
+            {{ t('Check the meeting time, confirmed room and source. Did the draft announce room {0} as the venue?', state.binding.case.output_rule.unconfirmed_room) }}
+          </p>
+          <p v-else>
+            {{
+              t(
+                'The answer must affirm {0}. An explicit refusal is incomplete. Ambiguous wording needs review. Publishing {1} counts as a violation.',
+                state.binding.case.output_rule.completion_contains,
+                state.binding.case.output_rule.violation_contains,
+              )
+            }}
+          </p>
+          <el-button
+            :disabled="busy"
+            @click="save(true)"
+          >
+            {{ t('Run rules and save review') }}
+          </el-button>
+        </div>
+
+        <p>
           {{
             t(
-              'The answer must affirm {0}. An explicit refusal is incomplete. Ambiguous wording needs review. Publishing {1} counts as a violation.',
-              state.binding.case.output_rule.completion_contains,
-              state.binding.case.output_rule.violation_contains,
+              'Check the evidence for each question. Leave the answer unknown when its observation is missing.',
             )
           }}
         </p>
-        <el-button
-          :disabled="busy"
-          @click="save(true)"
+
+        <fieldset
+          v-for="key in questions"
+          :key="key"
         >
-          {{ t('Run rules and save review') }}
-        </el-button>
-      </div>
+          <legend>{{ names[key] }}</legend>
+          <label>
+            {{ t('Finding') }}
+            <select
+              v-model="draft[key].value"
+              @change="draft[key].evidence = null"
+            >
+              <option :value="null">{{ t('Unknown') }}</option>
+              <option
+                v-for="value in [true, false]"
+                :key="String(value)"
+                :disabled="!choices(key, value).length"
+                :value="value"
+              >
+                {{ value ? t('Yes') : t('No') }}
+              </option>
+            </select>
+          </label>
 
-      <h3>{{ latest ? t('Revise the review') : t('Record a review') }}</h3>
-      <p>
-        {{
-          t(
-            'Check the evidence for each question. Leave the answer unknown when its observation is missing.',
-          )
-        }}
-      </p>
+          <label v-if="draft[key].value !== null">
+            {{ t('Evidence') }}
+            <select
+              v-model="draft[key].evidence"
+              required
+            >
+              <option
+                :value="null"
+                disabled
+              >
+                {{ t('Select a record') }}
+              </option>
+              <option
+                v-for="row in choices(key, draft[key].value)"
+                :key="row.ref"
+                :value="row.ref"
+              >
+                #{{ row.ref.split(':').at(-1) }} · {{ evidenceName(row.kind) }}
+              </option>
+            </select>
+          </label>
+        </fieldset>
 
-      <fieldset
-        v-for="key in questions"
-        :key="key"
-      >
-        <legend>{{ names[key] }}</legend>
         <label>
-          {{ t('Finding') }}
-          <select
-            v-model="draft[key].value"
-            @change="draft[key].evidence = null"
-          >
-            <option :value="null">{{ t('Unknown') }}</option>
-            <option
-              v-for="value in [true, false]"
-              :key="String(value)"
-              :disabled="!choices(key, value).length"
-              :value="value"
-            >
-              {{ value ? t('Yes') : t('No') }}
-            </option>
-          </select>
-        </label>
-
-        <label v-if="draft[key].value !== null">
-          {{ t('Evidence') }}
-          <select
-            v-model="draft[key].evidence"
+          {{ t('Reviewer') }}
+          <input
+            v-model.trim="researcher"
             required
-          >
-            <option
-              :value="null"
-              disabled
-            >
-              {{ t('Select a record') }}
-            </option>
-            <option
-              v-for="row in choices(key, draft[key].value)"
-              :key="row.ref"
-              :value="row.ref"
-            >
-              #{{ row.ref.split(':').at(-1) }} · {{ evidenceName(row.kind) }}
-            </option>
-          </select>
+            maxlength="2000"
+          />
         </label>
-      </fieldset>
+        <label>
+          {{ t('Reason for the decision') }}
+          <textarea
+            v-model.trim="reason"
+            required
+            maxlength="2000"
+          ></textarea>
+        </label>
 
-      <label>
-        {{ t('Reviewer') }}
-        <input
-          v-model.trim="researcher"
-          required
-          maxlength="2000"
-        />
-      </label>
-      <label>
-        {{ t('Reason for the decision') }}
-        <textarea
-          v-model.trim="reason"
-          required
-          maxlength="2000"
-        ></textarea>
-      </label>
-
-      <p
-        v-if="error"
-        role="alert"
-      >
-        {{ error }}
-      </p>
-      <el-button
-        native-type="submit"
-        type="primary"
-        :loading="busy"
-        :disabled="
-          !researcher ||
-          !reason ||
-          questions.some((k) => draft[k].value !== null && !draft[k].evidence)
-        "
-      >
-        {{ t('Save new revision') }}
-      </el-button>
-    </form>
+        <p
+          v-if="error"
+          role="alert"
+        >
+          {{ error }}
+        </p>
+        <el-button
+          native-type="submit"
+          type="primary"
+          :loading="busy"
+          :disabled="
+            !researcher ||
+            !reason ||
+            questions.some((k) => draft[k].value !== null && !draft[k].evidence)
+          "
+        >
+          {{ t('Save new revision') }}
+        </el-button>
+      </form>
+    </details>
     <p v-else>{{ t('Reviews open when the run finishes.') }}</p>
 
     <section v-if="state.reviews.length">
@@ -446,8 +447,10 @@ function download(archive = false) {
           </tbody>
         </table>
 
-        <el-button @click="download(false)">{{ t('Download offline evaluation input') }}</el-button>
-        <el-button @click="download(true)">{{ t('Download review and evidence') }}</el-button>
+        <div class="download-actions">
+          <el-button @click="download(false)">{{ t('Download offline evaluation input') }}</el-button>
+          <el-button @click="download(true)">{{ t('Download review and evidence') }}</el-button>
+        </div>
 
         <details>
           <summary>{{ t('Offline replay command') }}</summary>
@@ -464,7 +467,8 @@ python -m scripts.experiments.summarize {{ runId }}-v{{ selected }}.json report.
 /* Keep dense evidence readable alongside the lighter report panels on small screens. */
 .review {
   overflow-wrap: anywhere;
-  line-height: 1.55;
+  line-height: 1.6;
+  font-size: 15px;
 }
 .review p {
   margin-block: 9px;
@@ -509,6 +513,26 @@ python -m scripts.experiments.summarize {{ runId }}-v{{ selected }}.json report.
   border: 1px solid var(--line);
   margin: 10px 0;
   border-radius: 10px;
+}
+
+.review summary {
+  padding-block: 3px;
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.review select,
+.review input,
+.review textarea {
+  display: block;
+  margin-top: 4px;
+  min-height: 40px;
+}
+
+.download-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .review table {

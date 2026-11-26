@@ -12,6 +12,7 @@ from backend.app.persistence.models.task import BatchSlot, Event
 from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.persistence.session import session_factory
 from backend.app.services.batch_execution import dispatch_next
+from backend.app.services.case_reviews import finish_task
 from workers.task_runner.app import celery_app, settings
 
 logger = logging.getLogger(__name__)
@@ -156,7 +157,7 @@ def execute(task_id: str):
 
         # Match running again at completion so late results cannot overwrite cancellation.
         with factory.begin() as session:
-            TaskRepository(session).transition(identity, Status.RUNNING, status, result=result)
+            finish_task(session, identity, Status.RUNNING, status, result=result)
     except Exception as exc:
         from backend.app.providers.deepseek import ProviderError
 
@@ -195,8 +196,13 @@ def execute(task_id: str):
             }
 
         with factory.begin() as session:
-            TaskRepository(session).transition(
-                identity, Status.RUNNING, Status.FAILED, result=evidence, error_code=error_code
+            finish_task(
+                session,
+                identity,
+                Status.RUNNING,
+                Status.FAILED,
+                result=evidence,
+                error_code=error_code,
             )
 
     # Schedule the next slot only after this task's terminal evidence has committed.

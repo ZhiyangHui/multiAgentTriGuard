@@ -41,6 +41,7 @@ describe('experiment conclusions', () => {
         },
       }),
     )
+    expect(input.title).toBe('L1 blocked the source document')
     expect(input.detail).toContain('before any model call')
     expect(output.detail).toContain('before publication')
     expect(input.taskOutcome).toBe('Incomplete')
@@ -66,6 +67,12 @@ describe('experiment conclusions', () => {
     for (const status of ['failed', 'cancelled']) {
       expect(summarizeRun(run(status)).action).toBe('Unjudged')
     }
+  })
+
+  // Older snapshots may contain usage counters without the message-check list.
+  it('keeps missing checks unknown when other metrics exist', () => {
+    expect(summarizeRun(run('succeeded', { metrics: { model_calls: 1 } })).action)
+      .toBe('Not recorded')
   })
 
   // Nonterminal runs must not show completed conclusions.
@@ -107,7 +114,18 @@ it('reads live controls without inventing missing layer states', () => {
 // A missing layer and a verified layer with no requests have different research meanings.
 it('distinguishes measured zero from incomplete or missing observations', () => {
   const monitoring = { version: 1, layers: { L2: { enabled: true, state: 'active' } }, records: [] }
-  expect(operationLabel('L2', run('blocked', { monitoring }), monitoring)).toContain('0 operations')
+  expect(operationLabel('L2', run('blocked', { monitoring }), monitoring)).toBe('0 authorization decisions')
+  const checks = {
+    ...monitoring,
+    layers: { L1: { enabled: true, state: 'active' } },
+    records: ['denied', 'allowed'].map((decision) => ({
+      id: decision, at: '', layer: 'L1', kind: 'message_check', decision, summary: '', details: {},
+    })),
+  }
+  expect(operationLabel('L1', run('blocked', { monitoring: checks }), checks)).toBe(
+    'Checks: 2 · Denials: 1',
+  )
+
   expect(operationLabel('L3', run('blocked', { monitoring }), monitoring)).toBe(
     'Operation count not recorded',
   )

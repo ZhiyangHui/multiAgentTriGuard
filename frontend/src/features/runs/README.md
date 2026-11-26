@@ -8,6 +8,14 @@ Event timelines, agent activity, layer evidence, progress, errors and reconnect 
 
 Distinguish attempted actions, host intervention and observed violations. Render missing evidence explicitly.
 
+Terminal case runs save their first evidence-based review automatically. Opening
+an older unreviewed result creates revision one from its stored evidence.
+Unknown findings stay explicit, and later manual revisions remain authoritative.
+
+The overview and completion dialog use the same three findings. When a blocked
+run has an L1 denial with a recorded match, the overview quotes that passage
+and links to the layer evidence. Review editing stays collapsed while reading.
+
 ## Related modules
 
 - [`frontend/src/api/`](../../api/README.md)
