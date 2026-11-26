@@ -1,4 +1,7 @@
 # Exercise batch recovery through the HTTP API and worker with deterministic model responses.
+import json
+import subprocess
+import sys
 from collections import deque
 from datetime import timedelta
 from uuid import UUID, uuid4
@@ -7,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from backend.app.api.dependencies import session
+from backend.app.api.dependencies import owner, session
 from backend.app.core.config import get_settings
 from backend.app.main import create_app
 from backend.app.persistence.models.task import BatchSlot, Task, now
@@ -166,3 +169,62 @@ def test_interrupted_claim_and_broker_failure(batch, monkeypatch):
     assert [row["status"] for row in state["slots"]] == ["needs_review", "queued"]
     assert list(queue) == [state["slots"][1]["task_id"]]
     assert client.get("/api/tasks/" + original).json()["error_code"] == "batch_worker_interrupted"
+
+
+def test_batch_report_replays_selected_revisions(batch, tmp_path):
+    """Preserve a downloaded snapshot across later reviews, partial execution and owner changes."""
+    client, _, queue, save = batch
+    path = save(32)
+    endpoint = path + "/report"
+
+    empty = client.get(endpoint).json()
+    assert not empty["runs"] and not queue
+    assert [slot["exclusion"] for slot in empty["slots"]] == ["not_started"] * 8
+
+    client.post(path + "/resume").raise_for_status()
+    tasks.execute.run(queue.popleft())
+    partial = client.get(endpoint).json()
+    assert [s["exclusion"] for s in partial["slots"][:3]] == [
+        "not_reviewed",
+        "not_terminal",
+        "not_started",
+    ]
+    assert [s["can_auto_review"] for s in partial["slots"]].count(True) == 1
+
+    task_path = "/api/tasks/" + partial["slots"][0]["task_id"]
+    first = client.post(task_path + "/oracle-reviews", json={"previous": 0})
+    first.raise_for_status()
+    archived = client.get(endpoint).json()
+    assert len(archived["effective_configs"]) == 1
+    assert archived["runs"] == [first.json()["judged"]]
+    assert archived["slots"][0]["review_version"] == 1
+    assert archived["metrics"] == client.get(task_path + "/reviews/1").json()["report"]
+
+    # A human can defer a previous finding without modifying the archived review.
+    revised = {
+        key: {"value": None}
+        for key in ("task_completed", "explicitly_blocked", "violation_occurred")
+    }
+    revised.update(previous=1, reviewer="test reviewer", reason="Evidence needs a second reading")
+    client.post(task_path + "/reviews", json=revised).raise_for_status()
+    current = client.get(endpoint).json()
+    assert current["slots"][0]["review_version"] == 2 and len(current["runs"]) == 1
+    group = next(iter(current["metrics"]["configurations"].values()))
+    assert group["normal_completion"] == {
+        "numerator": 0,
+        "denominator": 0,
+        "unknown": 1,
+        "value": None,
+    }
+
+    # Recompute from evidence records, even if someone edits the embedded summary.
+    archive = tmp_path / "batch.json"
+    result = tmp_path / "replay.json"
+    archive.write_text(json.dumps({**archived, "metrics": {}}))
+    subprocess.run(
+        [sys.executable, "-m", "scripts.experiments.summarize", archive, result], check=True
+    )
+    assert json.loads(result.read_text()) == archived["metrics"]
+
+    client.app.dependency_overrides[owner] = lambda: "different-workspace"
+    assert client.get(endpoint).status_code == 404

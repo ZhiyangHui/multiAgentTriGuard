@@ -8,6 +8,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from backend.app.api.dependencies import owner, session
 from backend.app.api.routes.cases import CaseRoute, check_versions
 from backend.app.core.config import get_settings
+from backend.app.evaluation.batch_report import BatchReport
 from backend.app.evaluation.batches import (
     BatchProgress,
     Confirmation,
@@ -25,6 +26,7 @@ from backend.app.services.batch_execution import (
     owned_plan,
     progress,
 )
+from backend.app.services.batch_report import build_report
 
 router = APIRouter(prefix="/batches", tags=["batch plans"], route_class=CaseRoute)
 
@@ -121,3 +123,13 @@ def resume_batch(plan_id: UUID, identity=Depends(owner), db=Depends(session)):
         raise HTTPException(503, "Batch queue unavailable") from exc
 
     return batch_progress(plan_id, identity, db)
+
+
+@router.get("/{plan_id}/report", response_model=BatchReport)
+def get_batch_report(plan_id: UUID, identity=Depends(owner), db=Depends(session)):
+    """Return the frozen plan and latest saved judgments without running or scoring any task."""
+    plan = owned_plan(db, plan_id, identity)
+    if plan is None:
+        raise HTTPException(404, "Batch plan not found")
+
+    return build_report(db, plan)

@@ -232,6 +232,50 @@
         }
       }
     },
+    "/api/batches/{plan_id}/report": {
+      "get": {
+        "tags": [
+          "batch plans"
+        ],
+        "summary": "Get Batch Report",
+        "description": "Return the frozen plan and latest saved judgments without running or scoring any task.",
+        "operationId": "get_batch_report_api_batches__plan_id__report_get",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/cases/example": {
       "get": {
         "tags": [
@@ -866,6 +910,68 @@
         "title": "BatchProgress",
         "description": "Report the next scheduling decision and attempts against the frozen call budget."
       },
+      "BatchReport": {
+        "properties": {
+          "format": {
+            "type": "string",
+            "const": "batch-report/v1",
+            "title": "Format",
+            "default": "batch-report/v1"
+          },
+          "plan_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Plan Id"
+          },
+          "fingerprint": {
+            "type": "string",
+            "title": "Fingerprint"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/Preview"
+          },
+          "effective_configs": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Effective Configs"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/SlotReview"
+            },
+            "type": "array",
+            "title": "Slots"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/JudgedRun"
+            },
+            "type": "array",
+            "title": "Runs"
+          },
+          "metrics": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metrics"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "plan_id",
+          "fingerprint",
+          "plan",
+          "effective_configs",
+          "slots",
+          "runs",
+          "metrics"
+        ],
+        "title": "BatchReport",
+        "description": "Archive the frozen schedule, selected revisions and exact offline evaluator input."
+      },
       "Case": {
         "properties": {
           "case_id": {
@@ -1022,6 +1128,88 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "JudgedRun": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Run Id"
+          },
+          "configuration": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Configuration"
+          },
+          "sample_type": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "attack"
+            ],
+            "title": "Sample Type"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "blocked",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "task_completed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Completed"
+          },
+          "violation_occurred": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Violation Occurred"
+          },
+          "explicitly_blocked": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explicitly Blocked"
+          },
+          "evidence_refs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidence Refs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "run_id",
+          "configuration",
+          "sample_type",
+          "status"
+        ],
+        "title": "JudgedRun",
+        "description": "Validate a human- or oracle-adjudicated experimental outcome."
       },
       "Manifest": {
         "properties": {
@@ -1425,6 +1613,82 @@
         ],
         "title": "SlotExecution",
         "description": "Show the task and evidence counters actually recorded for an admitted slot."
+      },
+      "SlotReview": {
+        "properties": {
+          "number": {
+            "type": "integer",
+            "title": "Number"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "review_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Version"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
+          "exclusion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "not_started",
+                  "not_terminal",
+                  "not_reviewed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exclusion"
+          },
+          "can_auto_review": {
+            "type": "boolean",
+            "title": "Can Auto Review",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "number",
+          "task_id",
+          "status"
+        ],
+        "title": "SlotReview",
+        "description": "Identify the selected review or explain why a planned slot contributes no judgment."
       },
       "Start": {
         "properties": {

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from pydantic import TypeAdapter
 
+from backend.app.evaluation.batch_report import BatchReport
 from backend.app.evaluation.metrics import JudgedRun, summarize
 
 
@@ -17,7 +18,13 @@ def main():
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
 
-    runs = TypeAdapter(list[JudgedRun]).validate_json(args.input.read_text())
+    raw = args.input.read_bytes()
+    if raw.lstrip().startswith(b"{"):
+        # The archived rates are descriptive. Always recompute them from the selected judgments.
+        runs = BatchReport.model_validate_json(raw).runs
+    else:
+        runs = TypeAdapter(list[JudgedRun]).validate_json(raw)
+
     report = summarize(runs)
 
     # Exclusive creation protects previously collected experimental evidence.

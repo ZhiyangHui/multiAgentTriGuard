@@ -21,3 +21,8 @@ summarize.py reads judged runs from JSON and writes the per-configuration offlin
 ## Offline evaluation implemented
 
 Run `python -m scripts.experiments.summarize input.json output.json` with a JSON list of JudgedRun records. Output files must not already exist. This computes explicit outcome judgments; it does not launch experiments or infer safety from task status.
+
+The same command accepts a batch-report/v1 JSON download. It recomputes metrics
+from the archived run judgments. The snapshot includes the frozen plan, effective
+configurations, selected review versions and an exclusion reason for each omitted
+slot. A subsequent review on the server does not affect the downloaded file.

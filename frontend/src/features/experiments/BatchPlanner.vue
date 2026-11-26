@@ -3,6 +3,7 @@
 import { computed, ref, watch, onBeforeUnmount, toRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { request } from '../../api/client'
+import BatchResults from './BatchResults.vue'
 import { useBatchExecution } from './useBatchExecution'
 import { statusLabel, t } from '../../lib/i18n'
 import type { Manifest } from '../../types/evaluation'
@@ -370,6 +371,13 @@ function refreshPreview() {
           </button>
         </template>
       </section>
+
+      <BatchResults
+        v-if="planId && progress"
+        :key="planId"
+        :plan-id="planId"
+        :ended="terminalCount"
+      />
 
       <table>
         <thead>
