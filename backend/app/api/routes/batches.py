@@ -9,6 +9,7 @@ from backend.app.api.dependencies import owner, session
 from backend.app.api.routes.cases import CaseRoute, check_versions
 from backend.app.core.config import get_settings
 from backend.app.evaluation.batches import (
+    BatchProgress,
     Confirmation,
     PlanInput,
     PreviewResponse,
@@ -17,6 +18,13 @@ from backend.app.evaluation.batches import (
 )
 from backend.app.evaluation.cases import digest
 from backend.app.persistence.models.task import BatchPlan
+from backend.app.services.batch_execution import (
+    PlanNotFound,
+    dispatch_next,
+    execution_rows,
+    owned_plan,
+    progress,
+)
 
 router = APIRouter(prefix="/batches", tags=["batch plans"], route_class=CaseRoute)
 
@@ -90,3 +98,26 @@ def freeze_plan(plan_id: UUID, body: Confirmation, identity=Depends(owner), db=D
 
     db.commit()
     return result
+
+
+@router.get("/{plan_id}/progress", response_model=BatchProgress)
+def batch_progress(plan_id: UUID, identity=Depends(owner), db=Depends(session)):
+    """Read progress without submitting work when a saved plan is opened."""
+    plan = owned_plan(db, plan_id, identity)
+    if plan is None:
+        raise HTTPException(404, "Batch plan not found")
+
+    return progress(plan, execution_rows(db, plan))
+
+
+@router.post("/{plan_id}/resume", response_model=BatchProgress)
+def resume_batch(plan_id: UUID, identity=Depends(owner), db=Depends(session)):
+    """Start a saved plan or continue from its durable task claims after interruption."""
+    try:
+        dispatch_next(db, plan_id, identity)
+    except PlanNotFound as exc:
+        raise HTTPException(404, "Batch plan not found") from exc
+    except ConnectionError as exc:
+        raise HTTPException(503, "Batch queue unavailable") from exc
+
+    return batch_progress(plan_id, identity, db)

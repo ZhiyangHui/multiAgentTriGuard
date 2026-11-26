@@ -73,3 +73,17 @@ class BatchPlan(Base):
 
     manifest: Mapped[dict] = mapped_column(JSON)
     snapshot: Mapped[dict] = mapped_column(JSON)
+
+
+class BatchSlot(Base):
+    """Keep the task identity and model-call ledger for one frozen comparison."""
+
+    __tablename__ = "batch_slots"
+
+    plan_id: Mapped[UUID] = mapped_column(ForeignKey("batch_plans.id"), primary_key=True)
+    number: Mapped[int] = mapped_column(Integer, primary_key=True)
+    task_id: Mapped[UUID] = mapped_column(ForeignKey("tasks.id"), unique=True)
+
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    calls_started: Mapped[int] = mapped_column(Integer, default=0)
+    pending_call: Mapped[str | None] = mapped_column(String(64))

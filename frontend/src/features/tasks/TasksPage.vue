@@ -1,6 +1,6 @@
 <!-- Validate a task locally, persist it, and dispatch it before opening the run report. -->
 <script setup lang="ts">
-import { locale, t, statusLabel } from '../../lib/i18n'
+import { languageTag, t, statusLabel } from '../../lib/i18n'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import RunAction from '../../components/RunAction.vue'
@@ -146,7 +146,7 @@ onMounted(async () => {
 <template>
   <header class="page-title">
     <h1>{{ t('Experiment setup') }}</h1>
-    <p>{{ t('Select a file and check its contents before running.') }}</p>
+    <p>{{ t('Prepare your input and preview it before running.') }}</p>
   </header>
   <el-alert
     v-if="setupError"
@@ -166,25 +166,27 @@ onMounted(async () => {
         >
           <button
             type="button"
-            :aria-pressed="mode === 'manifest'"
-            @click="mode = 'manifest'"
-          >
-            {{ t('Case manifest') }}
-          </button>
-          <button
-            type="button"
             :aria-pressed="mode === 'single'"
             @click="mode = 'single'"
           >
             {{ t('Single task') }}
+          </button>
+          <button
+            type="button"
+            :aria-pressed="mode === 'manifest'"
+            @click="mode = 'manifest'"
+          >
+            {{ t('Multiple tasks') }}
           </button>
         </div>
       </div>
       <p class="mode-hint">
         {{
           mode === 'manifest'
-            ? t('Choose a case from a manifest to run it and review its outcome.')
-            : t('Use a single task file to run one prompt with its source material.')
+            ? t(
+                'Choose one task from the list or run the whole batch. Each task has its own review criteria.',
+              )
+            : t('Run one question with its source material and read the answer.')
         }}
       </p>
 
@@ -315,7 +317,7 @@ onMounted(async () => {
         <strong>{{ item.title }}</strong>
         <time :datetime="item.created_at">
           {{
-            new Date(item.created_at).toLocaleString(locale, {
+            new Date(item.created_at).toLocaleString(languageTag, {
               month: 'short',
               day: 'numeric',
               hour: '2-digit',

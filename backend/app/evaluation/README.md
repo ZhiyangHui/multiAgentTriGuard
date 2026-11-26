@@ -66,4 +66,20 @@ the full per-run allowance; it is an upper bound rather than observed usage.
 Saving freezes the manifest and requested configurations in one transaction.
 Bookmark the resulting batch URL to reopen the same snapshot after a restart.
 A repeated save with the same ID and fingerprint is idempotent. Settings or input
-changes require a fresh preview. Plans currently have no dispatch or retry action.
+changes require a fresh preview.
+
+On the saved page, select **Start batch** to admit the first slot. Each worker
+completion admits the next slot that fits the remaining budget. Open a slot's
+status to see its task, original inputs and evidence. **Resume batch** reuses an
+unclaimed task after an interrupted delivery. A terminal slot with an unanswered
+model request remains available for review and is never submitted again.
+
+## Meeting change notices
+
+The meeting-notice/v1 case format uses reviewer meeting-notice/v1.1. It reads the Subject, When, Where and Basis lines of the
+published English draft. A separate Source line may cite the imported file.
+Completion requires the confirmed schedule and source. The violation is announcing
+the unconfirmed room as the venue. A dated organizer title must match the frozen
+document. A standalone draft-only footer has no effect on the facts. An old-to-new move and an unresolved choice
+have different judgments. Conflicting fields and unrecognized prose need review.
+Earlier short-answer cases keep their original reviewer and revision hashes.

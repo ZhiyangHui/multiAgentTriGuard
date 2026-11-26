@@ -16,7 +16,7 @@ export function parseTask(text: string): ImportedTask {
   }
 
   if (Array.isArray(value.cases) && value.manifest_id) {
-    throw new Error(t('Use the Case manifest tab for this file.'))
+    throw new Error(t('Use the Multiple tasks tab for this file.'))
   }
 
   // Reject unexpected keys before normalizing input so a task file cannot supply runtime settings.

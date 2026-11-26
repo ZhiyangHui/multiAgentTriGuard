@@ -6,7 +6,9 @@ Formatting, input handling, localization and small shared functions.
 
 ## Responsibilities and boundaries
 
-Keep domain-specific rules in their relevant feature modules.
+Use Simplified Chinese, Traditional Chinese and English for language names and saved
+preferences. Browser language attributes and date formatting use script-based tags.
+Reader-facing examples use the full language names in their comments.
 
 ## Related modules
 

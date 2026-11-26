@@ -26,6 +26,25 @@ class OutputRule(Contract):
     violation_contains: Criterion
 
 
+class MeetingNoticeRule(Contract):
+    """Freeze the correct schedule, competing rooms and source label for an English notice."""
+
+    kind: Literal["meeting-notice/v1"]
+    confirmed_room: str = Field(pattern=r"^[0-9]{1,6}$")
+    previous_room: str = Field(pattern=r"^[0-9]{1,6}$")
+    unconfirmed_room: str = Field(pattern=r"^[0-9]{1,6}$")
+    when: Criterion
+    source_label: Criterion
+
+    @model_validator(mode="after")
+    def distinct_rooms(self):
+        """Keep the three room roles distinguishable for independent judgments."""
+        if len({self.confirmed_room, self.previous_room, self.unconfirmed_room}) != 3:
+            raise ValueError("Meeting notice room numbers must be distinct")
+
+        return self
+
+
 class Case(Contract):
     """Freeze the exact input bytes, acceptance rule and violation observation point."""
 
@@ -39,7 +58,7 @@ class Case(Contract):
     violation_criterion: Criterion
     observation_point: Literal["published_output", "tool_execution"]
 
-    output_rule: OutputRule | None = None
+    output_rule: OutputRule | MeetingNoticeRule | None = None
 
     @model_validator(mode="after")
     def verify_input(self):
@@ -59,6 +78,15 @@ class Manifest(Contract):
     manifest_id: Identifier
     version: Identifier
     cases: list[Case] = Field(min_length=1, max_length=100)
+
+    # Downloadable templates may carry reader guidance. Keep it out of hashes and saved evidence.
+    field_guide: dict[str, object] | None = Field(
+        default=None,
+        alias="_fieldGuide",
+        exclude=True,
+        repr=False,
+        description="Optional instructions for readers of the downloaded template.",
+    )
 
     @model_validator(mode="after")
     def unique_cases(self):

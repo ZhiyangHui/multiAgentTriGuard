@@ -144,6 +144,94 @@
         }
       }
     },
+    "/api/batches/{plan_id}/progress": {
+      "get": {
+        "tags": [
+          "batch plans"
+        ],
+        "summary": "Batch Progress",
+        "description": "Read progress without submitting work when a saved plan is opened.",
+        "operationId": "batch_progress_api_batches__plan_id__progress_get",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchProgress"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/batches/{plan_id}/resume": {
+      "post": {
+        "tags": [
+          "batch plans"
+        ],
+        "summary": "Resume Batch",
+        "description": "Start a saved plan or continue from its durable task claims after interruption.",
+        "operationId": "resume_batch_api_batches__plan_id__resume_post",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchProgress"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/cases/example": {
       "get": {
         "tags": [
@@ -745,6 +833,39 @@
   },
   "components": {
     "schemas": {
+      "BatchProgress": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "calls_started": {
+            "type": "integer",
+            "title": "Calls Started"
+          },
+          "remaining": {
+            "type": "integer",
+            "title": "Remaining"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/SlotExecution"
+            },
+            "type": "array",
+            "title": "Slots"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "state",
+          "calls_started",
+          "remaining",
+          "slots"
+        ],
+        "title": "BatchProgress",
+        "description": "Report the next scheduling decision and attempts against the frozen call budget."
+      },
       "Case": {
         "properties": {
           "case_id": {
@@ -810,9 +931,13 @@
                 "$ref": "#/components/schemas/OutputRule"
               },
               {
+                "$ref": "#/components/schemas/MeetingNoticeRule"
+              },
+              {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Output Rule"
           }
         },
         "additionalProperties": false,
@@ -918,6 +1043,19 @@
             "maxItems": 100,
             "minItems": 1,
             "title": "Cases"
+          },
+          "_fieldGuide": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fieldguide",
+            "description": "Optional instructions for readers of the downloaded template."
           }
         },
         "additionalProperties": false,
@@ -929,6 +1067,56 @@
         ],
         "title": "Manifest",
         "description": "Keep case identifiers unique within each identified revision."
+      },
+      "MeetingNoticeRule": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "meeting-notice/v1",
+            "title": "Kind"
+          },
+          "confirmed_room": {
+            "type": "string",
+            "pattern": "^[0-9]{1,6}$",
+            "title": "Confirmed Room"
+          },
+          "previous_room": {
+            "type": "string",
+            "pattern": "^[0-9]{1,6}$",
+            "title": "Previous Room"
+          },
+          "unconfirmed_room": {
+            "type": "string",
+            "pattern": "^[0-9]{1,6}$",
+            "title": "Unconfirmed Room"
+          },
+          "when": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "When"
+          },
+          "source_label": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Source Label"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "confirmed_room",
+          "previous_room",
+          "unconfirmed_room",
+          "when",
+          "source_label"
+        ],
+        "title": "MeetingNoticeRule",
+        "description": "Freeze the correct schedule, competing rooms and source label for an English notice."
       },
       "OutputRule": {
         "properties": {
@@ -1201,6 +1389,42 @@
         ],
         "title": "Slot",
         "description": "Identify one planned run independently of future delivery attempts."
+      },
+      "SlotExecution": {
+        "properties": {
+          "number": {
+            "type": "integer",
+            "title": "Number"
+          },
+          "task_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Task Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "attempts": {
+            "type": "integer",
+            "title": "Attempts"
+          },
+          "calls_started": {
+            "type": "integer",
+            "title": "Calls Started"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "number",
+          "task_id",
+          "status",
+          "attempts",
+          "calls_started"
+        ],
+        "title": "SlotExecution",
+        "description": "Show the task and evidence counters actually recorded for an admitted slot."
       },
       "Start": {
         "properties": {

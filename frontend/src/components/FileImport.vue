@@ -3,7 +3,17 @@
 import { ref } from 'vue'
 import { t } from '../lib/i18n'
 
-const props = defineProps<{ title: string; limit: string; filename: string; disabled: boolean }>()
+// Each import mode advertises the file formats its parser accepts.
+const props = withDefaults(
+  defineProps<{
+    title: string
+    limit: string
+    filename: string
+    disabled: boolean
+    accept?: string
+  }>(),
+  { accept: '.json,application/json' },
+)
 const emit = defineEmits<{ files: [files: File[]] }>()
 const input = ref<HTMLInputElement>()
 const dragging = ref(false)
@@ -49,7 +59,7 @@ function drop(event: DragEvent) {
     <input
       ref="input"
       type="file"
-      accept=".json,application/json"
+      :accept="props.accept"
       hidden
       :disabled="disabled"
       :aria-label="title"

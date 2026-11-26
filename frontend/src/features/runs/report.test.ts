@@ -19,7 +19,7 @@ function run(status: string, result: Task['result'] = null): Task {
 
 // Execution status must not imply security success or task acceptance.
 beforeEach(() => {
-  locale.value = 'en'
+  locale.value = 'English'
 })
 
 describe('experiment conclusions', () => {

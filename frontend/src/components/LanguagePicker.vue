@@ -1,13 +1,8 @@
 <!-- Expose the language action by name and keep each language readable in its own script. -->
 <script setup lang="ts">
 import { nextTick, onMounted, onBeforeUnmount, ref, useId } from 'vue'
-import { locale, t, type Locale } from '../lib/i18n'
+import { languages, languageTag, locale, t, type Locale } from '../lib/i18n'
 
-const languages: Record<Locale, string> = {
-  'zh-Hans': '简体中文',
-  'zh-Hant': '繁體中文',
-  en: 'English',
-}
 const panelId = useId()
 const root = ref<HTMLElement>()
 const trigger = ref<HTMLButtonElement>()
@@ -104,7 +99,7 @@ onBeforeUnmount(() => {
         aria-hidden="true"
       ></span>
       <span>{{ t('Change language') }}</span>
-      <strong :lang="locale">{{ languages[locale] }}</strong>
+      <strong :lang="languageTag">{{ languages[locale].nativeName }}</strong>
       <span
         class="chevron"
         aria-hidden="true"
@@ -120,17 +115,20 @@ onBeforeUnmount(() => {
       @keydown="moveFocus"
     >
       <button
-        v-for="(name, code) in languages"
-        :key="code"
+        v-for="(language, name) in languages"
+        :key="name"
         class="language-choice"
         type="button"
-        :aria-pressed="locale === code"
-        :lang="code"
-        @click="selectLanguage(code)"
+        :aria-pressed="locale === name"
+        :lang="language.tag"
+        @click="selectLanguage(name)"
       >
-        {{ name }}
+        <span>
+          {{ language.nativeName }}
+          <small v-if="name !== 'English'" lang="en">{{ name }}</small>
+        </span>
         <span
-          v-if="locale === code"
+          v-if="locale === name"
           aria-hidden="true"
         >
           ✓

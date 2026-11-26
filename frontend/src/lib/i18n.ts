@@ -1,37 +1,42 @@
 // Share the interface language across routes while preserving all experiment data verbatim.
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { messages } from './messages'
 
-// Use script tags for Simplified Chinese and Traditional Chinese, and a language tag for English.
-export type Locale = 'zh-Hans' | 'zh-Hant' | 'en'
+// Product names are stable preference values. HTML and Intl require script or language tags.
+export const languages = {
+  'Simplified Chinese': { nativeName: '简体中文', tag: 'zh-Hans', column: 0 },
+  'Traditional Chinese': { nativeName: '繁體中文', tag: 'zh-Hant', column: 1 },
+  English: { nativeName: 'English', tag: 'en', column: 2 },
+} as const
+
+// Only languages with a translation column can be selected.
+export type Locale = keyof typeof languages
 const storageKey = 'triguard.language'
 
-// Fall back to Simplified Chinese when browser storage is disabled or unavailable.
+// Recover earlier saved language tags by their writing system, then persist the full name.
 function initialLocale(): Locale {
-  if (typeof window === 'undefined') {
-    return 'zh-Hans'
-  }
-
   try {
-    const stored = localStorage.getItem(storageKey)
-    if (stored && stored !== 'en') {
+    const stored = typeof window === 'undefined' ? null : window.localStorage.getItem(storageKey)
+    if (stored && Object.hasOwn(languages, stored)) return stored as Locale
+
+    if (stored) {
       const previous = new Intl.Locale(stored).maximize()
-      if (previous.language === 'zh' && previous.script === 'Hant') return 'zh-Hant'
-    }
-    if (stored === 'en') {
-      return stored
+      if (previous.language === 'en') return 'English'
+      if (previous.language === 'zh' && previous.script === 'Hant') return 'Traditional Chinese'
     }
   } catch {
-    /* Privacy settings and server-side tests may omit local storage. */
+    // An invalid tag or unavailable storage should still allow the default interface to open.
   }
 
-  return 'zh-Hans'
+  return 'Simplified Chinese'
 }
 
 // Historical event summaries used the Simplified Chinese label as their identifier.
 const historicalKeys = new Map(Object.entries(messages).map(([key, labels]) => [labels[0], key]))
 
 export const locale = ref<Locale>(initialLocale())
+export const languageTag = computed(() => languages[locale.value].tag)
+
 watch(
   locale,
   (value) => {
@@ -39,7 +44,7 @@ watch(
       return
     }
 
-    document.documentElement.lang = value
+    document.documentElement.lang = languages[value].tag
     document.title = 'TriGuard · ' + t('Multi-agent security research')
 
     try {
@@ -55,7 +60,7 @@ watch(
 export function t(key: string, ...parameters: unknown[]): string {
   const lookup = Object.hasOwn(messages, key) ? key : historicalKeys.get(key)
   const entry = lookup === undefined ? undefined : messages[lookup]
-  const column = locale.value === 'zh-Hans' ? 0 : locale.value === 'zh-Hant' ? 1 : 2
+  const column = languages[locale.value].column
   const message = entry?.[column] ?? key
 
   return message.replace(/\{(\d+)\}/g, (original, index) =>

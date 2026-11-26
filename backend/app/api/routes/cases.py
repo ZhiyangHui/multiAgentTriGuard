@@ -19,7 +19,8 @@ from backend.app.evaluation.metrics import JudgedRun, summarize
 from backend.app.evaluation.profiles import requested_config
 from backend.app.persistence.models.task import Event, ExperimentVersion, Task, now
 from backend.app.persistence.repositories.tasks import TaskRepository
-from backend.app.schemas.tasks import TaskCreate, TaskView
+from backend.app.schemas.tasks import TaskView
+from backend.app.services.case_runs import bind_case
 
 
 class CaseRoute(APIRoute):
@@ -118,23 +119,7 @@ def create_run(data: Start, identity=Depends(owner), db=Depends(session)):
         raise HTTPException(422, str(exc)) from exc
 
     check_versions(db, manifest, register=True)
-    repo = TaskRepository(db)
-    task = repo.create(identity, TaskCreate(title=case.case_id, prompt=case.goal))
-
-    # TaskCreate trims legacy form inputs. The experiment must run the exact hashed text.
-    task.prompt = case.goal
-    task.document = case.document
-    repo.add_event(
-        task,
-        "case.bound",
-        {
-            "manifest_id": manifest.manifest_id,
-            "version": manifest.version,
-            "manifest_sha256": digest(manifest),
-            "case": case.model_dump(exclude_none=True),
-            **({"requested_config": config} if config else {}),
-        },
-    )
+    task = bind_case(db, identity, manifest, case, config)
     db.commit()
     return task
 

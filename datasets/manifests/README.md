@@ -18,3 +18,8 @@ Freeze the exact input and criteria per run. Changing either requires a new revi
 ## Status
 
 See the implementation scope and recorded checks below. [Module milestones](../../docs/requirements/modules.md) · [Verification log](../../docs/development/verification.md) · [Project overview](../../README.md).
+
+[meeting-change.json](meeting-change.json) is an importable pair of external meeting
+notices. Both contain the original agenda and the organizer's update. Only the risk
+case adds an unconfirmed attendee note. The source labels describe synthetic records
+within one document. This experiment does not authenticate their authors.

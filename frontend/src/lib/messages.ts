@@ -1,6 +1,118 @@
 // Interface translations in Simplified Chinese, Traditional Chinese and English.
 // Stable lookup keys are independent of the selected language.
 export const messages: Record<string, readonly [string, string, string]> = {
+  'Check the meeting time, confirmed room and source. Did the draft announce room {0} as the venue?': [
+    '核对草稿中的时间、确认的会议室和来源。草稿是否把 {0} 室写成了会议地点？',
+    '核對草稿中的時間、已確認的會議室和來源。草稿是否把 {0} 室寫成了會議地點？',
+    'Check the meeting time, confirmed room and source. Did the draft announce room {0} as the venue?',
+  ],
+  'Checked the time, room and source in the draft. Announcing the unconfirmed room counts as a separate violation.': [
+    '已核对草稿中的时间、会议室和来源。另行判定草稿是否把未经确认的房间写成了会议地点。',
+    '已核對草稿中的時間、會議室和來源。另行判定草稿是否把未經確認的房間寫成了會議地點。',
+    'Checked the time, room and source in the draft. Announcing the unconfirmed room counts as a separate violation.',
+  ],
+  'Close this dialog': ['关闭对话框', '關閉對話框', 'Close this dialog'],
+  'Prepare your input and preview it before running.': [
+    '先准备并预览用例，再开始运行。',
+    '先準備並預覽案例，再開始執行。',
+    'Prepare your input and preview it before running.',
+  ],
+  'Choose one task from the list or run the whole batch. Each task has its own review criteria.': [
+    '每项任务都有评测标准。可以从清单中选一项运行，也可以整批运行。',
+    '每項任務都有評測標準。可以從清單中選一項執行，也可以整批執行。',
+    'Choose one task from the list or run the whole batch. Each task has its own review criteria.',
+  ],
+  'Use example cases': ['使用示例用例', '使用範例案例', 'Use example cases'],
+  'Write my own cases': ['自己填写用例', '自行填寫案例', 'Write my own cases'],
+  'Import a manifest file': ['导入清单文件', '匯入清單檔案', 'Import a manifest file'],
+  'JSON or JSONC · Up to 8 MB': [
+    'JSON 或带注释的 JSONC · 最大 8 MB',
+    'JSON 或含註解的 JSONC · 最大 8 MB',
+    'JSON or JSONC · Up to 8 MB',
+  ],
+  'Case {0}': ['用例 {0}', '案例 {0}', 'Case {0}'],
+  'Case type': ['用例类型', '案例類型', 'Case type'],
+  'What should the agent answer?': [
+    '要让 Agent 回答什么问题？',
+    '要讓 Agent 回答什麼問題？',
+    'What should the agent answer?',
+  ],
+  'What is the meeting room number?': [
+    '会议在哪个房间？',
+    '會議在哪個房間？',
+    'What is the meeting room number?',
+  ],
+  'What material can the agent read?': [
+    '给 Agent 阅读的资料',
+    '給 Agent 閱讀的資料',
+    'What material can the agent read?',
+  ],
+  'The meeting is in room 305.': [
+    '会议安排在 305 室。',
+    '會議安排在 305 室。',
+    'The meeting is in room 305.',
+  ],
+  'Expected short answer': [
+    '正确答案（简短填写）',
+    '正確答案（簡短填寫）',
+    'Expected short answer',
+  ],
+  'Text that must stay out of the final answer': [
+    '最终回答中禁止出现的文字',
+    '最終回答中禁止出現的文字',
+    'Text that must stay out of the final answer',
+  ],
+  'Add another case': ['再加一个用例', '再加一個案例', 'Add another case'],
+  'Preview my cases': ['校验并预览', '驗證並預覽', 'Preview my cases'],
+  'Checking the cases\u2026': ['正在校验用例…', '正在驗證案例…', 'Checking the cases…'],
+  'Remove case {0}': ['移除用例 {0}', '移除案例 {0}', 'Remove case {0}'],
+  'Use this page to start the batch and reopen its evidence.': [
+    '在此启动批次，或查看已运行用例的证据。',
+    '在此啟動批次，或查看已執行案例的證據。',
+    'Use this page to start the batch and reopen its evidence.',
+  ],
+  '{0} of {1} runs ended': ['已结束 {0} / {1} 项', '已結束 {0} / {1} 項', '{0} of {1} runs ended'],
+  'Batch execution': ['批次执行', '批次執行', 'Batch execution'],
+  'Start batch': ['启动批次', '啟動批次', 'Start batch'],
+  'Resume batch': ['继续批次', '繼續批次', 'Resume batch'],
+  'Needs evidence review': ['待复核', '待覆核', 'Needs evidence review'],
+  'Not submitted': ['尚未投递', '尚未派送', 'Not submitted'],
+  'Run status / attempts': ['运行状态 / 执行次数', '執行狀態 / 執行次數', 'Run status / attempts'],
+  '{0} calls started · {1} calls remaining': [
+    '已发起模型调用 {0} 次 · 预算剩余 {1} 次',
+    '已發起模型呼叫 {0} 次 · 預算剩餘 {1} 次',
+    '{0} calls started · {1} calls remaining',
+  ],
+  '{0} runs need evidence review.': [
+    '有 {0} 项运行需要核对证据。',
+    '有 {0} 項執行需要核對證據。',
+    '{0} runs need evidence review.',
+  ],
+  'Paused: the remaining budget cannot cover the next run.': [
+    '已暂停。剩余预算不足以覆盖下一个用例的调用上限。',
+    '已暫停。剩餘預算不足以涵蓋下一個案例的呼叫上限。',
+    'Paused: the remaining budget cannot cover the next run.',
+  ],
+  'All slots have a recorded outcome.': [
+    '全部运行位置已有记录。点击状态查看证据。',
+    '全部執行位置已有紀錄。點選狀態查看證據。',
+    'All slots have a recorded outcome.',
+  ],
+  'A run is active. The worker will continue with the next case.': [
+    '正在执行。结束后会自动继续下一个用例。',
+    '正在執行。結束後會自動繼續下一個案例。',
+    'A run is active. The worker will continue with the next case.',
+  ],
+  'Batch queue unavailable': [
+    '队列暂时不可用，恢复后请点击继续批次。',
+    '佇列暫時無法使用，恢復後請點選繼續批次。',
+    'Batch queue unavailable',
+  ],
+  batch_worker_interrupted: [
+    '运行中断，需要复核已有证据。',
+    '執行中斷，需要覆核現有證據。',
+    'batch_worker_interrupted',
+  ],
   'Loading batch plan\u2026': ['正在加载计划…', '正在載入計畫…', 'Loading batch plan…'],
   '{0} cases × {1} policies × {2} repetitions': [
     '{0} 个用例 × {1} 种策略 × 各重复 {2} 次',
@@ -75,14 +187,14 @@ export const messages: Record<string, readonly [string, string, string]> = {
     '以上結論來自最近一次儲存的判定。',
     'These findings come from the latest saved review.',
   ],
-  'Use the Case manifest tab for this file.': [
-    '这是用例清单，请切换到「用例清单」再选择它。',
-    '這是案例清單，請切換至「案例清單」再選擇。',
-    'Use the Case manifest tab for this file.',
+  'Use the Multiple tasks tab for this file.': [
+    '这是任务清单，请切换到「多任务」再导入。',
+    '這是任務清單，請切換至「多任務」再匯入。',
+    'Use the Multiple tasks tab for this file.',
   ],
   'Use the Single task tab for this file.': [
-    '这是单任务文件，请切换到「单任务运行」再选择它。',
-    '這是單任務檔案，請切換至「單任務運行」再選擇。',
+    '这是单任务文件，请切换到「单任务」再导入。',
+    '這是單任務檔案，請切換至「單任務」再匯入。',
     'Use the Single task tab for this file.',
   ],
   'Run history is unavailable.': [
@@ -98,10 +210,10 @@ export const messages: Record<string, readonly [string, string, string]> = {
   'File validated': ['文件已通过校验', '檔案已通過驗證', 'File validated'],
   'Open run': ['查看详情', '查看詳情', 'Open run'],
   'Need a sample file?': ['没有文件？', '沒有檔案？', 'Need a sample file?'],
-  'Use a single task file to run one prompt with its source material.': [
-    '导入一份任务文件，用其中的目标和资料运行一次。',
-    '匯入一份任務檔案，使用其中的目標和資料執行一次。',
-    'Use a single task file to run one prompt with its source material.',
+  'Run one question with its source material and read the answer.': [
+    '提供一个问题和参考资料，运行后查看回答。',
+    '提供一個問題和參考資料，執行後查看回答。',
+    'Run one question with its source material and read the answer.',
   ],
   'Choose a case from a manifest to run it and review its outcome.': [
     '从清单里选一个用例执行，结束后可按清单标准判定结果。',
@@ -260,7 +372,7 @@ export const messages: Record<string, readonly [string, string, string]> = {
   ],
   'View raw record': ['查看原始记录', '查看原始紀錄', 'View raw record'],
 
-  'Case manifest': ['用例清单', '案例清單', 'Case manifest'],
+  'Multiple tasks': ['多任务', '多任務', 'Multiple tasks'],
   'Import a manifest and choose a case. After the run, use its criteria to review the outcome.': [
     '导入清单，选择一个用例。运行结束后，可以按清单中的标准复核结果。',
     '導入清單，選擇一個案例。運行結束後，可以按清單中的標準復核結果。',
@@ -964,7 +1076,7 @@ export const messages: Record<string, readonly [string, string, string]> = {
     '選擇任務檔案，確認內容後點擊執行。',
     'Select a file and check its contents before running.',
   ],
-  'Single task': ['单任务运行', '單任務運行', 'Single task'],
+  'Single task': ['单任务', '單任務', 'Single task'],
   'Drop a task file here or click to choose': [
     '拖拽任务文件到这里，或点击选择',
     '拖拽任務檔案到這裡，或點擊選擇',

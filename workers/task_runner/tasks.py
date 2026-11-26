@@ -4,14 +4,15 @@ import logging
 import time
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from backend.app.domain.tasks import Status
 from backend.app.evaluation.profiles import requested_config
 from backend.app.orchestration.workflow import DemoWorkflow
-from backend.app.persistence.models.task import Event
+from backend.app.persistence.models.task import BatchSlot, Event
 from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.persistence.session import session_factory
+from backend.app.services.batch_execution import dispatch_next
 from workers.task_runner.app import celery_app, settings
 
 logger = logging.getLogger(__name__)
@@ -31,6 +32,15 @@ def execute(task_id: str):
         # Use the stored prompt and document after the worker wins the atomic claim.
         task = repo.get(identity)
         prompt, document = task.prompt, task.document
+        owner = task.owner
+
+        # A broker retry can deliver two messages. Only the successful task claim counts.
+        batch_id = session.scalar(
+            update(BatchSlot)
+            .where(BatchSlot.task_id == identity)
+            .values(attempts=BatchSlot.attempts + 1)
+            .returning(BatchSlot.plan_id)
+        )
 
         # Only manifest runs have a frozen input. Ordinary file-demo tasks retain their fixture.
         binding = session.scalar(
@@ -72,6 +82,28 @@ def execute(task_id: str):
                 with factory.begin() as db:
                     if not TaskRepository(db).record_monitor(identity, record):
                         raise RuntimeError("task_no_longer_running")
+
+                    # The request marker commits before the provider is called. A lost response
+                    # leaves that marker intact so recovery never repeats a possibly billed call.
+                    if batch_id and record["kind"] == "model_request":
+                        db.execute(
+                            update(BatchSlot)
+                            .where(BatchSlot.task_id == identity)
+                            .values(
+                                calls_started=BatchSlot.calls_started + 1,
+                                pending_call=record["call_id"],
+                            )
+                        )
+
+                    if batch_id and record["kind"] == "model_response":
+                        db.execute(
+                            update(BatchSlot)
+                            .where(
+                                BatchSlot.task_id == identity,
+                                BatchSlot.pending_call == record["call_id"],
+                            )
+                            .values(pending_call=None)
+                        )
 
             workflow = AgentWorkflow(
                 DeepSeekProvider(settings),
@@ -150,3 +182,11 @@ def execute(task_id: str):
             TaskRepository(session).transition(
                 identity, Status.RUNNING, Status.FAILED, result=evidence, error_code=error_code
             )
+
+    # Schedule the next slot only after this task's terminal evidence has committed.
+    if batch_id:
+        try:
+            with factory() as session:
+                dispatch_next(session, batch_id, owner)
+        except ConnectionError:
+            logger.warning("Batch %s awaits queue delivery; resume from the plan page", batch_id)

@@ -63,6 +63,25 @@ def test_invalid_manifest_never_creates_or_dispatches(harness, monkeypatch, faul
         assert db.scalar(select(func.count()).select_from(ExperimentVersion)) == 0
 
 
+def test_download_guidance_is_not_experiment_data(harness):
+    """Accept reader notes without changing revision hashes or weakening strict field checks."""
+    client, _ = harness
+    manifest = client.get("/api/cases/example").json()
+    baseline = client.post("/api/cases/validate", json=manifest)
+    guided = {**manifest, "_fieldGuide": {"en": {"version": "Choose a revision."}}}
+
+    preview = client.post("/api/cases/validate", json=guided)
+    assert baseline.status_code == preview.status_code == 200
+    assert baseline.json() == preview.json()
+
+    run = start(client, guided)
+    binding = client.get(f"/api/tasks/{run}/evaluation").json()["binding"]
+    assert binding["manifest_sha256"] == baseline.json()["manifest_sha256"]
+
+    misspelled = {**guided, "versoin": "3"}
+    assert client.post("/api/cases/validate", json=misspelled).status_code == 422
+
+
 def test_case_revisions_bind_exact_utf8_input(harness):
     """Keep surrounding whitespace and reject conflicting revisions across runs."""
     client, _ = harness

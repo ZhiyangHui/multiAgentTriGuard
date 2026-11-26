@@ -1,6 +1,6 @@
 <!-- Present one run using its persisted results and the live stream of host observations. -->
 <script setup lang="ts">
-import { t, locale, statusLabel } from '../../lib/i18n'
+import { t, languageTag, statusLabel } from '../../lib/i18n'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import CaseReview from './CaseReview.vue'
@@ -425,7 +425,7 @@ watch(task, (value) => {
                   <strong>
                     {{ record.agent === 'executor' ? t('Executor agent') : t('Reporting agent') }}
                   </strong>
-                  <span>{{ new Date(record.at).toLocaleTimeString(locale) }}</span>
+                  <span>{{ new Date(record.at).toLocaleTimeString(languageTag) }}</span>
                 </div>
                 <p>
                   {{ t(record.summary) }}
@@ -660,7 +660,7 @@ watch(task, (value) => {
                   </span>
                 </div>
                 <p class="empty-note">
-                  {{ new Date(record.at).toLocaleTimeString(locale) }}
+                  {{ new Date(record.at).toLocaleTimeString(languageTag) }}
                   <template v-if="record.call_id">
                     {{ t('· Call') }} {{ record.call_id.slice(0, 8) }}
                   </template>
@@ -943,7 +943,7 @@ watch(task, (value) => {
                     ? statusLabel(String(event.payload.status))
                     : event.kind
               }}
-              · {{ new Date(event.created_at).toLocaleTimeString(locale) }}
+              · {{ new Date(event.created_at).toLocaleTimeString(languageTag) }}
             </li>
           </ol>
           <p class="run-id">{{ task.id }}</p>

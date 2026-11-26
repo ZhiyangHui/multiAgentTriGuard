@@ -8,6 +8,8 @@ Task claims, lifecycle, cancellation, failure handling and planned lease or hear
 
 Reuse orchestration and define retry, duplicate delivery and crash-recovery behavior explicitly.
 
+For batch tasks, the worker records each model request before the external call and clears its marker after recording the matching response. A terminal commit lets the next slot be admitted. If delivery fails, the saved plan can resume the queued task.
+
 ## Related modules
 
 - [`backend/app/orchestration/`](../../backend/app/orchestration/README.md)

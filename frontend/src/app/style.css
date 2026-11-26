@@ -198,6 +198,11 @@ main {
   color: #0055ac;
   font-weight: 600;
 }
+.language-choice small {
+  display: block;
+  color: var(--secondary);
+}
+
 .language-choice:hover {
   background: #f1f3f6;
 }

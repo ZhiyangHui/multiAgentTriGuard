@@ -5,7 +5,7 @@ import { parseTask } from './importTask'
 
 // Files cannot alter execution permissions; malformed input must fail before submission.
 beforeEach(() => {
-  locale.value = 'en'
+  locale.value = 'English'
 })
 
 describe('task import', () => {

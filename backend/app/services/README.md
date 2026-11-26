@@ -16,4 +16,4 @@ Coordinate through domain rules and repositories. Detectors and low-level contai
 
 ## Status
 
-This directory describes planned work. [Module milestones](../../../docs/requirements/modules.md) · [Verification log](../../../docs/development/verification.md) · [Project overview](../../../README.md).
+Case binding and serial batch admission share the task repository. Saved plans can be resumed after queue or worker interruptions. [Module milestones](../../../docs/requirements/modules.md) · [Verification log](../../../docs/development/verification.md) · [Project overview](../../../README.md).

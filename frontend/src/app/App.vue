@@ -1,24 +1,15 @@
 <!-- Keep navigation mounted while the router swaps the setup and report views. -->
 <script setup lang="ts">
-import { t } from '../lib/i18n'
+import { languageTag, t } from '../lib/i18n'
 import LanguagePicker from '../components/LanguagePicker.vue'
 import { computed } from 'vue'
 import en from 'element-plus/es/locale/lang/en'
-import simplifiedChinese from 'element-plus/es/locale/lang/zh-cn'
-import { locale } from '../lib/i18n'
 
-// Localize the Element Plus controls in these screens by writing system.
-const traditionalChinese = {
-  name: 'zh-Hant',
-  el: {
-    ...en.el,
-    dialog: { close: '關閉此對話框' },
-    input: { characters: '{count} / {max} 個字元' },
-    select: { loading: '載入中', noMatch: '無相符資料', noData: '無資料', placeholder: '請選擇' },
-  },
-}
-
-const elementLocale = computed(() => ({ 'zh-Hans': simplifiedChinese, 'zh-Hant': traditionalChinese, en })[locale.value])
+// The dialog supplies its own close button. Translate its accessible name with the page.
+const elementLocale = computed(() => ({
+  name: languageTag.value,
+  el: { ...en.el, dialog: { close: t('Close this dialog') } },
+}))
 </script>
 
 <template>

@@ -1,9 +1,10 @@
 <!-- Preview slot assignments before saving a reusable, read-only batch plan. -->
 <script setup lang="ts">
-import { computed, ref, watch, onBeforeUnmount } from 'vue'
+import { computed, ref, watch, onBeforeUnmount, toRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { request } from '../../api/client'
-import { t } from '../../lib/i18n'
+import { useBatchExecution } from './useBatchExecution'
+import { statusLabel, t } from '../../lib/i18n'
 import type { Manifest } from '../../types/evaluation'
 
 // Each row identifies one planned comparison, even before a task exists.
@@ -33,6 +34,25 @@ const props = withDefaults(
   { profiles: () => [] },
 )
 const router = useRouter()
+const {
+  progress,
+  submitting,
+  readError,
+  deliveryError,
+  byNumber,
+  reviewCount,
+  terminalCount,
+  resume,
+} = useBatchExecution(toRef(props, 'planId'))
+
+// Use translation keys for batch-only states and the shared labels for task statuses.
+function executionLabel(status?: string) {
+  if (!status) {
+    return t('Not submitted')
+  }
+
+  return status === 'needs_review' ? t('Needs evidence review') : statusLabel(status)
+}
 
 const selectedProfiles = ref<string[]>([])
 const repeats = ref(2)
@@ -75,7 +95,10 @@ const policyCount = computed(
 const slotsPerPage = 20
 const visibleSlots = computed(() => {
   const first = page.value * slotsPerPage
-  return previewResponse.value?.plan.slots.slice(first, first + slotsPerPage) ?? []
+  const slots = previewResponse.value?.plan.slots.slice(first, first + slotsPerPage) ?? []
+
+  // An unsubmitted slot has a place in the frozen plan but no execution record yet.
+  return slots.map((slot) => ({ ...slot, execution: byNumber.value.get(slot.number) }))
 })
 
 // Invalidate a stale preview whenever its manifest, controls or host capabilities change.
@@ -199,7 +222,7 @@ function refreshPreview() {
       {{
         t(
           planId
-            ? 'Bookmark this page to reopen the plan. No runs have been dispatched.'
+            ? 'Use this page to start the batch and reopen its evidence.'
             : 'Compare all cases across the selected policies. Saving a plan makes no model calls.',
         )
       }}
@@ -297,6 +320,57 @@ function refreshPreview() {
         {{ t('The budget may not cover every run.') }}
       </p>
 
+      <section
+        v-if="planId"
+        class="batch-progress"
+      >
+        <h3>{{ t('Batch execution') }}</h3>
+
+        <p
+          v-if="readError || deliveryError"
+          role="alert"
+        >
+          {{ deliveryError || readError }}
+        </p>
+        <template v-if="progress">
+          <strong>
+            {{ t('{0} of {1} runs ended', terminalCount, previewResponse.plan.slots.length) }}
+          </strong>
+
+          <p>
+            {{
+              t(
+                '{0} calls started · {1} calls remaining',
+                progress.calls_started,
+                progress.remaining,
+              )
+            }}
+          </p>
+          <p v-if="reviewCount">{{ t('{0} runs need evidence review.', reviewCount) }}</p>
+
+          <p v-if="progress.state === 'budget_paused'">
+            {{ t('Paused: the remaining budget cannot cover the next run.') }}
+          </p>
+          <p v-else-if="progress.state === 'finished'">
+            {{ t('All slots have a recorded outcome.') }}
+          </p>
+          <p
+            v-else-if="progress.state === 'running'"
+            role="status"
+          >
+            {{ t('A run is active. The worker will continue with the next case.') }}
+          </p>
+          <button
+            v-else
+            class="primary-action"
+            :disabled="submitting"
+            @click="resume"
+          >
+            {{ t(progress.slots.length ? 'Resume batch' : 'Start batch') }}
+          </button>
+        </template>
+      </section>
+
       <table>
         <thead>
           <tr>
@@ -304,6 +378,7 @@ function refreshPreview() {
             <th>{{ t('Case') }}</th>
             <th>{{ t('Case read policy') }}</th>
             <th>{{ t('Repetition') }}</th>
+            <th v-if="planId">{{ t('Run status / attempts') }}</th>
           </tr>
         </thead>
 
@@ -316,6 +391,16 @@ function refreshPreview() {
             <td>{{ slot.case_id }} · v{{ slot.case_version }}</td>
             <td>{{ t(slot.profile) }}</td>
             <td>{{ slot.repeat }}</td>
+            <td v-if="planId">
+              <RouterLink
+                v-if="slot.execution"
+                :to="'/runs/' + slot.execution.task_id"
+              >
+                {{ executionLabel(slot.execution.status) }} ·
+                {{ slot.execution.attempts }}
+              </RouterLink>
+              <span v-else>{{ progress ? t('Not submitted') + ' · 0' : '—' }}</span>
+            </td>
           </tr>
         </tbody>
       </table>

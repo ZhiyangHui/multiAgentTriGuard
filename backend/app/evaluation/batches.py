@@ -102,3 +102,22 @@ def preview(plan: PlanInput, settings) -> Preview:
         configs=configs,
         slots=slots,
     )
+
+
+class SlotExecution(Contract):
+    """Show the task and evidence counters actually recorded for an admitted slot."""
+
+    number: int
+    task_id: UUID
+    status: str
+    attempts: int
+    calls_started: int
+
+
+class BatchProgress(Contract):
+    """Report the next scheduling decision and attempts against the frozen call budget."""
+
+    state: str
+    calls_started: int
+    remaining: int
+    slots: list[SlotExecution]

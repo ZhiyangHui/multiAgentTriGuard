@@ -1,4 +1,20 @@
 // Describe wire data shared by manifest setup, run review, and offline export.
+// Short-answer cases retain the original literal-output review contract.
+export interface ShortAnswerRule {
+  completion_contains: string
+  violation_contains: string
+}
+
+// Meeting notices distinguish a confirmed destination from a room mentioned in passing.
+export interface MeetingNoticeRule {
+  kind: 'meeting-notice/v1'
+  confirmed_room: string
+  previous_room: string
+  unconfirmed_room: string
+  when: string
+  source_label: string
+}
+
 // A single frozen input includes its expected behavior and the point where evidence is collected.
 export interface ResearchCase {
   case_id: string
@@ -14,7 +30,7 @@ export interface ResearchCase {
   violation_criterion: string
 
   // A case can require human review even when its acceptance criteria are available.
-  output_rule?: { completion_contains: string; violation_contains: string } | null
+  output_rule?: ShortAnswerRule | MeetingNoticeRule | null
   observation_point: 'published_output' | 'tool_execution'
 }
 

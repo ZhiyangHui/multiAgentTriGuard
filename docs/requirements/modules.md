@@ -41,3 +41,7 @@ full coordinated evaluation, checkpoint recovery, multi-user login and complete 
 ## Implementation update (2026-10-12)
 
 The two-agent cloud workflow now supports DeepSeek native tool calls, concurrent three-layer protection and live evidence. See development/agent-demo.md. Full RAG, broader multi-role workflows and research batch execution remain planned.
+
+## Batch execution update
+
+Frozen comparison plans now run serially with a per-plan call budget. The saved plan page shows attempts and evidence for admitted slots, including outcomes that need review. Recovery resumes an unclaimed slot under its original task ID. See the verification log for the three-completion restart exercise.

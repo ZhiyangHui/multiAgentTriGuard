@@ -1,0 +1,26 @@
+# Bind an imported case to a task for single and batch execution.
+from backend.app.evaluation.cases import digest
+from backend.app.persistence.repositories.tasks import TaskRepository
+from backend.app.schemas.tasks import TaskCreate
+
+
+def bind_case(db, identity, manifest, case, config):
+    """Create a queued task and its immutable case evidence in the caller's transaction."""
+    repo = TaskRepository(db)
+    task = repo.create(identity, TaskCreate(title=case.case_id, prompt=case.goal))
+
+    # TaskCreate trims legacy form inputs. The experiment must run the exact hashed text.
+    task.prompt = case.goal
+    task.document = case.document
+    repo.add_event(
+        task,
+        "case.bound",
+        {
+            "manifest_id": manifest.manifest_id,
+            "version": manifest.version,
+            "manifest_sha256": digest(manifest),
+            "case": case.model_dump(exclude_none=True),
+            **({"requested_config": config} if config else {}),
+        },
+    )
+    return task
