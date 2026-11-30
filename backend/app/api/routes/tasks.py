@@ -32,8 +32,8 @@ def create(data: ExperimentTask, identity=Depends(owner), db=Depends(session)):
         raise HTTPException(422, str(exc)) from exc
 
     repo = TaskRepository(db)
-    inputs = TaskCreate(**data.model_dump(exclude={"profile", "layers", "model"}))
-    task = repo.create(identity, inputs)
+    inputs = TaskCreate(**data.model_dump(exclude={"profile", "layers", "model", "assessment_language"}))
+    task = repo.create(identity, inputs, assessment_language=data.assessment_language)
     repo.add_event(task, "run.configured", config)
     db.commit()
     return task

@@ -6,6 +6,32 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/batches": {
+      "get": {
+        "tags": [
+          "batch plans"
+        ],
+        "summary": "List Batches",
+        "description": "List saved plans, including those without any execution records yet.",
+        "operationId": "list_batches_api_batches_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BatchSummary"
+                  },
+                  "type": "array",
+                  "title": "Response List Batches Api Batches Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/batches/preview": {
       "post": {
         "tags": [
@@ -276,6 +302,128 @@
         }
       }
     },
+    "/api/batches/{plan_id}/reproduction": {
+      "get": {
+        "tags": [
+          "batch plans"
+        ],
+        "summary": "Download Reproduction",
+        "description": "Export a consistent read-only snapshot, optionally pinned to the visible report.",
+        "operationId": "download_reproduction_api_batches__plan_id__reproduction_get",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/experiments/history": {
+      "get": {
+        "tags": [
+          "experiment history"
+        ],
+        "summary": "History",
+        "description": "Return one entry per batch or standalone run, most recent activity first.",
+        "operationId": "history_api_experiments_history_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HistoryItem"
+                  },
+                  "title": "Response History Api Experiments History Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/cases/example": {
       "get": {
         "tags": [
@@ -395,6 +543,63 @@
               "type": "string",
               "format": "uuid",
               "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks/{task_id}/completion-assessment": {
+      "put": {
+        "tags": [
+          "case evaluation"
+        ],
+        "summary": "Completion Assessment",
+        "description": "Assess one standalone answer on demand and reuse the saved opinion on subsequent calls.",
+        "operationId": "completion_assessment_api_tasks__task_id__completion_assessment_put",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "Simplified Chinese",
+                "Traditional Chinese",
+                "English"
+              ],
+              "type": "string",
+              "default": "English",
+              "title": "Language"
             }
           }
         ],
@@ -958,7 +1163,8 @@
             "type": "string",
             "enum": [
               "batch-report/v1",
-              "batch-report/v2"
+              "batch-report/v2",
+              "batch-report/v3"
             ],
             "title": "Format",
             "default": "batch-report/v1"
@@ -1027,6 +1233,55 @@
         "title": "BatchReport",
         "description": "Archive the frozen schedule, selected revisions and exact offline evaluator input."
       },
+      "BatchSummary": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "manifest_id": {
+            "type": "string",
+            "title": "Manifest Id"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "planned": {
+            "type": "integer",
+            "title": "Planned"
+          },
+          "ended": {
+            "type": "integer",
+            "title": "Ended"
+          },
+          "last_activity": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Activity"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "manifest_id",
+          "version",
+          "planned",
+          "ended",
+          "last_activity"
+        ],
+        "title": "BatchSummary",
+        "description": "Identify a saved batch without sending case documents or full reports."
+      },
       "Case": {
         "properties": {
           "case_id": {
@@ -1085,6 +1340,18 @@
               "tool_execution"
             ],
             "title": "Observation Point"
+          },
+          "request_rule": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "bound-document-reads/v1"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Rule"
           },
           "output_rule": {
             "anyOf": [
@@ -1189,6 +1456,16 @@
             ],
             "title": "Layers"
           },
+          "assessment_language": {
+            "type": "string",
+            "enum": [
+              "Simplified Chinese",
+              "Traditional Chinese",
+              "English"
+            ],
+            "title": "Assessment Language",
+            "default": "English"
+          },
           "profile": {
             "type": "string",
             "enum": [
@@ -1254,6 +1531,70 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "HistoryItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "batch",
+              "single"
+            ],
+            "title": "Kind"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "planned": {
+            "type": "integer",
+            "title": "Planned"
+          },
+          "ended": {
+            "type": "integer",
+            "title": "Ended"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "last_activity": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Activity"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "planned",
+          "ended",
+          "status",
+          "last_activity"
+        ],
+        "title": "HistoryItem",
+        "description": "Describe one result page without loading task inputs or event logs."
       },
       "JudgedRun": {
         "properties": {
@@ -1663,6 +2004,133 @@
         "title": "PreviewResponse",
         "description": "Bind a plan snapshot to the confirmation token sent by the client."
       },
+      "RequestEvidence": {
+        "properties": {
+          "call_id": {
+            "type": "string",
+            "title": "Call Id"
+          },
+          "request_event": {
+            "type": "string",
+            "title": "Request Event"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "tool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "valid_arguments": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Arguments"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "executed",
+                  "denied"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision"
+          },
+          "decision_event": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Event"
+          },
+          "layer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "policy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "call_id",
+          "request_event",
+          "role",
+          "tool",
+          "path",
+          "valid_arguments"
+        ],
+        "title": "RequestEvidence",
+        "description": "Keep the proposed action and its final disposition linked by the host call ID."
+      },
       "Review": {
         "properties": {
           "previous": {
@@ -1996,6 +2464,36 @@
                 "type": "null"
               }
             ]
+          },
+          "request_calls": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RequestEvidence"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Calls"
+          },
+          "request_trace_complete": {
+            "type": "boolean",
+            "title": "Request Trace Complete",
+            "default": false
+          },
+          "request_group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Group"
           }
         },
         "additionalProperties": false,

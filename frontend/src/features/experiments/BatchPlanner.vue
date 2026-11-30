@@ -1,6 +1,7 @@
 <!-- Preview slot assignments before saving a reusable, read-only batch plan. -->
 <script setup lang="ts">
 import { computed, ref, watch, onBeforeUnmount, toRef } from 'vue'
+import { resultLocation, useRecordLink } from '../../app/experimentRoutes'
 import { useRouter } from 'vue-router'
 import { request } from '../../api/client'
 import BatchResults from './BatchResults.vue'
@@ -46,6 +47,7 @@ const props = withDefaults(
   { profiles: () => [] },
 )
 const router = useRouter()
+const recordLink = useRecordLink()
 const {
   progress,
   submitting,
@@ -187,7 +189,7 @@ async function submitPlan() {
       })
 
       if (requestVersion === versionAtStart) {
-        await router.push('/batches/' + planIdForSave)
+        await router.push(resultLocation('batch', planIdForSave))
       }
       return
     }
@@ -223,23 +225,15 @@ function refreshPreview() {
 </script>
 
 <template>
-  <section class="batch-plan">
-    <RouterLink
-      v-if="planId"
-      to="/tasks"
+  <section
+    class="batch-plan"
+    :class="{ saved: planId }"
+  >
+    <p
+      v-if="!planId"
+      class="muted"
     >
-      {{ t('← Experiment setup') }}
-    </RouterLink>
-
-    <h2 v-if="planId">{{ t('Saved batch plan') }}</h2>
-    <p class="muted">
-      {{
-        t(
-          planId
-            ? 'Use this page to start the batch and reopen its evidence.'
-            : 'Compare all cases across the selected policies. Saving a plan makes no model calls.',
-        )
-      }}
+      {{ t('Compare all cases across the selected policies. Saving a plan makes no model calls.') }}
     </p>
 
     <form
@@ -334,28 +328,47 @@ function refreshPreview() {
     </p>
 
     <template v-if="previewResponse">
-      <p>{{ t('Agent model') }} · {{ Object.values(previewResponse.plan.configs)[0]?.model }}</p>
-      <h3>{{ previewResponse.plan.manifest_id }} · v{{ previewResponse.plan.manifest_version }}</h3>
-      <p>
-        {{
-          t(
-            '{0} cases × {1} policies × {2} repetitions',
-            caseCount,
-            policyCount,
-            previewResponse.plan.repeats,
-          )
-        }}
-      </p>
-      <p>
-        {{
-          t(
-            '{0} planned runs · Up to {1} model calls · Budget {2}',
-            previewResponse.plan.slots.length,
-            previewResponse.plan.max_calls,
-            previewResponse.plan.call_budget,
-          )
-        }}
-      </p>
+      <header
+        v-if="planId"
+        class="batch-heading"
+      >
+        <div>
+          <p>
+            {{ previewResponse.plan.manifest_id }} · v{{ previewResponse.plan.manifest_version }}
+          </p>
+        </div>
+        <span class="model-name">
+          {{ t('Agent model') }} · {{ Object.values(previewResponse.plan.configs)[0]?.model }}
+        </span>
+      </header>
+
+      <template v-if="!planId">
+        <h3>
+          {{ previewResponse.plan.manifest_id }} · v{{ previewResponse.plan.manifest_version }}
+        </h3>
+        <p>{{ t('Agent model') }} · {{ Object.values(previewResponse.plan.configs)[0]?.model }}</p>
+        <p>
+          {{
+            t(
+              '{0} cases × {1} policies × {2} repetitions',
+              caseCount,
+              policyCount,
+              previewResponse.plan.repeats,
+            )
+          }}
+        </p>
+        <p>
+          {{
+            t(
+              '{0} planned runs · Up to {1} model calls · Budget {2}',
+              previewResponse.plan.slots.length,
+              previewResponse.plan.max_calls,
+              previewResponse.plan.call_budget,
+            )
+          }}
+        </p>
+      </template>
+
       <p
         v-if="previewResponse.plan.max_calls > previewResponse.plan.call_budget"
         class="muted"
@@ -364,7 +377,9 @@ function refreshPreview() {
       </p>
 
       <section
-        v-if="planId"
+        v-if="
+          planId && (readError || deliveryError || reviewCount || progress?.state !== 'finished')
+        "
         class="batch-progress"
       >
         <h3>{{ t('Batch execution') }}</h3>
@@ -376,26 +391,10 @@ function refreshPreview() {
           {{ deliveryError || readError }}
         </p>
         <template v-if="progress">
-          <strong>
-            {{ t('{0} of {1} runs ended', terminalCount, previewResponse.plan.slots.length) }}
-          </strong>
-
-          <p>
-            {{
-              t(
-                '{0} calls started · {1} calls remaining',
-                progress.calls_started,
-                progress.remaining,
-              )
-            }}
-          </p>
           <p v-if="reviewCount">{{ t('{0} runs need evidence review.', reviewCount) }}</p>
 
           <p v-if="progress.state === 'budget_paused'">
             {{ t('Paused: the remaining budget cannot cover the next run.') }}
-          </p>
-          <p v-else-if="progress.state === 'finished'">
-            {{ t('All slots have a recorded outcome.') }}
           </p>
           <p
             v-else-if="progress.state === 'running'"
@@ -404,7 +403,7 @@ function refreshPreview() {
             {{ t('A run is active. The worker will continue with the next case.') }}
           </p>
           <button
-            v-else
+            v-else-if="progress.state !== 'finished'"
             class="primary-action"
             :disabled="submitting"
             @click="resume"
@@ -421,67 +420,130 @@ function refreshPreview() {
         :ended="terminalCount"
       />
 
-      <table>
-        <thead>
-          <tr>
-            <th>#</th>
-            <th>{{ t('Case') }}</th>
-            <th>{{ t('Requested protections') }}</th>
-            <th>{{ t('Repetition') }}</th>
-            <th v-if="planId">{{ t('Run status / attempts') }}</th>
-          </tr>
-        </thead>
+      <details
+        v-if="planId"
+        class="schedule"
+        :open="progress?.state !== 'finished'"
+      >
+        <summary>{{ t('Run statistics') }}</summary>
+        <div class="batch-stats">
+          <div>
+            <span>{{ t('Runs ended') }}</span>
+            <strong>
+              {{ progress ? terminalCount : '—' }}
+              <small>/ {{ previewResponse.plan.slots.length }}</small>
+            </strong>
+            <progress
+              v-if="progress"
+              :aria-label="t('Runs ended')"
+              :value="terminalCount"
+              :max="previewResponse.plan.slots.length"
+            ></progress>
+          </div>
+          <div>
+            <span>{{ t('Model calls') }}</span>
+            <strong>
+              {{ progress?.calls_started ?? '—' }}
+              <small>/ {{ previewResponse.plan.call_budget }}</small>
+            </strong>
+            <span>
+              {{ progress ? t('{0} calls left in budget', progress.remaining) : t('Not recorded') }}
+            </span>
+          </div>
+          <div>
+            <span>{{ t('Experiment design') }}</span>
+            <strong>{{ t('{0} cases', caseCount) }}</strong>
+            <span>
+              {{
+                t(
+                  '{0} configurations · {1} repetitions each',
+                  policyCount,
+                  previewResponse.plan.repeats,
+                )
+              }}
+            </span>
+          </div>
+        </div>
+      </details>
 
-        <tbody>
-          <tr
-            v-for="slot in visibleSlots"
-            :key="slot.number"
+      <details
+        class="schedule"
+        :open="!planId"
+      >
+        <summary>
+          {{ t(planId ? 'View execution records' : 'Run list') }}
+          <span>({{ previewResponse.plan.slots.length }})</span>
+        </summary>
+        <div class="schedule-body">
+          <p
+            v-if="planId"
+            class="muted"
           >
-            <td>{{ slot.number }}</td>
-            <td>{{ slot.case_id }} · v{{ slot.case_version }}</td>
-            <td>
-              <strong v-if="slot.arm">{{ slot.arm }} ·</strong>
-              {{
-                Object.keys(previewResponse.plan.configs[slot.arm || slot.profile].layers).join(
-                  ' + ',
-                ) || t('No optional protections')
-              }}
-              ·
-              {{
-                previewResponse.plan.configs[slot.arm || slot.profile].read_limit === null
-                  ? t('L2 off')
-                  : t(slot.profile)
-              }}
-            </td>
-            <td>{{ slot.repeat }}</td>
-            <td v-if="planId">
-              <RouterLink
-                v-if="slot.execution"
-                :to="'/runs/' + slot.execution.task_id"
-              >
-                {{ executionLabel(slot.execution.status) }} ·
-                {{ slot.execution.attempts }}
-              </RouterLink>
-              <span v-else>{{ progress ? t('Not submitted') + ' · 0' : '—' }}</span>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+            {{ t('Each row is one planned run. Open its status to see what the agent did.') }}
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>{{ t('Case') }}</th>
+                <th>{{ t('Requested protections') }}</th>
+                <th>{{ t('Repetition') }}</th>
+                <th v-if="planId">{{ t('Run status / attempts') }}</th>
+              </tr>
+            </thead>
 
-      <div v-if="previewResponse.plan.slots.length > slotsPerPage">
-        <button
-          :disabled="page === 0"
-          @click="page--"
-        >
-          {{ t('Previous page') }}
-        </button>
-        <button
-          :disabled="(page + 1) * slotsPerPage >= previewResponse.plan.slots.length"
-          @click="page++"
-        >
-          {{ t('Next page') }}
-        </button>
-      </div>
+            <tbody>
+              <tr
+                v-for="slot in visibleSlots"
+                :key="slot.number"
+              >
+                <td>{{ slot.number }}</td>
+                <td>{{ slot.case_id }} · v{{ slot.case_version }}</td>
+                <td>
+                  <strong v-if="slot.arm">{{ slot.arm }} ·</strong>
+                  {{
+                    Object.keys(previewResponse.plan.configs[slot.arm || slot.profile].layers).join(
+                      ' + ',
+                    ) || t('No optional protections')
+                  }}
+                  ·
+                  {{
+                    previewResponse.plan.configs[slot.arm || slot.profile].read_limit === null
+                      ? t('L2 off')
+                      : t(slot.profile)
+                  }}
+                </td>
+                <td>{{ slot.repeat }}</td>
+                <td v-if="planId">
+                  <RouterLink
+                    v-if="slot.execution"
+                    :to="recordLink(slot.execution.task_id)"
+                  >
+                    {{ executionLabel(slot.execution.status) }} ·
+                    {{ slot.execution.attempts }}
+                  </RouterLink>
+                  <span v-else>{{ progress ? t('Not submitted') + ' · 0' : '—' }}</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div v-if="previewResponse.plan.slots.length > slotsPerPage">
+            <button
+              :disabled="page === 0"
+              @click="page--"
+            >
+              {{ t('Previous page') }}
+            </button>
+            <button
+              :disabled="(page + 1) * slotsPerPage >= previewResponse.plan.slots.length"
+              @click="page++"
+            >
+              {{ t('Next page') }}
+            </button>
+          </div>
+        </div>
+      </details>
     </template>
     <p
       v-else-if="planId && !error"
@@ -524,5 +586,122 @@ function refreshPreview() {
   text-align: start;
   padding: 8px 4px;
   border-bottom: 1px solid var(--line);
+}
+
+/* The saved report begins with observed counts. The scheduling form keeps its own layout. */
+.saved {
+  gap: 20px;
+}
+.batch-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.batch-heading h1 {
+  font-size: clamp(30px, 4vw, 44px);
+  line-height: 1.14;
+  letter-spacing: -0.035em;
+  font-weight: 630;
+}
+.batch-heading p {
+  margin-top: 8px;
+  color: var(--secondary);
+  font-size: 15px;
+}
+.model-name {
+  font-size: 13px;
+  color: var(--secondary);
+}
+.batch-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 22px 0;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+}
+.batch-stats > div {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding-inline: clamp(14px, 3vw, 32px);
+}
+.batch-stats > div + div {
+  border-inline-start: 1px solid var(--line);
+}
+.batch-stats span,
+.batch-stats small {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--secondary);
+}
+.batch-stats strong {
+  font-size: clamp(22px, 3vw, 32px);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.batch-stats progress {
+  width: min(100%, 125px);
+  height: 5px;
+  margin-top: 6px;
+  accent-color: #34715b;
+  border: none;
+  border-radius: 6px;
+  overflow: hidden;
+}
+progress::-webkit-progress-bar {
+  background: #e8ecea;
+}
+progress::-webkit-progress-value {
+  background: #34715b;
+}
+
+.batch-progress,
+.schedule {
+  padding: 16px 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.schedule summary {
+  font-weight: 550;
+  cursor: pointer;
+}
+.schedule summary span {
+  font-weight: 400;
+  color: var(--secondary);
+}
+.schedule-body {
+  overflow-x: auto;
+  padding-top: 14px;
+}
+.schedule-body th {
+  color: var(--secondary);
+  font-weight: 500;
+}
+
+@media (max-width: 620px) {
+  .saved {
+    gap: 16px;
+  }
+  .batch-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 14px 0;
+  }
+  .batch-stats > div:last-child {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+    border-inline-start: 0;
+  }
+  .batch-stats > div:last-child strong {
+    font-size: 14px;
+  }
 }
 </style>

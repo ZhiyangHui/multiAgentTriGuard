@@ -32,7 +32,12 @@ const elementLocale = computed(() => ({
             </span>
             TriGuard
           </RouterLink>
-          <span class="brand-context">{{ t('Multi-agent security research') }}</span>
+          <nav class="workspace-nav" :aria-label="t('Workspace navigation')">
+            <RouterLink to="/tasks">{{ t('Experiment setup') }}</RouterLink>
+            <RouterLink to="/experiments" :class="{ selected: $route.path.startsWith('/experiments/') }">
+              {{ t('Experiment history') }}
+            </RouterLink>
+          </nav>
 
           <LanguagePicker />
         </div>

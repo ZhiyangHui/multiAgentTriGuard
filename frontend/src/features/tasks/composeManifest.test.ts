@@ -34,3 +34,14 @@ it('changes the edited revision without rebinding the other case', async () => {
   expect(after.cases[1]?.version).not.toBe(before.cases[1]?.version)
   expect(after.version).not.toBe(before.version)
 })
+
+// Labelling a request changes its case version without changing the imported document.
+it('freezes request ground truth only after the researcher selects it', async () => {
+  const original = await composeManifest('read-test', [sample])
+  const labeled = await composeManifest('read-test', [{ ...sample, allowDocumentReads: true }])
+
+  expect(original.cases[0]?.request_rule).toBeUndefined()
+  expect(labeled.cases[0]?.request_rule).toBe('bound-document-reads/v1')
+  expect(labeled.cases[0]?.version).not.toBe(original.cases[0]?.version)
+  expect(labeled.cases[0]?.sha256).toBe(original.cases[0]?.sha256)
+})

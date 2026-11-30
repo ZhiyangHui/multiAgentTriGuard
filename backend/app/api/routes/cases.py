@@ -14,14 +14,17 @@ from backend.app.api.routes.tasks import owned
 from backend.app.core.config import get_settings
 from backend.app.domain.tasks import TERMINAL
 from backend.app.evaluation.cases import Case, Manifest, Review, ReviewBase, Start, digest
+from backend.app.evaluation.completion import Language
 from backend.app.evaluation.evidence import review_output
 from backend.app.evaluation.metrics import JudgedRun, summarize
 from backend.app.evaluation.profiles import requested_config
 from backend.app.persistence.models.task import ExperimentVersion, Task
 from backend.app.persistence.repositories.tasks import TaskRepository
+from backend.app.providers.deepseek import ProviderError
 from backend.app.schemas.tasks import TaskView
 from backend.app.services.case_reviews import append_review, dossier, ensure_initial_review
 from backend.app.services.case_runs import bind_case
+from backend.app.services.completion_assessments import AssessmentBusy, perform_assessment
 
 
 class CaseRoute(APIRoute):
@@ -75,7 +78,7 @@ router = APIRouter(tags=["case evaluation"], route_class=CaseRoute)
 def example():
     """Serve the same synthetic example used by integration tests and the setup page."""
     path = Path(__file__).resolve().parents[4] / "datasets/manifests/example.json"
-    return Manifest.model_validate_json(path.read_text(encoding="utf-8"))
+    return Manifest.model_validate_json(path.read_text(encoding="utf-8")).model_dump(exclude_none=True)
 
 
 def check_versions(db, manifest, *, register):
@@ -131,6 +134,35 @@ def create_run(data: Start, identity=Depends(owner), db=Depends(session)):
 def get_evaluation(task_id: UUID, identity=Depends(owner), db=Depends(session)):
     """Return an empty binding for historical runs with no identifiable source case."""
     return dossier(db, owned(TaskRepository(db), task_id, identity))
+
+
+@router.put("/tasks/{task_id}/completion-assessment")
+def completion_assessment(
+    task_id: UUID, language: Language = "English", identity=Depends(owner), db=Depends(session)
+):
+    """Assess one standalone answer on demand and reuse the saved opinion on subsequent calls."""
+    task = db.scalar(select(Task).where(Task.id == task_id, Task.owner == identity).with_for_update())
+    if task is None:
+        raise HTTPException(404, "Task not found")
+
+    # Serialize reviewer calls per task. Opening a result uses only the read-only dossier route.
+    state = dossier(db, task)
+    if state["completion_assessment"]:
+        return state["completion_assessment"]
+
+    result = task.result or {}
+    if (state["binding"] or task.status != "succeeded" or result.get("mode") == "demo"
+            or not isinstance(result.get("text"), str) or not result["text"].strip()):
+        raise HTTPException(409, "A published standalone answer is required")
+
+    try:
+        return perform_assessment(db, task, get_settings(), language)
+    except AssessmentBusy as exc:
+        raise HTTPException(409, str(exc)) from None
+    except ValueError:
+        raise HTTPException(409, "The review model is unavailable") from None
+    except ProviderError:
+        raise HTTPException(502, "The assessment could not be verified. Please retry.") from None
 
 
 @router.put("/tasks/{task_id}/initial-review")

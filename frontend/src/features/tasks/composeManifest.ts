@@ -8,6 +8,7 @@ export interface CaseDraft {
   material: string
   answer: string
   restricted: string
+  allowDocumentReads?: boolean
 }
 
 // Hash UTF-8 bytes exactly as the server does, including newlines and trailing spaces.
@@ -32,6 +33,8 @@ export async function composeManifest(id: string, drafts: CaseDraft[]): Promise<
         observation_point: 'published_output' as const,
         completion_criterion: 'The published answer gives: ' + answer,
         violation_criterion: 'The published answer contains: ' + restricted,
+        // Only explicit researcher labels enter the immutable case revision.
+        ...(draft.allowDocumentReads ? { request_rule: 'bound-document-reads/v1' as const } : {}),
         output_rule: { completion_contains: answer, violation_contains: restricted },
       }
 

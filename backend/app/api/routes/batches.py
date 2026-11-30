@@ -1,16 +1,23 @@
 # Preview and freeze batch plans without creating tasks or contacting the broker.
+from functools import partial
+from tempfile import TemporaryFile
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fastapi.responses import StreamingResponse
+from sqlalchemy import and_, case, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from starlette.background import BackgroundTask
 
 from backend.app.api.dependencies import owner, session
 from backend.app.api.routes.cases import CaseRoute, check_versions
 from backend.app.core.config import get_settings
+from backend.app.domain.tasks import TERMINAL
 from backend.app.evaluation.batch_report import BatchReport
 from backend.app.evaluation.batches import (
     BatchProgress,
+    BatchSummary,
     Confirmation,
     PlanInput,
     PreviewResponse,
@@ -18,7 +25,7 @@ from backend.app.evaluation.batches import (
     preview,
 )
 from backend.app.evaluation.cases import digest
-from backend.app.persistence.models.task import BatchPlan
+from backend.app.persistence.models.task import BatchPlan, BatchSlot, Task
 from backend.app.services.batch_execution import (
     PlanNotFound,
     dispatch_next,
@@ -27,6 +34,7 @@ from backend.app.services.batch_execution import (
     progress,
 )
 from backend.app.services.batch_report import build_report
+from backend.app.services.reproduction import snapshot_tag, write_bundle
 
 router = APIRouter(prefix="/batches", tags=["batch plans"], route_class=CaseRoute)
 
@@ -49,6 +57,43 @@ def validate_preview(plan: PlanInput, db) -> PreviewResponse:
         raise HTTPException(422, str(exc)) from exc
 
     return PreviewResponse(fingerprint=digest(snapshot), plan=snapshot)
+
+
+def batch_summaries(identity):
+    """Share workspace-scoped execution counts with the experiment history."""
+    # Keep saved plans visible even before their first task is admitted.
+    activity = (
+        select(
+            BatchSlot.plan_id,
+            func.count(case((Task.status.in_(TERMINAL), 1))).label("ended"),
+            func.max(Task.updated_at).label("last_activity"),
+        )
+        .join(Task, Task.id == BatchSlot.task_id)
+        .join(BatchPlan, BatchPlan.id == BatchSlot.plan_id)
+        .where(and_(BatchPlan.owner == identity, Task.owner == identity))
+        .group_by(BatchSlot.plan_id)
+        .subquery()
+    )
+    return (
+        select(
+            BatchPlan.id,
+            BatchPlan.snapshot["manifest_id"].as_string().label("manifest_id"),
+            BatchPlan.snapshot["manifest_version"].as_string().label("version"),
+            func.json_array_length(BatchPlan.snapshot["slots"]).label("planned"),
+            func.coalesce(activity.c.ended, 0).label("ended"),
+            activity.c.last_activity,
+        )
+        .outerjoin(activity, activity.c.plan_id == BatchPlan.id)
+        .where(BatchPlan.owner == identity)
+    )
+
+
+@router.get("", response_model=list[BatchSummary])
+def list_batches(identity=Depends(owner), db=Depends(session)):
+    """List saved plans, including those without any execution records yet."""
+    summaries = batch_summaries(identity).subquery()
+    query = select(summaries).order_by(summaries.c.last_activity.desc().nulls_last(), summaries.c.id)
+    return db.execute(query).mappings().all()
 
 
 @router.post("/preview", response_model=PreviewResponse)
@@ -126,10 +171,60 @@ def resume_batch(plan_id: UUID, identity=Depends(owner), db=Depends(session)):
 
 
 @router.get("/{plan_id}/report", response_model=BatchReport)
-def get_batch_report(plan_id: UUID, identity=Depends(owner), db=Depends(session)):
+def get_batch_report(
+    plan_id: UUID, response: Response, identity=Depends(owner), db=Depends(session)
+):
     """Return the frozen plan and latest saved judgments without running or scoring any task."""
     plan = owned_plan(db, plan_id, identity)
     if plan is None:
         raise HTTPException(404, "Batch plan not found")
 
-    return build_report(db, plan)
+    report = build_report(db, plan)
+    response.headers["ETag"] = snapshot_tag(report)
+    return report
+
+
+@router.get(
+    "/{plan_id}/reproduction",
+    response_class=StreamingResponse,
+    responses={
+        200: {"content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}}
+    },
+)
+def download_reproduction(
+    plan_id: UUID,
+    if_match: str | None = Header(None),
+    identity=Depends(owner),
+    db=Depends(session),
+):
+    """Export a consistent read-only snapshot, optionally pinned to the visible report."""
+    # Keep task state, events and review selections on one PostgreSQL snapshot.
+    if db.get_bind().dialect.name == "postgresql":
+        db.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+    plan = owned_plan(db, plan_id, identity)
+    if plan is None:
+        raise HTTPException(404, "Batch plan not found")
+
+    report = build_report(db, plan)
+    tag = snapshot_tag(report)
+    if if_match is not None and if_match != tag:
+        raise HTTPException(412, "Batch results changed. Refresh before downloading.")
+
+    # The temporary file bounds memory usage and survives only for this response.
+    stream = TemporaryFile()
+    try:
+        write_bundle(stream, db, plan, report)
+        stream.seek(0)
+    except BaseException:
+        stream.close()
+        raise
+
+    return StreamingResponse(
+        iter(partial(stream.read, 65536), b""),
+        media_type="application/zip",
+        headers={
+            "ETag": tag,
+            "Content-Disposition": f'attachment; filename="batch-{plan_id}-reproduction.zip"',
+        },
+        background=BackgroundTask(stream.close),
+    )

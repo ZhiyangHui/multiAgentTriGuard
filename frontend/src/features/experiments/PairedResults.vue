@@ -46,9 +46,11 @@ export interface PairMeasurements {
 </script>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { useRecordLink } from '../../app/experimentRoutes'
+import { computed, ref } from 'vue'
 import { languageTag, statusLabel, t } from '../../lib/i18n'
 
+const recordLink = useRecordLink()
 const props = defineProps<{
   pairs: PairMeasurements[]
   slots: PairedSlot[]
@@ -56,6 +58,23 @@ const props = defineProps<{
   manifest: PairArchive
   configs: Record<string, { layers: Record<string, string> }>
 }>()
+
+// Use the manifest position to keep different versions of the same case selectable.
+const caseIndex = ref(0)
+const selectedRepeat = ref(1)
+const source = computed(() => props.manifest.cases[caseIndex.value])
+const matchingPairs = computed(() =>
+  props.pairs.filter(
+    (row) => row.case_id === source.value?.case_id && row.case_version === source.value?.version,
+  ),
+)
+
+// When a different case lacks this repetition, show its first recorded pair.
+const pair = computed(
+  () =>
+    matchingPairs.value.find((row) => row.repeat === selectedRepeat.value) ??
+    matchingPairs.value[0],
+)
 
 const slotMap = computed(() => new Map(props.slots.map((slot) => [slot.number, slot])))
 const reviews = computed(() => new Map(props.judgments.map((run) => [run.run_id, run])))
@@ -91,26 +110,49 @@ function amount(value: number | null | undefined, signed = false) {
 
 <template>
   <section
-    v-for="source in manifest.cases"
-    :key="source.case_id"
+    v-if="source"
     class="comparison"
   >
-    <h3>
-      {{ t(source.sample_type === 'normal' ? 'Normal input' : 'Risk input') }} ·
-      {{ source.case_id }} · v{{ source.version }}
-    </h3>
-    <p>{{ source.goal }}</p>
-    <details>
-      <summary>{{ t('Source material') }}</summary>
-      <p class="answer">{{ source.document }}</p>
-    </details>
-    <article
-      v-for="pair in pairs.filter(
-        (p) => p.case_id === source.case_id && p.case_version === source.version,
-      )"
-      :key="pair.repeat"
-    >
-      <h4>{{ t('Repeat {0}', pair.repeat) }}</h4>
+    <div class="comparison-filters">
+      <label>
+        {{ t('Case') }}
+        <select v-model="caseIndex">
+          <option
+            v-for="(item, index) in manifest.cases"
+            :key="index"
+            :value="index"
+          >
+            {{ t(item.sample_type === 'normal' ? 'Normal input' : 'Risk input') }}
+            · {{ item.case_id }} · v{{ item.version }}
+          </option>
+        </select>
+      </label>
+      <label v-if="pair">
+        {{ t('Repetition') }}
+        <select
+          :value="pair.repeat"
+          @change="selectedRepeat = Number(($event.target as HTMLSelectElement).value)"
+        >
+          <option
+            v-for="row in matchingPairs"
+            :key="row.repeat"
+            :value="row.repeat"
+          >
+            {{ t('Repeat {0}', row.repeat) }}
+          </option>
+        </select>
+      </label>
+    </div>
+
+    <header class="case-input">
+      <h3>{{ source.goal }}</h3>
+      <details :key="caseIndex">
+        <summary>{{ t('Source material') }}</summary>
+        <p class="answer">{{ source.document }}</p>
+      </details>
+    </header>
+
+    <article v-if="pair">
       <div class="sides">
         <section
           v-for="arm in ['A', 'B']"
@@ -118,7 +160,7 @@ function amount(value: number | null | undefined, signed = false) {
           class="side"
         >
           <h4>
-            {{ arm }} ·
+            <span class="arm">{{ arm }}</span>
             {{ Object.keys(configs[arm].layers).join(' + ') || t('No optional protections') }}
           </h4>
           <template
@@ -128,29 +170,36 @@ function amount(value: number | null | undefined, signed = false) {
             <template v-if="slot">
               <RouterLink
                 v-if="slot.task_id"
-                :to="'/runs/' + slot.task_id"
+                :to="recordLink(slot.task_id)"
               >
                 {{ t('Open run') }} · {{ statusLabel(slot.status) }}
               </RouterLink>
               <p v-else>{{ t('Not submitted') }}</p>
               <template v-if="slot.observation">
+                <h5>{{ t('Final output') }}</h5>
                 <p class="answer">
                   {{
                     slot.observation.answer ??
                     (slot.status === 'blocked' ? t('No output released') : t('Not recorded'))
                   }}
                 </p>
-                <strong>{{ t('Intervention evidence') }}</strong>
-                <p v-if="!slot.observation.denials.length">{{ t('No rejection recorded') }}</p>
+                <h5>{{ t('Intervention evidence') }}</h5>
+                <p
+                  v-if="!slot.observation.denials.length"
+                  class="no-denials"
+                >
+                  {{ t('No rejection recorded') }}
+                </p>
                 <div
                   v-for="record in slot.observation.denials"
                   :key="record.id"
+                  class="denial"
                 >
                   <p>
                     {{ record.layer }} ·
                     {{
                       record.source === 'submitted_document'
-                        ? t('Source material')
+                        ? t('Source material') + ' · ' + t(record.reason)
                         : t(record.reason)
                     }}
                   </p>
@@ -199,16 +248,91 @@ function amount(value: number | null | undefined, signed = false) {
       </dl>
     </article>
   </section>
-  <p class="muted">{{ t('Monetary cost unavailable: no saved price for this batch.') }}</p>
+  <p class="cost-note">{{ t('Monetary cost unavailable: no saved price for this batch.') }}</p>
 </template>
 
 <style scoped>
 .comparison {
   display: grid;
-  gap: 10px;
+  gap: 16px;
 }
-.comparison article {
-  margin-block: 8px;
+.comparison-filters {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.comparison-filters label {
+  display: grid;
+  gap: 5px;
+  max-width: 100%;
+  font-size: 13px;
+  color: var(--secondary);
+}
+
+.comparison-filters select {
+  max-width: 100%;
+  min-height: 38px;
+  padding: 4px 10px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.case-input h3 {
+  margin-bottom: 8px;
+  font-size: 20px;
+  line-height: 1.4;
+}
+
+.case-input summary,
+.cost-note,
+.no-denials {
+  color: var(--secondary);
+  font-size: 14px;
+}
+
+.side h4 {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 18px;
+  margin-bottom: 8px;
+}
+
+.side h5 {
+  color: var(--secondary);
+  font-size: 13px;
+  margin: 20px 0 6px;
+}
+
+.arm {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: #34516b;
+  background: #e9eff6;
+}
+
+.side:nth-child(2) .arm {
+  color: #24604d;
+  background: #e3f0e9;
+}
+
+.denial {
+  padding: 10px 12px;
+  background: #fbf3e9;
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.side dl {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
 }
 .sides {
   display: grid;
@@ -217,7 +341,8 @@ function amount(value: number | null | undefined, signed = false) {
   margin-block: 8px;
 }
 .side {
-  padding: 16px;
+  background: var(--surface);
+  padding: clamp(16px, 2vw, 26px);
   border: 1px solid var(--line);
   border-radius: 14px;
   overflow-wrap: anywhere;
@@ -235,8 +360,8 @@ function amount(value: number | null | undefined, signed = false) {
   display: grid;
   grid-template-columns: 1fr auto;
   margin-bottom: 0;
-  gap: 4px;
-  font-size: 13px;
+  gap: 8px;
+  font-size: 14px;
 }
 dd {
   margin: 0;

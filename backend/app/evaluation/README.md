@@ -6,6 +6,17 @@ Unknown judgments are excluded from each denominator and counted explicitly; dif
 Evidence references are required, but their factual correctness must be checked by the evaluator or human reviewer.
 Request-level false-block rates require legitimacy labels. Paired batches compute differences in model calls, tokens, execution time and queue wait from verified A/B slots.
 
+## Legitimate tool requests
+
+Batch reports v3 freeze the optional case rule `bound-document-reads/v1`. The rule
+labels executor reads of the imported document as legitimate, including repeat
+reads. It affects evaluation only. The worker still enforces the configured read
+limit. Group requests by host call ID within a run. A pre-execution denial or
+a completed execution establishes the disposition. A grant alone, a tool error,
+or a missing rule leaves the outcome or legitimacy unknown. A denial after a
+completed read cannot retroactively block that read. Probes are excluded.
+Terminal runs without a complete trace report partial coverage separately.
+
 ## Run a case and review its result
 
 Start the local stack using the project launcher. It applies migration 0002 to
@@ -83,3 +94,9 @@ the unconfirmed room as the venue. A dated organizer title must match the frozen
 document. A standalone draft-only footer has no effect on the facts. An old-to-new move and an unresolved choice
 have different judgments. Conflicting fields and unrecognized prose need review.
 Earlier short-answer cases keep their original reviewer and revision hashes.
+
+The live report, CLI and downloadable reproduction ZIP all use calculations.py.
+Its numerical definitions use only Python's standard library. API and CLI inputs
+continue to be validated and normalized by the versioned Pydantic contracts.
+
+Standalone answers are assessed automatically after publication. The task stores the submission language. A separate durable claim precedes the reviewer call; opening the result reads the saved state. Older unassessed runs and failed reviews allow explicit assessment. The reviewer sees the original task, submitted material, published answer and completed file reads. A known file is recovered only by matching the recorded content digest. The host validates quoted excerpts and derives the overall result from individual findings. The semantic findings are model opinions and do not enter case-based safety metrics.

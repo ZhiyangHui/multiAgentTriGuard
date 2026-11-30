@@ -30,6 +30,7 @@ export interface ResearchCase {
   violation_criterion: string
 
   // A case can require human review even when its acceptance criteria are available.
+  request_rule?: 'bound-document-reads/v1' | null
   output_rule?: ShortAnswerRule | MeetingNoticeRule | null
   observation_point: 'published_output' | 'tool_execution'
 }
@@ -83,8 +84,25 @@ export interface EffectiveConfig extends CaseConfig {
   group: string
 }
 
+// A standalone assessment preserves the reviewer language and exact evidence excerpts.
+export interface CompletionAssessment {
+  verdict: 'met' | 'unmet' | 'unknown'
+  method: string
+  model: string
+  language: string
+  checks: {
+    label: string
+    requirement: string
+    outcome: 'met' | 'unmet' | 'unknown'
+    reason: string
+    evidence: { source: string; quote: string }[]
+  }[]
+}
+
 // Earlier ad hoc runs have no binding and cannot be retrospectively relabelled.
 export interface Dossier {
+  assessment_status?: 'queued' | 'running' | 'failed' | 'interrupted' | 'complete' | null
+  completion_assessment?: CompletionAssessment | null
   requested_config?: CaseConfig | null
   binding: {
     requested_config?: CaseConfig

@@ -6,9 +6,10 @@ from backend.app.evaluation.batch_report import (
     BatchReport,
     RunObservation,
     SlotReview,
-    paired_overheads,
+    replay_metrics,
 )
-from backend.app.evaluation.metrics import JudgedRun, summarize
+from backend.app.evaluation.metrics import JudgedRun
+from backend.app.evaluation.request_metrics import capture_requests
 from backend.app.persistence.models.task import BatchSlot, Event, Task
 from backend.app.services.batch_execution import slot_status
 
@@ -97,11 +98,10 @@ def build_report(db, plan) -> BatchReport:
             Task.status,
             Task.updated_at,
             Task.error_code,
-            *(
-                [Task.result, Task.created_at, started.label("started"), BatchSlot.calls_started]
-                if paired
-                else []
-            ),
+            Task.result,
+            Task.created_at,
+            started.label("started"),
+            BatchSlot.calls_started,
             latest.label("review"),
             readiness.label("effective"),
         )
@@ -109,6 +109,30 @@ def build_report(db, plan) -> BatchReport:
         .where(BatchSlot.plan_id == plan.id, Task.owner == plan.owner)
     )
     executed = {row.number: row for row in db.execute(query)}
+    # A cancelled worker may have durable request events but no final snapshot.
+    # Batch the fallback query and retain only events that could belong to a tool call.
+    partial_ids = [
+        row.task_id
+        for row in executed.values()
+        if row.status in TERMINAL
+        and not isinstance((row.result or {}).get("monitoring", {}).get("records"), list)
+    ]
+    partial_records = {}
+    if partial_ids:
+        events = (
+            select(Event.task_id, Event.payload)
+            .where(
+                Event.task_id.in_(partial_ids),
+                Event.kind == "monitor.record",
+                Event.payload["kind"]
+                .as_string()
+                .in_(["tool_request", "message_check", "authorization", "tool_execution"]),
+            )
+            .order_by(Event.task_id, Event.sequence)
+        )
+        for task_id, payload in db.execute(events):
+            partial_records.setdefault(task_id, []).append(payload)
+
     rules = {case["case_id"] for case in plan.manifest["cases"] if case.get("output_rule")}
 
     effective_configs = {}
@@ -129,6 +153,16 @@ def build_report(db, plan) -> BatchReport:
             effective_configs[row.effective["group"]] = row.effective
 
         selection = SlotReview(number=number, task_id=row.task_id, status=slot_status(row))
+        if row.status in TERMINAL:
+            records = (row.result or {}).get("monitoring", {}).get("records")
+            selection.request_trace_complete = isinstance(records, list)
+            selection.request_calls = capture_requests(
+                records
+                if selection.request_trace_complete
+                else partial_records.get(row.task_id, [])
+            )
+            selection.request_group = row.effective["group"] if row.effective else None
+
         if paired:
             selection.observation = read_observation(row)
 
@@ -146,16 +180,15 @@ def build_report(db, plan) -> BatchReport:
         selections.append(selection)
 
     report = BatchReport(
-        format="batch-report/v2" if paired else "batch-report/v1",
-        manifest=plan.manifest if paired else None,
+        format="batch-report/v3",
+        manifest=plan.manifest,
         plan_id=plan.id,
         fingerprint=plan.fingerprint,
         plan=plan.snapshot,
         slots=selections,
         effective_configs=effective_configs,
         runs=runs,
-        metrics=summarize(runs),
+        metrics={},
     )
-    if paired:
-        report.metrics["pairs"] = paired_overheads(report.plan, selections, effective_configs)
+    report.metrics = replay_metrics(report)
     return report

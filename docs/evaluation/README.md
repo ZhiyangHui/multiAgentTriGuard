@@ -17,3 +17,9 @@ Record configuration, unknown outcomes and exclusions. A model claim alone canno
 ## Status
 
 This directory describes planned work. [Module milestones](../requirements/modules.md) · [Verification log](../development/verification.md) · [Project overview](../../README.md).
+
+Batch reproduction bundles contain RESULTS.md for the per-case findings and
+per-configuration denominators. README.md inside the bundle gives the exact
+model, case manifest, repeat count, budget and controls needed for a live
+repeat on a configured host. Run the downloaded ZIP with Python for an
+independent offline replay. [Offline instructions](../../scripts/experiments/README.md)

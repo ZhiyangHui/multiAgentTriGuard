@@ -6,7 +6,7 @@ from pathlib import Path
 
 from pydantic import TypeAdapter
 
-from backend.app.evaluation.batch_report import BatchReport, paired_overheads
+from backend.app.evaluation.batch_report import BatchReport, replay_metrics
 from backend.app.evaluation.metrics import JudgedRun, summarize
 
 
@@ -22,11 +22,7 @@ def main():
     if raw.lstrip().startswith(b"{"):
         # The archived rates are descriptive. Always recompute them from the selected judgments.
         archive = BatchReport.model_validate_json(raw)
-        report = summarize(archive.runs)
-        if archive.format == "batch-report/v2":
-            report["pairs"] = paired_overheads(
-                archive.plan, archive.slots, archive.effective_configs
-            )
+        report = replay_metrics(archive)
     else:
         runs = TypeAdapter(list[JudgedRun]).validate_json(raw)
 

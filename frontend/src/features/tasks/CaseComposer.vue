@@ -18,6 +18,7 @@ function newCase() {
     material: '',
     answer: '',
     restricted: '',
+    allowDocumentReads: false,
   }
 }
 
@@ -93,6 +94,11 @@ function preview() {
         />
       </label>
 
+      <label class="request-rule">
+        <input v-model="row.allowDocumentReads" type="checkbox" />
+        {{ t('For evaluation, allow the executor to read this document, including repeat reads.') }}
+      </label>
+
       <button
         v-if="rows.length > 1"
         type="button"
@@ -148,6 +154,15 @@ function preview() {
   border-radius: 8px;
   font: inherit;
 }
+.case-composer .request-rule {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.request-rule input {
+  width: auto;
+}
+
 .composer-actions {
   display: flex;
   flex-wrap: wrap;

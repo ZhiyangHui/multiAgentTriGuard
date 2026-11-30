@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app.domain.tasks import Status
+from backend.app.evaluation.completion import Language
 from backend.app.evaluation.profiles import Layer, Profile
 
 
@@ -23,6 +24,7 @@ class ExperimentTask(TaskCreate):
 
     model: str | None = Field(default=None, min_length=1, max_length=128)
     layers: list[Layer] | None = None
+    assessment_language: Language = "English"
     profile: Profile = "case-read-v1"
 
 

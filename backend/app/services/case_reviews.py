@@ -8,6 +8,7 @@ from backend.app.evaluation.cases import Case, Finding, Review
 from backend.app.evaluation.evidence import adjudicate, observations, review_output
 from backend.app.persistence.models.task import Event, now
 from backend.app.persistence.repositories.tasks import TaskRepository
+from backend.app.services.completion_assessments import STATES, assessment_status
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +37,12 @@ def dossier(db, task):
     )
     return {
         "binding": bound,
+        "assessment_status": assessment_status(
+            next((event for event in reversed(events) if event.kind in STATES), None)
+        ),
+        "completion_assessment": next(
+            (event.payload for event in events if event.kind == "task.completion_assessed"), None
+        ),
         "requested_config": (bound or {}).get("requested_config")
         or next((event.payload for event in events if event.kind == "run.configured"), None),
         "evidence": evidence,

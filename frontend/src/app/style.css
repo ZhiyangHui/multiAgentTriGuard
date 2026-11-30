@@ -122,11 +122,26 @@ main {
 .brand-symbol i:nth-child(3) {
   top: 2px;
 }
-.brand-context {
-  border-left: 1px solid var(--line);
-  padding-left: 18px;
-  font-size: 12px;
+.workspace-nav {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.workspace-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding-inline: 12px;
+  border-radius: 10px;
   color: var(--secondary);
+  font-size: 14px;
+}
+.workspace-nav a:hover,
+.workspace-nav .selected,
+.workspace-nav .router-link-active {
+  color: var(--ink);
+  background: #f0f0f3;
+  text-decoration: none;
 }
 
 .language-menu {
@@ -645,6 +660,22 @@ main {
 }
 
 @media (max-width: 700px) {
+  .topbar-inner {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 4px;
+    padding-block: 8px 5px;
+  }
+  .workspace-nav {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    flex-wrap: wrap;
+  }
+  .language-menu {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
   .setup-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -683,9 +714,6 @@ main {
   .topbar-inner,
   main {
     width: calc(100% - 32px);
-  }
-  .brand-context {
-    display: none;
   }
   .topbar-inner {
     gap: 6px;

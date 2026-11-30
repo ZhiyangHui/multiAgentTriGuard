@@ -12,7 +12,7 @@ Terminal case runs save their first evidence-based review automatically. Opening
 an older unreviewed result creates revision one from its stored evidence.
 Unknown findings stay explicit, and later manual revisions remain authoritative.
 
-The overview and completion dialog use the same three findings. When a blocked
+The execution record opens on layer evidence. The overview also exposes the three saved findings. When a blocked
 run has an L1 denial with a recorded match, the overview quotes that passage
 and links to the layer evidence. Review editing stays collapsed while reading.
 

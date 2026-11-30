@@ -19,3 +19,5 @@ For batch tasks, the worker records each model request before the external call 
 ## Status
 
 See the implementation scope and recorded checks below. [Module milestones](../../docs/requirements/modules.md) · [Verification log](../../docs/development/verification.md) · [Project overview](../../README.md).
+
+Publishing a standalone answer commits a review request in the same transaction. A separate worker job claims the request before calling the reviewer. Startup recovers queued requests. A lost response requires an explicit retry.

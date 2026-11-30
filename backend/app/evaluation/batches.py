@@ -1,4 +1,5 @@
 # Expand a validated manifest into a reproducible comparison plan without dispatching work.
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -81,6 +82,17 @@ class PreviewResponse(Contract):
 
     fingerprint: str
     plan: Preview
+
+
+class BatchSummary(Contract):
+    """Identify a saved batch without sending case documents or full reports."""
+
+    id: UUID
+    manifest_id: str
+    version: str
+    planned: int
+    ended: int
+    last_activity: datetime | None
 
 
 class SavedPlan(PreviewResponse):

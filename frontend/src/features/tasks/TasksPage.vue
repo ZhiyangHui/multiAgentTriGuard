@@ -1,18 +1,18 @@
 <!-- Validate a task locally, persist it, and dispatch it before opening the run report. -->
 <script setup lang="ts">
-import { languageTag, t, statusLabel } from '../../lib/i18n'
+import { resultLocation } from '../../app/experimentRoutes'
+import { locale, t } from '../../lib/i18n'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import RunAction from '../../components/RunAction.vue'
 import FileImport from '../../components/FileImport.vue'
 import CaseImport from './CaseImport.vue'
 import { request } from '../../api/client'
-import { useTasks } from '../../stores/tasks'
+import ExperimentHistory from '../experiments/BatchLibrary.vue'
 import type { Task } from '../../types/tasks'
 import { parseTask, type ImportedTask } from './importTask'
 
 const router = useRouter()
-const store = useTasks()
 const task = ref<ImportedTask | null>(null)
 const error = ref('')
 const busy = ref(false)
@@ -41,7 +41,7 @@ const modelOption = computed(() =>
   config.value?.models.find((option) => option.id === selectedModel.value),
 )
 
-const mode = ref<'manifest' | 'single'>('manifest')
+const mode = ref<'manifest' | 'single'>('single')
 // The selected-case policy is independent of the policies compared in a batch.
 const requestedProfile = ref('')
 // Each new experiment starts with all three independent controls enabled.
@@ -60,11 +60,21 @@ const profile = computed({
 })
 
 // A batch can compare the two L2 budgets while sharing the selected protection layers.
+const comparingBatchReads = computed(
+  () => mode.value === 'manifest' && selectedLayers.value.includes('L2') && compareLimits.value,
+)
+
 const batchProfiles = computed(() =>
-  selectedLayers.value.includes('L2') && compareLimits.value
+  comparingBatchReads.value
     ? profiles.value
     : [selectedLayers.value.includes('L2') ? profile.value : 'case-read-v1'],
 )
+
+// Describe what the permission changes, retaining host labels for unfamiliar profiles.
+const readPolicyNames: Record<string, string> = {
+  'case-read-v1': 'Allow rereading (default)',
+  'case-single-read-v1': 'One read only',
+}
 
 // Translate only the layers reported by the host.
 const layerNames: Record<string, string> = {
@@ -73,7 +83,6 @@ const layerNames: Record<string, string> = {
   L3: 'Execution isolation',
 }
 
-const expanded = ref(false)
 const setupError = ref('')
 const checking = ref(false)
 
@@ -137,6 +146,26 @@ async function importFile(file?: File) {
   }
 }
 
+// Load the downloadable example through the same validation path as a local file.
+async function loadExample() {
+  const current = ++generation
+  checking.value = true
+  error.value = ''
+
+  try {
+    const response = await fetch('/example-agent-task.json')
+    if (!response.ok) throw new Error(t('Could not load the example'))
+    const file = new File([await response.blob()], 'example-agent-task.json')
+
+    // A file selected during the download always wins.
+    if (current === generation) await importFile(file)
+  } catch {
+    if (current === generation) error.value = t('Could not load the example')
+  } finally {
+    if (current === generation) checking.value = false
+  }
+}
+
 // Reject multi-file drops before a pending preview can replace the current error.
 function choose(files: File[]) {
   if (files.length === 1) {
@@ -166,6 +195,7 @@ async function execute() {
       method: 'POST',
       body: JSON.stringify({
         ...task.value,
+        assessment_language: locale.value,
         model: selectedModel.value,
         layers: selectedLayers.value,
         profile: profile.value,
@@ -175,11 +205,11 @@ async function execute() {
     try {
       await request(`/tasks/${saved.id}/dispatch`, { method: 'POST' })
     } catch {
-      await router.push({ path: `/runs/${saved.id}`, query: { dispatch: 'failed' } })
+      await router.push({ ...resultLocation('single', saved.id), query: { dispatch: 'failed' } })
       return
     }
 
-    await router.push(`/runs/${saved.id}`)
+    await router.push(resultLocation('single', saved.id))
   } catch (e) {
     error.value = e instanceof Error ? e.message : t('Could not start the task')
   } finally {
@@ -198,7 +228,6 @@ onMounted(async () => {
       host.models.find((option) => option.configured)?.id ??
       host.models[0]?.id ??
       ''
-    await store.refresh()
   } catch (e) {
     setupError.value = e instanceof Error ? e.message : t('Could not load data')
   }
@@ -208,7 +237,6 @@ onMounted(async () => {
 <template>
   <header class="page-title">
     <h1>{{ t('Experiment setup') }}</h1>
-    <p>{{ t('Prepare your input and preview it before running.') }}</p>
   </header>
   <el-alert
     v-if="setupError"
@@ -267,6 +295,7 @@ onMounted(async () => {
         class="import-body"
       >
         <FileImport
+          v-if="!task"
           :title="t('Drop your task file here')"
           :limit="t('One JSON file · Up to 256 KB')"
           :filename="filename"
@@ -281,29 +310,53 @@ onMounted(async () => {
         </p>
 
         <template v-if="task">
-          <p class="file-meta">{{ t('File validated') }}</p>
+          <button
+            type="button"
+            class="text-action"
+            :disabled="busy"
+            @click="importFile()"
+          >
+            {{ t('Change file') }}
+          </button>
           <h3>{{ task.title }}</h3>
           <h4>{{ t('Task goal') }}</h4>
           <pre>{{ task.prompt }}</pre>
-          <h4>{{ t('Source material') }}</h4>
-          <pre>{{ task.document || t('No reference material') }}</pre>
+          <details>
+            <summary>{{ t('Source material') }}</summary>
+            <pre>{{ task.document || t('No reference material') }}</pre>
+          </details>
         </template>
 
         <div
           v-if="!task"
           class="sample-prompt"
         >
-          <span>{{ t('Need a sample file?') }}</span>
-          <a
-            class="example-link"
-            href="/example-agent-task.json"
-            download
+          <button
+            class="text-action"
+            type="button"
+            :disabled="checking"
+            @click="loadExample"
           >
-            {{ t('Download agent task example') }}
-          </a>
+            {{ t('Try an example') }}
+          </button>
         </div>
 
+        <p
+          v-if="checking"
+          role="status"
+        >
+          {{ t('Checking the file…') }}
+        </p>
+        <a
+          v-if="task && filename === 'example-agent-task.json'"
+          href="/example-agent-task.json"
+          download
+          class="example-link"
+        >
+          {{ t('Download example') }}
+        </a>
         <RunAction
+          v-if="task"
           :label="t('Run task')"
           :ready="!!task"
           :invalid="!!error"
@@ -315,8 +368,11 @@ onMounted(async () => {
       </section>
     </section>
 
-    <section class="card environment">
-      <h2>{{ t('Run configuration') }}</h2>
+    <details class="card environment setup-options">
+      <summary>
+        {{ t('Run configuration') }}
+        <small>{{ modelOption ? t(modelOption.label) : t('Reading configuration…') }}</small>
+      </summary>
       <div class="model-field">
         <label
           class="field-title"
@@ -395,15 +451,26 @@ onMounted(async () => {
           class="read-settings"
         >
           <summary>
-            <span>{{ t('L2 advanced settings') }}</span>
-            <span class="current-limit">{{ t(profile) }}</span>
+            <span>{{ t('File reading rules') }}</span>
+            <span
+              v-if="comparingBatchReads"
+              class="current-limit"
+            >
+              {{ t('Batch comparison on') }}
+            </span>
+            <span
+              v-else-if="profile === 'case-single-read-v1'"
+              class="current-limit"
+            >
+              {{ t('One read only') }}
+            </span>
             <span
               class="disclosure-arrow"
               aria-hidden="true"
             ></span>
           </summary>
           <fieldset class="read-options">
-            <legend>{{ t('Maximum document reads per task') }}</legend>
+            <legend>{{ t('May the agent read the file again?') }}</legend>
             <div class="limit-segments">
               <label
                 v-for="choice in profiles"
@@ -415,10 +482,18 @@ onMounted(async () => {
                   name="read-limit"
                   :value="choice"
                 />
-                <span>{{ t(choice) }}</span>
+                <span>{{ t(readPolicyNames[choice] ?? choice) }}</span>
               </label>
             </div>
           </fieldset>
+          <p class="config-hint">
+            {{
+              t(
+                'The default allows up to four reads to check the source. With one read only, L2 refuses a second request.',
+              )
+            }}
+          </p>
+
           <label
             v-if="mode === 'manifest'"
             class="compare-limits"
@@ -427,8 +502,18 @@ onMounted(async () => {
               v-model="compareLimits"
               type="checkbox"
             />
-            {{ t('Compare both read limits in the batch') }}
+            {{ t('Test whether a one-read limit blocks the task') }}
           </label>
+          <p
+            v-if="comparingBatchReads"
+            class="config-hint"
+          >
+            {{
+              t(
+                'The batch runs each case under both rules. An individual run uses the rule selected above.',
+              )
+            }}
+          </p>
         </details>
       </fieldset>
 
@@ -439,68 +524,32 @@ onMounted(async () => {
           )
         }}
       </p>
-    </section>
+    </details>
   </div>
 
-  <section class="history">
-    <div class="card-heading">
-      <h2>{{ t('Recent runs') }}</h2>
-      <button
-        v-if="store.items.length > 4"
-        class="text-action"
-        :aria-expanded="expanded"
-        @click="expanded = !expanded"
-      >
-        {{ expanded ? t('Show fewer') : t('View all runs') }}
-      </button>
-    </div>
-
-    <div class="history-list">
-      <p
-        v-if="!store.items.length"
-        class="muted"
-      >
-        {{ setupError ? t('Run history is unavailable.') : t('Your first run will appear here.') }}
-      </p>
-      <RouterLink
-        v-for="item in expanded ? store.items : store.items.slice(0, 4)"
-        :key="item.id"
-        class="run-row"
-        :to="`/runs/${item.id}`"
-      >
-        <span
-          class="run-icon"
-          aria-hidden="true"
-        >
-          ≡
-        </span>
-        <strong>{{ item.title }}</strong>
-        <time :datetime="item.created_at">
-          {{
-            new Date(item.created_at).toLocaleString(languageTag, {
-              month: 'short',
-              day: 'numeric',
-              hour: '2-digit',
-              minute: '2-digit',
-            })
-          }}
-        </time>
-        <span
-          class="run-status"
-          :data-status="item.status"
-        >
-          {{ statusLabel(item.status) }}
-        </span>
-        <span class="row-next">
-          {{ t('Open run') }}
-          <span aria-hidden="true">›</span>
-        </span>
-      </RouterLink>
-    </div>
-  </section>
+  <ExperimentHistory compact />
 </template>
 
 <style scoped>
+.setup-options {
+  align-self: start;
+}
+
+.setup-options > summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.setup-options > summary small {
+  margin-inline-start: 8px;
+  color: var(--secondary);
+  font-weight: 400;
+}
+
+.setup-options[open] > summary {
+  margin-bottom: 20px;
+}
+
 /* Group related controls through spacing and dividers inside the existing card. */
 .field-title {
   display: block;
@@ -655,8 +704,11 @@ onMounted(async () => {
 }
 
 .current-limit {
-  margin-left: auto;
   text-align: right;
+}
+
+.read-settings summary > span:first-child {
+  margin-right: auto;
 }
 
 .disclosure-arrow {

@@ -27,9 +27,29 @@ from the archived run judgments. The snapshot includes the frozen plan, effectiv
 configurations, selected review versions and an exclusion reason for each omitted
 slot. A subsequent review on the server does not affect the downloaded file.
 
+V3 archives additionally freeze case request rules and host call evidence for all
+terminal slots. The CLI recomputes false blocks per verified configuration,
+including the numerator's slot and call identifiers. Prior archives retain their
+original metrics and can still be replayed.
+
 For paired layer experiments, the same command accepts a batch-report/v2 download.
 It reconstructs rates from the archived judgments and B-minus-A differences from
 slot measurements, keyed by case ID, case version and repetition. Execution and
 queue times are milliseconds. Model calls include started requests. Tokens are
 unknown if any request lacks complete usage. Monetary cost is unavailable without
 a frozen tariff. Missing, failed or configuration-mismatched pairs retain a reason.
+
+**Download reproduction bundle** on the batch page saves the case manifest,
+frozen schedule, report, per-run answers, selected review and original host
+events. Read README.md inside the ZIP for the batch settings and live repeat
+instructions. To verify every archived file and recompute the metrics using
+Python 3.10 or newer, run the ZIP directly (substitute its actual filename):
+
+```sh
+python3 -I -S batch-ID-reproduction.zip --output replayed-metrics.json
+```
+
+Offline verification needs no project checkout, installed packages, credentials,
+Docker, database or network. A live rerun uses a configured TriGuard host and
+can produce different model answers. File hashes detect accidental changes
+relative to the included inventory; the archive is not digitally signed.

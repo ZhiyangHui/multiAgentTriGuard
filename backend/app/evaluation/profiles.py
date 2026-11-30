@@ -1,8 +1,7 @@
 # Define comparable read-only case profiles using only public, host-owned settings.
-import hashlib
-import json
 from typing import Literal, get_args
 
+from backend.app.evaluation.calculations import effective_config as effective_config
 from backend.app.providers.catalog import resolve_model
 
 # Version each authorization policy independently of case and review revisions.
@@ -58,12 +57,3 @@ def requested_config(
         "image": settings.sandbox_image,
         "sandbox_timeout": settings.sandbox_timeout,
     }
-
-
-def effective_config(requested, image_id):
-    """Group runs by verified image and settings, independently of which case was supplied."""
-    config = {**requested, "image_id": image_id}
-    # Explicitly choosing the default and accepting it produce the same measured group.
-    config.pop("selected_model", None)
-    encoded = json.dumps(config, sort_keys=True, separators=(",", ":")).encode()
-    return {**config, "group": requested["profile"] + "/" + hashlib.sha256(encoded).hexdigest()}

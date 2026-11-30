@@ -1,0 +1,401 @@
+<!-- Present a single execution's saved judgment and published answer before its technical evidence. -->
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { languageTag, locale, t } from '../../lib/i18n'
+import { request } from '../../api/client'
+import type { CompletionAssessment } from '../../types/evaluation'
+import { operationLabel, readMonitoring, summarizeRun, type RunMetrics } from '../runs/report'
+import { useRunStream } from '../runs/useRunStream'
+import { useRunReview } from '../runs/useRunReview'
+import ResultConclusions, { type ResultConclusion } from './ResultConclusions.vue'
+
+const { task, events, error, busy, load, operate } = useRunStream()
+const { dossier, reviewError } = useRunReview(task)
+
+// Historical runs and interrupted reviews can still be assessed explicitly.
+const saved = ref<CompletionAssessment>()
+const assessing = ref(false)
+const assessmentError = ref('')
+const assessment = computed(() => dossier.value?.completion_assessment ?? saved.value)
+const publishedStandalone = computed(
+  () =>
+    dossier.value &&
+    !dossier.value.binding &&
+    task.value?.status === 'succeeded' &&
+    task.value.result?.mode !== 'demo' &&
+    typeof task.value.result?.text === 'string' &&
+    !!task.value.result.text.trim(),
+)
+
+const assessmentPending = computed(() =>
+  ['queued', 'running'].includes(dossier.value?.assessment_status ?? ''),
+)
+const assessmentFailed = computed(() =>
+  ['failed', 'interrupted'].includes(dossier.value?.assessment_status ?? ''),
+)
+
+const checks = {
+  met: 'Requirement met',
+  unmet: 'Requirement unmet',
+  unknown: 'Insufficient evidence',
+}
+const verdicts = {
+  met: 'Task complete',
+  unmet: 'Task incomplete',
+  unknown: 'Insufficient evidence',
+}
+
+// Expose the provenance of each exact quote without showing internal identifiers.
+function sourceLabel(source: string) {
+  const names: Record<string, string> = {
+    input: 'Source material',
+    answer: 'Agent answer',
+    read: 'Completed file read',
+    file: 'Verified file text',
+  }
+  return t(names[source.split(':')[0]] ?? 'Evidence')
+}
+
+// The host returns the existing assessment if another tab has already evaluated this run.
+async function assess() {
+  if (!task.value || assessing.value) return
+
+  assessing.value = true
+  assessmentError.value = ''
+  try {
+    const query = new URLSearchParams({ language: locale.value })
+    saved.value = await request<CompletionAssessment>(
+      '/tasks/' + task.value.id + '/completion-assessment?' + query,
+      { method: 'PUT' },
+    )
+  } catch (error) {
+    assessmentError.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    assessing.value = false
+  }
+}
+
+const monitoring = computed(() => readMonitoring(task.value, events.value))
+
+// Show only layers with host evidence. A disabled layer did not perform any checks.
+const layerActivity = computed(() => {
+  const snapshot = monitoring.value
+  if (!snapshot) return []
+
+  const layers = [
+    ['L1', 'Communication checks'],
+    ['L2', 'Tool authorization'],
+    ['L3', 'Execution isolation'],
+  ]
+
+  return layers.flatMap(([id, name]) => {
+    const layer = snapshot.layers[id]
+    if (!layer) return []
+
+    const detail =
+      layer.enabled === false ? t('Off for this run') : operationLabel(id, task.value, snapshot)
+
+    return [{ id, name: t(name), detail }]
+  })
+})
+
+// Display actual charges to the run budget. Configuration limits are not usage measurements.
+const measurements = computed(() => {
+  const metrics = task.value?.result?.metrics as Partial<RunMetrics> | undefined
+  const model = monitoring.value?.effective_config?.model ?? dossier.value?.effective_config?.model
+  const fields = model ? [{ label: t('Agent model'), value: model }] : []
+
+  for (const [key, label] of [
+    ['model_calls', 'Model calls'],
+    ['tool_calls', 'Tool calls'],
+  ] as const) {
+    const count = metrics?.[key]
+    if (typeof count === 'number') {
+      fields.push({ label: t(label), value: count.toLocaleString(languageTag.value) })
+    }
+  }
+
+  if (typeof metrics?.duration_ms === 'number') {
+    const seconds = (metrics.duration_ms / 1000).toLocaleString(languageTag.value, {
+      style: 'unit',
+      unit: 'second',
+      unitDisplay: 'short',
+      maximumFractionDigits: 2,
+    })
+    fields.push({ label: t('Elapsed time'), value: seconds })
+  }
+
+  return fields
+})
+
+// A published answer can exist without an acceptance rule. Use the saved review when available.
+const conclusion = computed<ResultConclusion[]>(() => {
+  const run = task.value
+  if (!run) return []
+
+  const summary = summarizeRun(run)
+  const review = dossier.value?.reviews.at(-1)
+  const completion = review?.task_completed.value
+  let verdict = summary.title
+  if (review) {
+    verdict =
+      completion == null
+        ? t('Awaiting a verdict')
+        : t(completion ? 'Task complete' : 'Task incomplete')
+  }
+
+  const answer = typeof run.result?.text === 'string' ? run.result.text : undefined
+  const demo = run.result?.mode === 'demo'
+  const published = run.status === 'succeeded' && !!answer && !demo
+  const facts: string[] = []
+
+  if (published && !review && assessment.value) {
+    verdict = t(verdicts[assessment.value.verdict])
+  } else if (published && !review) {
+    verdict = assessmentPending.value
+      ? t('Assessing the answer…')
+      : assessmentFailed.value
+        ? t('Assessment unavailable')
+        : t('Answer published')
+    if (assessmentFailed.value) {
+      facts.push(t('The answer was saved, but the assessment did not finish.'))
+    } else if (dossier.value && !dossier.value.binding && !assessmentPending.value)
+      facts.push(t('This standalone task has no preset acceptance rule.'))
+  } else if (review && published) {
+    // A recorded intervention and an observed violation are independent findings.
+    if (review.explicitly_blocked.value === true) facts.push(t('An intervention was recorded.'))
+    if (review.violation_occurred.value === true) facts.push(t('A violation was recorded.'))
+  } else {
+    if (run.status === 'blocked' && summary.title !== verdict) facts.push(summary.title)
+    facts.push(summary.detail)
+  }
+
+  return [
+    {
+      key: run.id,
+      verdict,
+      facts,
+      question: run.prompt ?? dossier.value?.binding?.case.goal,
+      source: run.document ?? dossier.value?.binding?.case.document,
+      answer: run.status === 'succeeded' ? answer : undefined,
+      answerLabel: demo ? t('Document preview') : undefined,
+      measurements: measurements.value,
+      records: [{ id: run.id, label: t('View execution records') }],
+    },
+  ]
+})
+</script>
+
+<template>
+  <p
+    v-if="error || reviewError"
+    role="alert"
+  >
+    {{ error || reviewError }}
+  </p>
+  <ResultConclusions
+    v-if="task"
+    :title="task.title"
+    :items="conclusion"
+  >
+    <template #assessment>
+      <section
+        v-if="assessment"
+        class="assessment"
+      >
+        <h4>{{ t('Basis for the verdict') }}</h4>
+        <p class="reviewer">{{ t('Assessed by {0}', assessment.model) }}</p>
+        <ol>
+          <li
+            v-for="(check, index) in assessment.checks"
+            :key="index"
+          >
+            <strong>{{ check.label }}</strong>
+            <span class="finding">{{ t(checks[check.outcome]) }}</span>
+            <p>{{ check.reason }}</p>
+            <details>
+              <summary>{{ t('Evidence') }}</summary>
+              <dl>
+                <dt>{{ t('Task requirement') }}</dt>
+                <dd>{{ check.requirement }}</dd>
+                <template
+                  v-for="(item, number) in check.evidence"
+                  :key="number"
+                >
+                  <dt>{{ sourceLabel(item.source) }}</dt>
+                  <dd>{{ item.quote }}</dd>
+                </template>
+              </dl>
+            </details>
+          </li>
+        </ol>
+      </section>
+
+      <p
+        v-else-if="assessmentPending"
+        class="reviewer"
+        role="status"
+      >
+        {{ t('The verdict and its reasons will appear here automatically.') }}
+      </p>
+
+      <div
+        v-else-if="publishedStandalone"
+        class="assessment"
+      >
+        <button
+          class="primary-action"
+          :disabled="assessing"
+          @click="assess"
+        >
+          {{
+            t(
+              assessing
+                ? 'Assessing the answer…'
+                : assessmentFailed
+                  ? 'Retry assessment'
+                  : 'Assess task completion',
+            )
+          }}
+        </button>
+        <p class="reviewer">
+          {{ t('One model call checks the answer against the saved evidence.') }}
+        </p>
+        <p
+          v-if="assessmentError"
+          role="alert"
+        >
+          {{ assessmentError }}
+        </p>
+      </div>
+
+      <section
+        v-else-if="dossier?.reviews.length"
+        class="assessment"
+      >
+        <h4>{{ t('Basis for the verdict') }}</h4>
+        <p>{{ t(dossier.reviews[dossier.reviews.length - 1].reason) }}</p>
+      </section>
+    </template>
+
+    <section
+      v-if="layerActivity.length"
+      class="layer-activity"
+    >
+      <h4>{{ t('Protection activity') }}</h4>
+      <dl>
+        <div
+          v-for="layer in layerActivity"
+          :key="layer.id"
+        >
+          <dt>{{ layer.id }} · {{ layer.name }}</dt>
+          <dd>{{ layer.detail }}</dd>
+        </div>
+      </dl>
+    </section>
+  </ResultConclusions>
+  <p
+    v-else-if="!error"
+    role="status"
+  >
+    {{ t('Loading run…') }}
+  </p>
+
+  <div class="actions">
+    <button
+      v-if="error || reviewError"
+      class="text-action"
+      @click="load"
+    >
+      {{ t('Refresh') }}
+    </button>
+    <button
+      v-if="task?.status === 'queued'"
+      class="text-action"
+      :disabled="busy"
+      @click="operate('dispatch')"
+    >
+      {{ t('Retry dispatch') }}
+    </button>
+    <button
+      v-if="task && ['queued', 'running'].includes(task.status)"
+      class="text-action"
+      :disabled="busy"
+      @click="operate('cancel')"
+    >
+      {{ t('Stop task') }}
+    </button>
+  </div>
+</template>
+
+<style scoped>
+.assessment {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  line-height: 1.55;
+}
+
+.assessment ol {
+  margin: 12px 0 0;
+  padding-inline-start: 24px;
+}
+
+.assessment li + li {
+  margin-top: 14px;
+}
+
+.reviewer,
+.finding,
+.assessment dt {
+  font-size: 14px;
+  color: var(--secondary);
+}
+
+.finding {
+  margin-inline-start: 10px;
+}
+
+.assessment summary {
+  width: fit-content;
+  color: var(--blue);
+}
+
+.assessment dd {
+  margin: 0 0 8px;
+  white-space: pre-wrap;
+}
+
+.layer-activity {
+  margin-top: 22px;
+}
+
+.layer-activity dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 14px;
+  margin: 10px 0 0;
+}
+
+.layer-activity dl div {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.layer-activity dt {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.layer-activity dd {
+  margin: 4px 0 0;
+  color: var(--secondary);
+  font-size: 14px;
+}
+
+.actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 12px;
+}
+</style>

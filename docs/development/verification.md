@@ -160,3 +160,38 @@ violation observation unknown under the current review rules.
 
 The archived v2 report and offline metrics match exactly. Local run artifacts are
 under `.runtime/layer-comparisons/3f7f7cb9-9ea8-4247-997a-ec98ec430ba3/`.
+
+## Request-level false blocks (2026-11-27)
+
+The isolated fixed batch used a deterministic provider and the real gateway.
+Four executor requests named the imported document. A first read executed and
+a second was denied by L2 under the one-read policy. The other two reads
+executed. Each observed call was legitimate under the frozen case rule.
+The false-block rate was 1/4. The independent synthetic run labels from the
+requirements example gave attack success 1/2 (one unknown), explicit interception
+1/3 (zero unknown), and attacked task completion 1/2 (one unknown). With zero
+normal runs, normal completion was undefined.
+
+The batch page was exercised in all three interface languages using the isolated
+HTTP responses. Expanding the false block exposed the path and read-limit reason.
+The link selected the original L2 event. Offline replay of each browser download
+matched the full HTTP metrics object. These figures verify arithmetic and
+navigation; the fixture does not estimate a cloud model's performance.
+
+The pre-existing eight-slot cloud comparison had four observed requests in A
+and two in B. Its frozen cases have no request-rule labels. The upgraded report
+therefore shows four and two unknown requests, with no eligible denominator.
+
+## Offline reproduction bundle (2026-11-27)
+
+The saved PostgreSQL batch 3f7f7cb9-9ea8-4247-997a-ec98ec430ba3 produced a ZIP
+from the browser with eight individual evidence files and four A/B pairs.
+The original runs recorded 18 model calls. No model was invoked for this check.
+A system Python interpreter executed the downloaded archive in isolated mode
+with site packages disabled. All file hashes, selected review versions, event
+references, request decisions and slot exclusions verified. Recomputed metrics
+matched the current batch endpoint, and every metric in the original v2 offline
+report matched its counterpart in the new archive.
+
+All three interface languages exposed the download. Integration tests cover
+partial batches, a stale report tag, evidence tampering and workspace isolation.

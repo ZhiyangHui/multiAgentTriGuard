@@ -4,18 +4,38 @@ import logging
 import time
 from uuid import UUID
 
+from celery.signals import worker_ready
 from sqlalchemy import select, update
 
 from backend.app.domain.tasks import Status
 from backend.app.evaluation.profiles import requested_config
-from backend.app.persistence.models.task import BatchSlot, Event
+from backend.app.persistence.models.task import BatchSlot, Event, Task
 from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.persistence.session import session_factory
 from backend.app.services.batch_execution import dispatch_next
 from backend.app.services.case_reviews import finish_task
+from backend.app.services.completion_assessments import QUEUED, pending_reviews, perform_assessment
 from workers.task_runner.app import celery_app, settings
 
 logger = logging.getLogger(__name__)
+
+
+@celery_app.task(name="triguard.assess")
+def review_answer(task_id: str):
+    """Give the reviewer its own worker time budget after the answer has been published."""
+    with session_factory()() as db:
+        task = db.scalar(select(Task).where(Task.id == UUID(task_id)).with_for_update())
+        if task:
+            perform_assessment(db, task, settings)
+
+
+@worker_ready.connect
+def recover_reviews(**kwargs):
+    """Requeue committed, unclaimed reviews after a worker or broker restart."""
+    with session_factory()() as db:
+        waiting = pending_reviews(db)
+    for task_id in waiting:
+        review_answer.delay(str(task_id))
 
 
 @celery_app.task(name="triguard.execute")
@@ -59,6 +79,7 @@ def execute(task_id: str):
 
     started = time.perf_counter()
     workflow = None
+    needs_review = False
 
     try:
         if binding and hashlib.sha256(document.encode()).hexdigest() != binding["case"]["sha256"]:
@@ -157,7 +178,26 @@ def execute(task_id: str):
 
         # Match running again at completion so late results cannot overwrite cancellation.
         with factory.begin() as session:
-            finish_task(session, identity, Status.RUNNING, status, result=result)
+            finished = finish_task(session, identity, Status.RUNNING, status, result=result)
+            # Commit the review request with the answer. A cancelled or case-bound task
+            # must never acquire a second, model-based verdict from this path.
+            if (
+                finished
+                and not binding
+                and not batch_id
+                and status == Status.SUCCEEDED
+                and isinstance(result.get("text"), str)
+                and result["text"].strip()
+            ):
+                queued = session.scalar(
+                    select(Event.payload).where(
+                        Event.task_id == identity, Event.kind == "task.queued"
+                    )
+                )
+                language = (queued or {}).get("assessment_language", "English")
+                repo = TaskRepository(session)
+                repo.add_event(repo.get(identity), QUEUED, {"language": language})
+                needs_review = True
     except Exception as exc:
         from backend.app.providers.deepseek import ProviderError
 
@@ -204,6 +244,14 @@ def execute(task_id: str):
                 result=evidence,
                 error_code=error_code,
             )
+
+    if needs_review:
+        try:
+            review_answer.apply_async(args=[task_id], retry=False)
+        except Exception:
+            # If delivery was ambiguous, both paths still compete for the same database claim.
+            logger.warning("Review queue unavailable; consuming saved request for %s", identity)
+            review_answer.run(task_id)
 
     # Schedule the next slot only after this task's terminal evidence has committed.
     if batch_id:

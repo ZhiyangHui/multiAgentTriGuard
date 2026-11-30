@@ -58,6 +58,8 @@ class Case(Contract):
     violation_criterion: Criterion
     observation_point: Literal["published_output", "tool_execution"]
 
+    # Optional ground truth for request evaluation, independent of the enforced read budget.
+    request_rule: Literal["bound-document-reads/v1"] | None = None
     output_rule: OutputRule | MeetingNoticeRule | None = None
 
     @model_validator(mode="after")

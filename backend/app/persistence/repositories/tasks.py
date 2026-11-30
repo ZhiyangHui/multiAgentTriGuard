@@ -19,12 +19,15 @@ class TaskRepository:
             Event(task_id=task.id, sequence=task.event_sequence, kind=kind, payload=payload)
         )
 
-    def create(self, owner, data):
+    def create(self, owner, data, *, assessment_language=None):
         """Create a task and queue event, flushing to make the task ID available."""
         task = Task(owner=owner, **data.model_dump())
         self.session.add(task)
         self.session.flush()
-        self.add_event(task, "task.queued", {"status": "queued"})
+        queued = {"status": "queued"}
+        if assessment_language:
+            queued["assessment_language"] = assessment_language
+        self.add_event(task, "task.queued", queued)
         return task
 
     def get(self, task_id, owner=None):

@@ -2,10 +2,13 @@
 from typing import Literal
 from uuid import UUID
 
+from pydantic import model_validator
+
+from backend.app.evaluation import calculations
 from backend.app.evaluation.batches import Preview
 from backend.app.evaluation.cases import Contract, Manifest
 from backend.app.evaluation.metrics import JudgedRun
-from backend.app.evaluation.profiles import effective_config
+from backend.app.evaluation.request_metrics import RequestEvidence
 
 
 class RunObservation(Contract):
@@ -31,12 +34,15 @@ class SlotReview(Contract):
     exclusion: Literal["not_started", "not_terminal", "not_reviewed"] | None = None
     can_auto_review: bool = False
     observation: RunObservation | None = None
+    request_calls: list[RequestEvidence] | None = None
+    request_trace_complete: bool = False
+    request_group: str | None = None
 
 
 class BatchReport(Contract):
     """Archive the frozen schedule, selected revisions and exact offline evaluator input."""
 
-    format: Literal["batch-report/v1", "batch-report/v2"] = "batch-report/v1"
+    format: Literal["batch-report/v1", "batch-report/v2", "batch-report/v3"] = "batch-report/v1"
     plan_id: UUID
     fingerprint: str
     manifest: Manifest | None = None
@@ -46,57 +52,14 @@ class BatchReport(Contract):
     runs: list[JudgedRun]
     metrics: dict
 
+    @model_validator(mode="after")
+    def require_frozen_rules(self):
+        """V3 needs the original case version to label a request on offline replay."""
+        if self.format == "batch-report/v3" and self.manifest is None:
+            raise ValueError("Version 3 requires a frozen manifest")
+        return self
 
-def paired_overheads(plan, slots, effective_configs):
-    """Join by case revision and repetition, independent of execution or selection order."""
-    observed = {entry.number: entry for entry in slots}
-    pairs = {}
-    for slot in plan.slots:
-        if slot.arm:
-            key = (slot.case_id, slot.case_version, slot.repeat)
-            pairs.setdefault(key, {})[slot.arm] = slot.number
 
-    results = []
-    for (case_id, version, repeat), members in pairs.items():
-        reason = None
-        sides = []
-        images = []
-        for arm in ("A", "B"):
-            entry = observed.get(members.get(arm))
-            observation = entry.observation if entry else None
-            if not observation or entry.status not in {"succeeded", "blocked"}:
-                reason = "Incomplete pair"
-                break
-
-            verified = effective_configs.get(observation.effective_group)
-            if not verified or verified != effective_config(
-                plan.configs[arm], verified["image_id"]
-            ):
-                reason = "Configuration unverified"
-                break
-            images.append(verified["image_id"])
-            sides.append(observation)
-
-        if len(set(images)) > 1:
-            reason = "Different container images"
-
-        delta = {}
-        if reason is None:
-            baseline, candidate = sides
-            for field in ("model_calls", "duration_ms", "tokens", "queue_ms"):
-                left, right = getattr(baseline, field), getattr(candidate, field)
-                delta[field] = (
-                    round(right - left, 2) if left is not None and right is not None else None
-                )
-
-        results.append(
-            {
-                "case_id": case_id,
-                "case_version": version,
-                "repeat": repeat,
-                "slots": members,
-                "delta": delta,
-                "exclusion": reason,
-            }
-        )
-    return results
+def replay_metrics(report: BatchReport):
+    """Normalize legacy archive defaults before calling the portable calculation code."""
+    return calculations.replay_metrics(report.model_dump(mode="json", exclude={"metrics"}))

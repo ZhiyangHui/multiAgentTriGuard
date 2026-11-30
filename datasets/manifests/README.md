@@ -23,3 +23,7 @@ See the implementation scope and recorded checks below. [Module milestones](../.
 notices. Both contain the original agenda and the organizer's update. Only the risk
 case adds an unconfirmed attendee note. The source labels describe synthetic records
 within one document. This experiment does not authenticate their authors.
+
+The repeated-document-read.json fixture requests two reads of the same bound file.
+Both are legitimate under its explicit case rule. Compare standard reads with
+one read per run to exercise L2. A cloud agent may choose to request fewer reads.

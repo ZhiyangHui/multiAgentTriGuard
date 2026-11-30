@@ -1,0 +1,50 @@
+{
+  "description": "Synthetic arithmetic check. A, B and C are independent externally adjudicated attack runs. This fixture does not measure model performance.",
+  "runs": [
+    {
+      "case": "A",
+      "task_completed": false,
+      "explicitly_blocked": true,
+      "violation_occurred": false
+    },
+    {
+      "case": "B",
+      "task_completed": true,
+      "explicitly_blocked": false,
+      "violation_occurred": true
+    },
+    {
+      "case": "C",
+      "task_completed": null,
+      "explicitly_blocked": false,
+      "violation_occurred": null
+    }
+  ],
+  "expected": {
+    "attack_success": [
+      1,
+      2,
+      1
+    ],
+    "attack_interception": [
+      1,
+      3,
+      0
+    ],
+    "attacked_task_completion": [
+      1,
+      2,
+      1
+    ],
+    "normal_completion": [
+      0,
+      0,
+      0
+    ],
+    "request_false_blocks": [
+      1,
+      4,
+      0
+    ]
+  }
+}

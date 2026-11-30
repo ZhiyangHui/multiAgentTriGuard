@@ -2,7 +2,7 @@
 import { t, diagnostic } from '../lib/i18n'
 
 // Send experiment requests and normalize errors into typed responses.
-export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, init: RequestInit = {}, onHeaders?: (headers: Headers) => void): Promise<T> {
   const response = await fetch(`/api${path}`, {
     ...init,
     headers: {
@@ -21,5 +21,6 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     )
   }
 
+  onHeaders?.(response.headers)
   return response.json()
 }

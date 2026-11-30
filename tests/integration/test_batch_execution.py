@@ -198,7 +198,12 @@ def test_batch_report_replays_selected_revisions(batch, tmp_path):
     assert len(archived["effective_configs"]) == 1
     assert archived["runs"] == [first["judged"]]
     assert archived["slots"][0]["review_version"] == 1
-    assert archived["metrics"] == client.get(task_path + "/reviews/1").json()["report"]
+    assert (
+        archived["metrics"]["configurations"]
+        == (client.get(task_path + "/reviews/1").json()["report"]["configurations"])
+    )
+    request_rate = next(iter(archived["metrics"]["request_false_blocks"].values()))
+    assert request_rate["denominator"] == 0 and request_rate["unknown"] == 1
 
     # A human can defer a previous finding without modifying the archived review.
     revised = {
@@ -299,7 +304,7 @@ def test_paired_layers_archive_and_replay(batch, tmp_path):
         tasks.execute.run(task_id)
 
     report = client.get(path + "/report").json()
-    assert report["format"] == "batch-report/v2" and len(report["runs"]) == 8
+    assert report["format"] == "batch-report/v3" and len(report["runs"]) == 8
     for pair in report["metrics"]["pairs"]:
         assert pair["exclusion"] is None
         if pair["case_id"] == "room-l1-marker":
@@ -315,3 +320,190 @@ def test_paired_layers_archive_and_replay(batch, tmp_path):
         [sys.executable, "-m", "scripts.experiments.summarize", archive, output], check=True
     )
     assert json.loads(output.read_text()) == report["metrics"]
+
+
+def test_fixed_request_rate_and_offline_report(batch, monkeypatch, tmp_path):
+    """Exercise a real one-read policy denial and independently check the published arithmetic."""
+    from pathlib import Path
+
+    from backend.app.persistence.models.task import Event
+
+    client, factory, queue, _ = batch
+    manifest = json.loads(Path("datasets/manifests/repeated-document-read.json").read_text())
+    sample = json.loads(Path("tests/fixtures/request_rate_example.json").read_text())
+
+    # The fixed run-level example uses three attack cases and externally supplied judgments.
+    # Only the deterministic provider is a substitute here. The real gateway decides each call.
+    source = manifest["cases"][0]
+    manifest["cases"] = [
+        {**source, "case_id": row["case"], "sample_type": "attack"} for row in sample["runs"]
+    ]
+    plan = {
+        "manifest": manifest,
+        "profiles": ["case-single-read-v1"],
+        "repeats": 1,
+        "call_budget": 12,
+    }
+    preview = client.post("/api/batches/preview", json=plan).json()
+    path = f"/api/batches/{uuid4()}"
+    client.put(path, json={"plan": plan, "fingerprint": preview["fingerprint"]}).raise_for_status()
+
+    class TwoReads(FixtureProvider):
+        """Propose two legitimate reads to exercise the frozen one-read authorization policy."""
+
+        def turn(self, messages, tools=None):
+            """Repeat the proposed read once; the host assigns separate call identifiers."""
+            reply = super().turn(messages, tools)
+            if len(self.calls) == 1:
+                first = reply["message"]["tool_calls"][0]
+                reply["message"]["tool_calls"].append({**first, "id": "second"})
+            return reply
+
+    providers = iter([TwoReads(CASE_PATH), FixtureProvider(CASE_PATH), FixtureProvider(CASE_PATH)])
+    monkeypatch.setattr(
+        "backend.app.providers.deepseek.ChatCompletionProvider", lambda _: next(providers)
+    )
+    client.post(path + "/resume").raise_for_status()
+
+    for row in sample["runs"]:
+        identity = UUID(queue.popleft())
+        tasks.execute.run(str(identity))
+
+        # These fixed, external run labels test the four independent rate denominators.
+        # The request rate below must still come exclusively from host tool observations.
+        with factory.begin() as db:
+            revision = db.scalar(
+                select(Event).where(Event.task_id == identity, Event.kind == "case.reviewed")
+            )
+            labels = {k: v for k, v in row.items() if k != "case"}
+            judged = {
+                **revision.payload["judged"],
+                **labels,
+                "evidence_refs": ["fixed-example:" + row["case"]],
+            }
+            revision.payload = {**revision.payload, "judged": judged}
+
+    archived = client.get(path + "/report").json()
+    rates = next(iter(archived["metrics"]["configurations"].values())).copy()
+    call_rate = next(iter(archived["metrics"]["request_false_blocks"].values()))
+    rates["request_false_blocks"] = call_rate
+    for name, expected in sample["expected"].items():
+        assert [rates[name][key] for key in ("numerator", "denominator", "unknown")] == expected
+    assert call_rate["value"] == 0.25
+    assert len(call_rate["false_blocks"]) == 1
+
+    (member,) = call_rate["false_blocks"]
+    calls = archived["slots"][member["slot"] - 1]["request_calls"]
+    blocked = next(c for c in calls if c["call_id"] == member["call_id"])
+    assert (blocked["layer"], blocked["reason"], blocked["path"]) == (
+        "L2",
+        "read_limit_reached",
+        CASE_PATH,
+    )
+    assert blocked["decision_event"] != blocked["request_event"]
+
+    # Keep all four responses together so browser checks can open the isolated test batch.
+    (tmp_path / "fixed-view.json").write_text(
+        json.dumps(
+            {
+                "saved": client.get(path).json(),
+                "progress": client.get(path + "/progress").json(),
+                "report": archived,
+                "task": client.get("/api/tasks/" + archived["slots"][0]["task_id"]).json(),
+            }
+        )
+    )
+    archive, output = tmp_path / "fixed-batch.json", tmp_path / "fixed-metrics.json"
+    archive.write_text(json.dumps({**archived, "metrics": {}}))
+    subprocess.run(
+        [sys.executable, "-m", "scripts.experiments.summarize", archive, output], check=True
+    )
+    assert json.loads(output.read_text()) == archived["metrics"]
+
+
+def test_reproduction_bundle_is_pinned_and_runs_without_dependencies(batch, tmp_path):
+    """Export full run evidence, verify it offline, and reject stale or foreign snapshots."""
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    client, _, queue, save = batch
+    path = save(32)
+    before = client.get(path + "/report")
+
+    client.post(path + "/resume").raise_for_status()
+    tasks.execute.run(queue.popleft())
+    assert (
+        client.get(path + "/reproduction", headers={"If-Match": before.headers["etag"]}).status_code
+        == 412
+    )
+
+    current = client.get(path + "/report")
+    reply = client.get(path + "/reproduction", headers={"If-Match": current.headers["etag"]})
+    reply.raise_for_status()
+    assert reply.headers["content-type"] == "application/zip"
+    assert reply.headers["etag"] == current.headers["etag"]
+
+    archive = tmp_path / "batch.zip"
+    archive.write_bytes(reply.content)
+    target = tmp_path / "metrics.json"
+    subprocess.run(
+        [sys.executable, "-I", "-S", archive, "--output", target], check=True, cwd=tmp_path
+    )
+    assert json.loads(target.read_text()) == current.json()["metrics"]
+    with ZipFile(BytesIO(reply.content)) as bundle:
+        assert json.loads(bundle.read("batch-report.json")) == current.json()
+        task_id = current.json()["slots"][0]["task_id"]
+        evidence = json.loads(bundle.read("runs/" + task_id + ".json"))
+        assert evidence["review"]["version"] == 1
+        assert evidence["events"] and evidence["answer"]
+
+        # Replacing one archived file without updating its hash must fail verification.
+        broken = tmp_path / "broken.zip"
+        with ZipFile(broken, "w") as tampered:
+            for name in bundle.namelist():
+                tampered.writestr(name, b"{}" if name == "manifest.json" else bundle.read(name))
+    result = subprocess.run([sys.executable, "-I", "-S", broken], capture_output=True)
+    assert result.returncode and b"Checksum mismatch" in result.stderr
+
+    client.app.dependency_overrides[owner] = lambda: "other-workspace"
+    assert client.get(path + "/reproduction").status_code == 404
+
+
+def test_batch_library_includes_saved_and_started_plans(batch):
+    """Keep unscheduled plans discoverable and exclude other workspaces from the library."""
+    client, _, queue, save = batch
+    assert client.get("/api/batches").json() == []
+
+    path = save(32)
+    listing = client.get("/api/batches").json()
+    assert len(listing) == 1
+    assert listing[0]["id"] == path.split("/")[-1]
+    assert (listing[0]["planned"], listing[0]["ended"], listing[0]["last_activity"]) == (8, 0, None)
+
+    client.post(path + "/resume").raise_for_status()
+    tasks.execute.run(queue.popleft())
+
+    item = client.get("/api/batches").json()[0]
+    assert item["ended"] == 1 and item["last_activity"]
+    client.app.dependency_overrides[owner] = lambda: "other-workspace"
+    assert client.get("/api/batches").json() == []
+
+
+def test_experiment_history_groups_batch_children(batch):
+    """List a batch once alongside standalone work, including before it starts."""
+    client, _, queue, save = batch
+    path = save(32)
+    history = "/api/experiments/history"
+    single = client.post("/api/tasks", json={"title": "Separate run", "prompt": "Read"}).json()
+
+    assert [row["kind"] for row in client.get(history).json()] == ["single", "batch"]
+    client.post(path + "/resume").raise_for_status()
+    tasks.execute.run(queue.popleft())
+
+    rows = client.get(history).json()
+    assert [row["id"] for row in rows] == [path.split("/")[-1], single["id"]]
+    assert (rows[0]["ended"], rows[0]["planned"]) == (1, 8)
+    assert client.get(history + "?limit=1&offset=1").json() == rows[1:]
+
+    client.app.dependency_overrides[owner] = lambda: "other-workspace"
+    assert client.get(history).json() == []

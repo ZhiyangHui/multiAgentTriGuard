@@ -2,7 +2,7 @@
 
 `frontend/src/features/tasks/`
 
-Import, validation, preview, launch and recent tasks.
+Import, validate and launch tasks. Recent runs opens one result per experiment.
 
 ## Responsibilities and boundaries
 
@@ -16,8 +16,8 @@ both JSON and commented JSONC. The browser sends standard JSON to the validation
 The built-in preview loads the normal and risk pair for comparison.
 
 The model selector shows the host catalog and marks missing credentials. The chosen model applies to single tasks and every slot in a batch. All three protections start enabled.
-Single tasks, selected manifest cases and batches share the layer selection. L2 advanced
-settings control the read limit and an optional batch comparison of both limits.
+Single tasks, selected manifest cases and batches share the layer selection. File reading rules are collapsed by default. The standard policy allows rereading
+within the four-attempt tool budget. A batch can compare it with the one-read policy.
 The tool container stays isolated for all combinations. L3 adds boundary probes.
 The results page reads the worker's readiness record to show the effective configuration.
 
@@ -29,3 +29,5 @@ The results page reads the worker's readiness record to show the effective confi
 ## Status
 
 See the implementation scope and recorded checks below. [Module milestones](../../../../docs/requirements/modules.md) · [Verification log](../../../../docs/development/verification.md) · [Project overview](../../../../README.md).
+
+Setup opens in single-task mode. An example can be previewed before running; model and protection controls live under Run configuration.

@@ -1,5 +1,6 @@
 <!-- Preview all cases and dispatch only the selected version after server validation. -->
 <script setup lang="ts">
+import { resultLocation } from '../../app/experimentRoutes'
 import { t } from '../../lib/i18n'
 import { computed, ref } from 'vue'
 import { parseManifestFile } from './parseManifestFile'
@@ -158,7 +159,7 @@ async function execute() {
     }
 
     // Route to the persisted run on dispatch failure so the operator can retry from its page.
-    await router.push({ path: '/runs/' + saved.id, query: failed ? { dispatch: 'failed' } : {} })
+    await router.push({ ...resultLocation('single', saved.id), query: failed ? { dispatch: 'failed' } : {} })
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
   } finally {

@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from backend.app.api.events.tasks import router as event_router
 from backend.app.api.routes.batches import router as batch_router
 from backend.app.api.routes.cases import router as case_router
+from backend.app.api.routes.history import router as history_router
 from backend.app.api.routes.tasks import router as task_router
 from backend.app.evaluation.profiles import available_profiles
 from backend.app.providers.catalog import model_catalog
@@ -17,6 +18,7 @@ def create_app():
         description="Shared research workspace for two-agent execution, three-layer monitoring and evidence-based review.",
     )
     app.include_router(batch_router, prefix="/api")
+    app.include_router(history_router, prefix="/api")
     app.include_router(case_router, prefix="/api")
     app.include_router(task_router, prefix="/api")
     app.include_router(event_router, prefix="/api")

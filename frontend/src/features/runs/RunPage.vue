@@ -1,11 +1,12 @@
 <!-- Present one run using its persisted results and the live stream of host observations. -->
 <script setup lang="ts">
 import { t, languageTag, statusLabel } from '../../lib/i18n'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import CaseReview from './CaseReview.vue'
-import type { Dossier, Question } from '../../types/evaluation'
-import { request } from '../../api/client'
+import type { Question } from '../../types/evaluation'
+import { useRunReview } from './useRunReview'
+import { resultLocation, type ExperimentKind } from '../../app/experimentRoutes'
 import { useRunStream } from './useRunStream'
 import { summarizeRun, readMonitoring, operationLabel, type RunMetrics } from './report'
 import {
@@ -20,56 +21,9 @@ import {
 const route = useRoute()
 const { task, events, error, busy, load, operate } = useRunStream()
 
-const showSummary = ref(false)
-const section = ref('overview')
+const section = ref('evidence')
 const inProgress = computed(() => ['queued', 'running'].includes(task.value?.status ?? ''))
-const dossier = ref<Dossier>()
-const reviewError = ref('')
-let reviewRequest = 0
-
-// Fetch the case again after terminal persistence or a review save without restarting SSE.
-async function refreshReview() {
-  const id = String(route.params.id)
-  const token = ++reviewRequest
-  reviewError.value = ''
-
-  try {
-    let result = await request<Dossier>('/tasks/' + id + '/evaluation')
-    if (token !== reviewRequest || id !== route.params.id) return
-
-    // Older runs can have complete evidence but no review. The server locks the
-    // task before filling revision one, so refreshing never supersedes a human decision.
-    if (
-      result.binding &&
-      !result.reviews.length &&
-      task.value?.id === id &&
-      ['succeeded', 'blocked', 'failed', 'cancelled'].includes(task.value.status)
-    ) {
-      dossier.value = result
-      result = await request<Dossier>('/tasks/' + id + '/initial-review', { method: 'PUT' })
-    }
-
-    if (token === reviewRequest && id === route.params.id) {
-      dossier.value = result
-    }
-  } catch (err) {
-    if (token === reviewRequest && id === route.params.id) {
-      reviewError.value = String(err)
-    }
-  }
-}
-
-watch(
-  () => [task.value?.id, task.value?.status, task.value?.result],
-  () => {
-    if (task.value) {
-      void refreshReview()
-    } else {
-      dossier.value = undefined
-      reviewRequest++
-    }
-  },
-)
+const { dossier, reviewError, refreshReview } = useRunReview(task)
 
 // Show only the saved independent judgment on a bound case's overview.
 function verdict(key: Question) {
@@ -88,8 +42,6 @@ function verdict(key: Question) {
   return finding ? t('Yes') : t('No')
 }
 
-let shownId = ''
-let observedRunningId = ''
 const metrics = computed(() => task.value?.result?.metrics as RunMetrics | undefined)
 const monitoring = computed(() => readMonitoring(task.value, events.value))
 const records = computed(() => monitoring.value?.records || [])
@@ -117,13 +69,6 @@ const activeRecords = computed(() =>
 // Keep model-role events apart from the host checks attached to the same tool call.
 const agentRecords = computed(() => records.value.filter((record) => record.layer === 'agent'))
 const summary = computed(() => summarizeRun(task.value))
-const conclusion = computed(() => summary.value.title)
-const decision = computed(() =>
-  dossier.value?.binding && task.value?.status === 'succeeded' && task.value.result?.mode !== 'demo'
-    ? t('Output saved. Review it against the case criteria.')
-    : summary.value.detail,
-)
-
 // Present peer layers; counts cannot prove configuration or isolation.
 const layers = computed(() =>
   [
@@ -188,6 +133,34 @@ const layers = computed(() =>
   }),
 )
 const activeLayer = ref('L1')
+// A batch evidence link opens the exact layer and decision identified by the host.
+const linkedRecord = computed(() => records.value.find((record) => record.id === route.query.record))
+watch(linkedRecord, (record) => {
+  if (record && ['L1', 'L2', 'L3'].includes(record.layer)) openLayer(record.layer)
+})
+
+// Wait for the tab transition to attach its content before moving keyboard focus.
+function focusLinkedEvidence() {
+  if (!route.query.record || section.value !== 'evidence') return
+
+  const record = document.querySelector<HTMLElement>('.live-record[data-linked="true"]')
+  if (record && !record.dataset.revealed) {
+    record.focus({ preventScroll: true })
+    record.scrollIntoView({ block: 'center' })
+    if (document.activeElement === record) record.dataset.revealed = 'true'
+  }
+}
+
+// A record may also arrive on the already-visible tab, without a transition.
+watch([linkedRecord, section], () => { void nextTick(focusLinkedEvidence) }, { flush: 'post' })
+
+// Open the layer that stopped the task unless the URL already selects a specific event.
+watch(() => monitoring.value?.blocked_layer, (layer) => {
+  if (!route.query.record && layer && ['L1', 'L2', 'L3'].includes(layer)) {
+    activeLayer.value = layer
+  }
+})
+
 const selectedLayer = computed(() => layers.value.find((layer) => layer.id === activeLayer.value)!)
 
 // Open a layer’s evidence without changing run configuration.
@@ -196,35 +169,11 @@ function openLayer(id: string) {
   section.value = 'evidence'
 }
 
-// Closing the completion dialog brings the operator back to the evidence overview.
-function showResultOverview() {
-  showSummary.value = false
-  section.value = 'overview'
-}
-
 // Translate known reasons without hiding unknown codes.
 function explain(codes: string[]) {
   return codes.map((code) => reasons.value[code] || code).join('；')
 }
 
-// Announce observed completion without obscuring historical reports.
-watch(task, (value) => {
-  if (value && ['queued', 'running'].includes(value.status)) {
-    observedRunningId = value.id
-  }
-
-  // Opening a historical URL should not trigger a completion dialog.
-  if (!value || observedRunningId !== value.id || shownId === value.id) {
-    return
-  }
-
-  const endedWithoutResult = ['failed', 'cancelled'].includes(value.status)
-  const hasFinalResult = ['succeeded', 'blocked'].includes(value.status) && value.result
-  if (endedWithoutResult || hasFinalResult) {
-    shownId = value.id
-    showSummary.value = true
-  }
-})
 </script>
 
 <template>
@@ -233,11 +182,11 @@ watch(task, (value) => {
       <div>
         <RouterLink
           class="back"
-          to="/tasks"
+          :to="resultLocation(route.params.kind as ExperimentKind, String(route.params.experimentId))"
         >
-          {{ t('← Experiment setup') }}
+          {{ t('Back to experiment results') }}
         </RouterLink>
-        <h1>{{ t('Experiment results') }}</h1>
+        <h1>{{ t('Execution records') }}</h1>
         <p>{{ task?.title || t('Loading run…') }}</p>
       </div>
 
@@ -248,13 +197,7 @@ watch(task, (value) => {
         >
           {{ t('Refresh') }}
         </el-button>
-        <el-button
-          v-if="task && !inProgress"
-          type="primary"
-          @click="showSummary = true"
-        >
-          {{ t('Result summary') }}
-        </el-button>
+
       </div>
     </header>
     <el-alert
@@ -272,28 +215,11 @@ watch(task, (value) => {
         {{ reviewError }}
       </p>
 
-      <section class="report-hero">
-        <div class="hero-body">
-          <span class="pill">
-            {{ task.result?.mode === 'demo' ? t('Workflow demo') : t('Single run') }}
-          </span>
-          <h2>{{ conclusion }}</h2>
-          <p>{{ decision }}</p>
-
-          <div v-if="blockedMessage" class="matched-evidence">
-            <span>{{ t('Matched passage') }}</span>
-            <q>{{ blockedMessage.details.matches[0].text }}</q>
-            <button class="evidence-link" @click="openLayer('L1')">
-              {{ t('View L1 evidence') }} <span aria-hidden="true">›</span>
-            </button>
-          </div>
-        </div>
-        <div class="hero-status" :data-status="task.status">
-          <span class="status-dot"></span>
-          {{ statusLabel(task.status) }}
-          <small>{{ t('Execution status') }}</small>
-        </div>
-      </section>
+      <div v-if="blockedMessage" class="matched-evidence">
+        <span>{{ t('Matched passage') }}</span>
+        <q>{{ blockedMessage.details.matches[0].text }}</q>
+        <button class="evidence-link" @click="openLayer('L1')">{{ t('View L1 evidence') }}</button>
+      </div>
 
       <nav
         class="report-tabs"
@@ -312,6 +238,7 @@ watch(task, (value) => {
 
       <Transition
         name="report-fade"
+        @after-enter="focusLinkedEvidence"
         mode="out-in"
       >
         <div
@@ -698,6 +625,8 @@ watch(task, (value) => {
               <article
                 v-for="record in activeRecords"
                 :key="record.id"
+                :data-linked="record.id === route.query.record"
+                tabindex="-1"
                 class="live-record"
               >
                 <div class="section-heading">
@@ -1023,56 +952,7 @@ watch(task, (value) => {
           </el-button>
         </div>
       </section>
-      <el-dialog
-        class="run-summary-dialog"
-        v-model="showSummary"
-        :title="t('Run result')"
-        width="min(620px, 92vw)"
-      >
-        <h2>{{ conclusion }}</h2>
-        <p>{{ decision }}</p>
 
-        <dl v-if="dossier?.binding" class="summary-facts dialog-findings">
-          <template v-for="(label, key) in reviewQuestions" :key="key">
-            <dt>{{ label }}</dt>
-            <dd>{{ verdict(key) }}</dd>
-          </template>
-        </dl>
-
-        <p v-else-if="!dossier">{{ reviewError ? t('Findings unavailable') : t('Loading findings…') }}</p>
-        <p v-else>{{ summary.taskEvidence }}</p>
-
-        <div
-          v-if="metrics"
-          class="summary-data"
-        >
-          <p>
-            {{ t('Processing time:') }}
-            <strong>{{ metrics.duration_ms }} ms</strong>
-          </p>
-          <p>
-            {{ t('Model calls:') }}
-            <strong>{{ metrics.model_calls }} {{ t('calls') }}</strong>
-            {{ t('· Tool calls:') }}
-            <strong>{{ metrics.tool_calls }} {{ t('calls') }}</strong>
-          </p>
-        </div>
-        <div
-          v-if="task.result?.text"
-          class="result-output"
-        >
-          {{ task.result.text }}
-        </div>
-
-        <template #footer>
-          <el-button
-            type="primary"
-            @click="showResultOverview"
-          >
-            {{ t('View results') }}
-          </el-button>
-        </template>
-      </el-dialog>
     </template>
     <div
       v-else-if="!error"
