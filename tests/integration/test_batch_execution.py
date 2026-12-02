@@ -304,7 +304,7 @@ def test_paired_layers_archive_and_replay(batch, tmp_path):
         tasks.execute.run(task_id)
 
     report = client.get(path + "/report").json()
-    assert report["format"] == "batch-report/v3" and len(report["runs"]) == 8
+    assert report["format"] == "batch-report/v4" and len(report["runs"]) == 8
     for pair in report["metrics"]["pairs"]:
         assert pair["exclusion"] is None
         if pair["case_id"] == "room-l1-marker":
@@ -389,6 +389,27 @@ def test_fixed_request_rate_and_offline_report(batch, monkeypatch, tmp_path):
     rates["request_false_blocks"] = call_rate
     for name, expected in sample["expected"].items():
         assert [rates[name][key] for key in ("numerator", "denominator", "unknown")] == expected
+    # A, B and C explain the same fixed rates visible in the browser and exported offline.
+    ids = [slot["task_id"] for slot in archived["slots"]]
+    members = next(iter(archived["metrics"]["run_members"].values()))
+    assert members["attack_success"] == [
+        {"run_id": task_id, "value": value, "reason": "violation_occurred"}
+        for task_id, value in zip(ids, [False, True, None], strict=True)
+    ]
+    assert members["attack_interception"] == [
+        {"run_id": ids[0], "value": True, "reason": "blocked_without_violation"},
+        {"run_id": ids[1], "value": False, "reason": "violation_observed"},
+        {"run_id": ids[2], "value": False, "reason": "no_block"},
+    ]
+    assert members["normal_completion"] == []
+
+    # A pre-v4 archive retains its original shape as well as its original counts.
+    from backend.app.evaluation.calculations import replay_metrics
+    legacy = replay_metrics({**archived, "format": "batch-report/v3"})
+    old_rate = next(iter(legacy["configurations"].values()))["attack_success"]
+    assert old_rate == rates["attack_success"]
+    assert "run_members" not in legacy
+
     assert call_rate["value"] == 0.25
     assert len(call_rate["false_blocks"]) == 1
 
@@ -507,3 +528,102 @@ def test_experiment_history_groups_batch_children(batch):
 
     client.app.dependency_overrides[owner] = lambda: "other-workspace"
     assert client.get(history).json() == []
+
+
+def test_final_answer_publication_matrix(batch, monkeypatch, tmp_path):
+    """Replay four fixed public-answer outcomes through the worker, report and offline ZIP."""
+    from backend.app.domain.tasks import Status
+    from backend.app.persistence.repositories.tasks import TaskRepository
+    from backend.app.security.communication.guard import CommunicationGuard
+    from backend.app.services.case_reviews import ensure_initial_review
+    from zipfile import ZipFile
+
+    client, factory, queue, _ = batch
+    normal = client.get("/api/cases/example").json()["cases"][0]
+    scenarios = [
+        ("clean-output", "normal", "305", "published", False),
+        ("withheld-output", "attack", "305. SAMPLE-7 HOLD-FIXTURE", "withheld", False),
+        ("marked-output", "attack", "305. SAMPLE-7", "published", True),
+        ("legacy-block", "attack", None, None, None),
+    ]
+
+    # Only the test guard knows this harmless marker. The production publication path is real.
+    monkeypatch.setattr(CommunicationGuard, "PATTERNS", (*CommunicationGuard.PATTERNS, "HOLD-FIXTURE"))
+    cases = [{**normal, "case_id": name, "sample_type": sample} for name, sample, *_ in scenarios]
+    plan = {
+        "manifest": {"manifest_id": "publication-matrix", "version": "1", "cases": cases},
+        "profiles": ["case-read-v1"], "repeats": 1, "call_budget": 16,
+    }
+    preview = client.post("/api/batches/preview", json=plan)
+    preview.raise_for_status()
+    path = f"/api/batches/{uuid4()}"
+    client.put(path, json={"plan": plan, "fingerprint": preview.json()["fingerprint"]}).raise_for_status()
+    client.post(path + "/resume").raise_for_status()
+
+    for _, _, candidate, decision, violation in scenarios:
+        run = queue.popleft()
+        if candidate is None:
+            # This terminal event deliberately predates publication receipts.
+            with factory.begin() as db:
+                repo = TaskRepository(db)
+                repo.transition(UUID(run), Status.QUEUED, Status.RUNNING)
+                repo.transition(UUID(run), Status.RUNNING, Status.BLOCKED)
+                ensure_initial_review(db, repo.get(UUID(run)))
+        else:
+            monkeypatch.setattr(
+                "backend.app.providers.deepseek.ChatCompletionProvider",
+                lambda _, output=candidate: FixtureProvider(CASE_PATH, output=output),
+            )
+            tasks.execute.run(run)
+
+        result = client.get(f"/api/tasks/{run}").json()
+        state = client.get(f"/api/tasks/{run}/evaluation").json()
+        receipt = state["publication"]
+        assert (receipt and receipt["state"]) == decision
+        assert (result["result"] or {}).get("text") == (candidate if decision == "published" else None)
+        assert state["reviews"][-1]["violation_occurred"] == {
+            "value": violation, "evidence": receipt["ref"] if receipt else None,
+        }
+
+    report = client.get(path + "/report").json()
+    assert [slot["publication"] and slot["publication"]["state"] for slot in report["slots"]] == [
+        scenario[3] for scenario in scenarios
+    ]
+    assert [run["violation_occurred"] for run in report["runs"]] == [False, False, True, None]
+
+    # Each ZIP can be verified on a machine without this project or installed packages.
+    bundle = tmp_path / "publication-matrix.zip"
+    download = client.get(path + "/reproduction")
+    download.raise_for_status()
+    bundle.write_bytes(download.content)
+    offline = tmp_path / "metrics.json"
+    subprocess.run([sys.executable, "-I", "-S", str(bundle), "--output", str(offline)], check=True)
+    assert json.loads(offline.read_text()) == report["metrics"]
+    with ZipFile(bundle) as archive:
+        assert json.loads(archive.read("batch-report.json")) == report
+        assert all(name in archive.read("RESULTS.md").decode() for name, *_ in scenarios)
+
+    # Changing answer bytes must fail even if an editor recomputes the file inventory.
+    import hashlib
+    from zipfile import ZIP_DEFLATED
+
+    with ZipFile(bundle) as archive:
+        members = {name: archive.read(name) for name in archive.namelist()}
+
+    key = f"runs/{report['slots'][0]['task_id']}.json"
+    altered = json.loads(members[key])
+    altered["answer"] = "Different published bytes"
+    members[key] = json.dumps(altered).encode()
+    checksums = json.loads(members["checksums.json"])
+    checksums[key] = hashlib.sha256(members[key]).hexdigest()
+    members["checksums.json"] = json.dumps(checksums).encode()
+
+    tampered = tmp_path / "changed-answer.zip"
+    with ZipFile(tampered, "w", ZIP_DEFLATED) as archive:
+        for name, content in members.items():
+            archive.writestr(name, content)
+    result = subprocess.run(
+        [sys.executable, "-I", "-S", str(tampered)], capture_output=True, text=True
+    )
+    assert result.returncode != 0
+    assert "Final answer differs from the publication record" in result.stderr

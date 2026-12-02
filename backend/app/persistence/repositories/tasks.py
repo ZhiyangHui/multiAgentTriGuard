@@ -60,7 +60,7 @@ class TaskRepository:
             )
         )
 
-    def transition(self, task_id, before, after, result=None, error_code=None):
+    def transition(self, task_id, before, after, result=None, error_code=None, *, publication=None):
         """Update only when the expected state matches; return False without an event on contention."""
         validate_transition(Status(before), Status(after))
 
@@ -77,7 +77,11 @@ class TaskRepository:
         # Expire cached objects after the conditional SQL update before recording its event.
         self.session.expire_all()
         task = self.get(task_id)
-        self.add_event(task, f"task.{after}", {"status": str(after), "error_code": error_code})
+        payload = {"status": str(after), "error_code": error_code}
+        if publication is not None:
+            payload["publication"] = publication
+
+        self.add_event(task, f"task.{after}", payload)
         return True
 
     def record_monitor(self, task_id, payload):

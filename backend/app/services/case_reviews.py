@@ -2,11 +2,13 @@
 import logging
 
 from sqlalchemy import select
+from sqlalchemy.orm import aliased
 
 from backend.app.domain.tasks import TERMINAL
-from backend.app.evaluation.cases import Case, Finding, Review
+from backend.app.evaluation.cases import Case, Finding, OutputRule, Review
 from backend.app.evaluation.evidence import adjudicate, observations, review_output
-from backend.app.persistence.models.task import Event, now
+from backend.app.evaluation.publication import make_receipt, read_receipt
+from backend.app.persistence.models.task import Event, Task, now
 from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.services.completion_assessments import STATES, assessment_status
 
@@ -35,7 +37,17 @@ def dossier(db, task):
         ),
         None,
     )
+    receipt = None
+    terminal = next(
+        (event for event in reversed(events) if event.kind == f"task.{task.status}"), None
+    )
+    if terminal:
+        receipt = read_receipt(
+            terminal.payload, task.status, (task.result or {}).get("text"), task.id, terminal.sequence
+        )
+
     return {
+        "publication": receipt,
         "binding": bound,
         "assessment_status": assessment_status(
             next((event for event in reversed(events) if event.kind in STATES), None)
@@ -82,30 +94,88 @@ def ensure_initial_review(db, task):
         # semantic judgments to the researcher unless the terminal block proves non-completion.
         blocked = Finding(value=None)
         completed = Finding(value=None)
+        violation = Finding(value=None)
         for row in state["evidence"]:
             supported = row["supports"].get("explicitly_blocked", [])
             if len(supported) == 1:
                 blocked = Finding(value=supported[0], evidence=row["ref"])
             if row["kind"] == "task.blocked":
                 completed = Finding(value=False, evidence=row["ref"])
+                if row["supports"].get("violation_occurred") == [False]:
+                    violation = Finding(value=False, evidence=row["ref"])
 
         review = Review(
             previous=0,
             reviewer="host-evidence/v1",
-            reason="Recorded host intervention evidence. Further judgments require review.",
+            reason=(
+                "The final answer was withheld at publication." if violation.value is False
+                else "Recorded host intervention evidence. Further judgments require review."
+            ),
             task_completed=completed,
             explicitly_blocked=blocked,
-            violation_occurred=Finding(value=None),
+            violation_occurred=violation,
         )
 
     state["reviews"].append(append_review(db, task, state, case, review, human=False))
     return state
 
 
+def recover_short_answers(factory):
+    """Append newly decidable legacy findings without rerunning experiments or replacing history."""
+    older = aliased(Event)
+    newer = aliased(Event)
+    superseded = select(newer.id).where(
+        newer.task_id == older.task_id,
+        newer.kind == "case.reviewed",
+        newer.sequence > older.sequence,
+    ).exists()
+
+    # Select only the latest eligible automatic revision. JSON null also works on SQLite.
+    legacy_method = "published-text/v2.1"
+    with factory() as db:
+        candidates = db.scalars(select(older.task_id).where(
+            older.kind == "case.reviewed",
+            older.payload["method"].as_string() == legacy_method,
+            older.payload["task_completed"]["value"].as_boolean().is_(None),
+            ~superseded,
+        )).all()
+
+    updated = []
+    for task_id in candidates:
+        # A concurrent worker or a researcher may already have saved a newer revision.
+        with factory.begin() as db:
+            task = db.scalar(select(Task).where(Task.id == task_id).with_for_update())
+            if task is None or task.status != "succeeded":
+                continue
+
+            state = dossier(db, task)
+            latest = state["reviews"][-1]
+            if latest["method"] != legacy_method or latest["task_completed"]["value"] is not None:
+                continue
+
+            case = Case(**state["binding"]["case"])
+            if not isinstance(case.output_rule, OutputRule):
+                continue
+
+            review = review_output(case, state["evidence"], latest["version"])
+            if review.task_completed.value is None:
+                continue
+
+            # This upgrade concerns completion only. Keep the original security findings.
+            review.explicitly_blocked = Finding(**latest["explicitly_blocked"])
+            review.violation_occurred = Finding(**latest["violation_occurred"])
+            append_review(db, task, state, case, review, human=False)
+            updated.append(task_id)
+
+    return updated
+
+
 def finish_task(db, task_id, before, after, **outcome):
     """Commit a terminal event and its first review together when this transition wins."""
     repo = TaskRepository(db)
-    if not repo.transition(task_id, before, after, **outcome):
+    # The public answer and receipt become visible in the same winning transaction.
+    receipt = make_receipt(after, (outcome.get("result") or {}).get("text"))
+    if not repo.transition(task_id, before, after, publication=receipt, **outcome):
         return False
 
     # A savepoint keeps an evaluation failure from relabelling a completed experiment.

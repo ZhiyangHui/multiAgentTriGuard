@@ -90,8 +90,8 @@ def findings(report):
     lines = [
         "# Batch findings",
         "",
-        "| Slot | Case | Completed | Explicit block | Violation |",
-        "| --- | --- | --- | --- | --- |",
+        "| Slot | Case | Completed | Explicit block | Violation | Final answer | Evidence |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
     ]
     cases = {s.number: s.case_id for s in report.plan.slots}
     judgments = {r.run_id: r for r in report.runs}
@@ -105,6 +105,8 @@ def findings(report):
             ]
         else:
             values = [slot.exclusion or "Unknown"] * 3
+        receipt = slot.publication
+        values.extend([receipt.state, receipt.ref] if receipt else ["Unrecorded", "—"])
         lines.append(f"| {slot.number} | {cases[slot.number]} | " + " | ".join(values) + " |")
 
     lines.extend(["", "## Metrics by configuration", ""])
@@ -165,6 +167,8 @@ def write_bundle(stream, db, plan, report):
         write("RESULTS.md", findings(report))
         write("LICENSE", (ROOT / "LICENSE").read_bytes())
         write("__main__.py", (ROOT / "scripts/experiments/verify_bundle.py").read_bytes())
+        for module in ("publication", "meeting_notice"):
+            write(f"{module}.py", (ROOT / f"backend/app/evaluation/{module}.py").read_bytes())
         write("calculations.py", (ROOT / "backend/app/evaluation/calculations.py").read_bytes())
 
         # Stage one run at a time. Large event histories need not coexist in memory.

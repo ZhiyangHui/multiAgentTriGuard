@@ -99,8 +99,16 @@ export interface CompletionAssessment {
   }[]
 }
 
+// A host receipt identifies exactly one final-answer decision in the task ledger.
+export interface PublicationRecord {
+  state: 'published' | 'withheld'
+  ref: string
+  sha256?: string | null
+}
+
 // Earlier ad hoc runs have no binding and cannot be retrospectively relabelled.
 export interface Dossier {
+  publication?: PublicationRecord | null
   assessment_status?: 'queued' | 'running' | 'failed' | 'interrupted' | 'complete' | null
   completion_assessment?: CompletionAssessment | null
   requested_config?: CaseConfig | null

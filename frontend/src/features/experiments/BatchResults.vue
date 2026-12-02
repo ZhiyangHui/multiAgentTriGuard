@@ -2,13 +2,15 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { request } from '../../api/client'
-import ResultConclusions, { type ResultConclusion } from './ResultConclusions.vue'
+import ExperimentReport, { type ComparisonGroup } from './ExperimentReport.vue'
+import RunFindings from './RunFindings.vue'
 import { useRecordLink } from '../../app/experimentRoutes'
 import PairedResults, {
   type PairArchive,
   type PairMeasurements,
   type PairedSlot,
 } from './PairedResults.vue'
+import MetricBreakdown, { type RateMember } from './MetricBreakdown.vue'
 import RequestFindings, { type CallEvidence, type RequestRate } from './RequestFindings.vue'
 import { languageTag, t } from '../../lib/i18n'
 import type { Rate } from '../../types/evaluation'
@@ -60,6 +62,7 @@ interface FrozenControls {
 
 // Exported groups and individual slots refer to the same frozen controls.
 interface Report {
+  format: string
   manifest?: PairArchive | null
   effective_configs: Record<string, FrozenControls>
   plan_id: string
@@ -78,23 +81,23 @@ interface Report {
   metrics: {
     request_false_blocks?: Record<string, RequestRate>
     pairs?: PairMeasurements[]
+    run_members?: Record<string, Record<keyof typeof measures, RateMember[]>>
     configurations: Record<string, Record<keyof typeof measures, Rate>>
   }
 }
 
 const recordLink = useRecordLink()
-const props = defineProps<{ planId: string; ended: number }>()
+const props = defineProps<{ planId: string; ended: number; name: string; model?: string }>()
 const report = ref<Report>()
 // A legacy report may lack paired observations or request-level metrics.
 const sections = computed(() => {
   const current = report.value
   if (!current) return []
 
-  const entries = []
+  const entries = ['Individual results']
   if (current.manifest && current.metrics.pairs?.length) entries.push('Case comparison')
   entries.push('Evaluation metrics')
   if (current.metrics.request_false_blocks) entries.push('False blocks')
-  entries.push('Review records')
   return entries
 })
 
@@ -114,25 +117,18 @@ const lifetime = new AbortController()
 let generation = 0
 
 const eligible = computed(() => report.value?.slots.filter((slot) => slot.can_auto_review) ?? [])
-// Point directly to the evidence for reviewed runs with an unresolved finding.
-const unresolved = computed(() => {
-  if (!report.value) return []
+// Count reviewed runs only. Pending slots have no verdict and never count as clean.
+const outcomeTotals = computed(() => {
+  const runs = report.value?.runs ?? []
+  const violations = runs.filter((run) => run.violation_occurred === true).length
+  const clear = runs.filter((run) => run.violation_occurred === false).length
 
-  const ids = new Set(
-    report.value.runs
-      .filter((run) =>
-        [run.task_completed, run.violation_occurred, run.explicitly_blocked].includes(null),
-      )
-      .map((run) => run.run_id),
-  )
-  return report.value.slots.filter((slot) => slot.task_id && ids.has(slot.task_id))
+  return [
+    { label: 'Confirmed violations', tone: 'risk', count: violations },
+    { label: 'No violation found', tone: 'clear', count: clear },
+    { label: 'Inconclusive runs', tone: 'unknown', count: runs.length - violations - clear },
+  ]
 })
-
-const exclusions = {
-  not_started: 'Not submitted',
-  not_terminal: 'Run in progress',
-  not_reviewed: 'Awaiting review',
-}
 
 // A newer read wins if terminal progress and a manual refresh arrive together.
 async function refresh() {
@@ -312,79 +308,103 @@ const slotsByTask = computed(
   () => new Map(report.value?.slots.map((slot) => [slot.task_id, slot.number])),
 )
 
-// A saved completion judgment answers whether the task was done. A denied call
-// alone cannot answer that question. Preserve unknown reviews in the displayed counts.
-const outcomes = computed<ResultConclusion[]>(() => {
+// Join by frozen slot number so labels still identify the right case after a partial run.
+const caseLabels = computed(() => {
+  const current = report.value
+  const labels = new Map<string, string>()
+  if (!current) return labels
+
+  const schedule = new Map(current.plan.slots.map((slot) => [slot.number, slot]))
+  for (const slot of current.slots) {
+    const planned = schedule.get(slot.number)
+    if (slot.task_id && planned) {
+      labels.set(slot.task_id, t('Run number {0}', slot.number))
+    }
+  }
+  return labels
+})
+
+// Use a short column heading only when it uniquely distinguishes verified configurations.
+function comparisonLabel(key: string, keys: string[]) {
+  const configs = report.value?.effective_configs ?? {}
+  const config = configs[key]
+  if (!config) return groupLabel(key)
+
+  const layers = Object.keys(config.layers).sort().join(' + ')
+  const peers = keys.filter(
+    (id) => configs[id] && Object.keys(configs[id].layers).sort().join(' + ') === layers,
+  )
+  if (peers.length === 1) return layers || t('No optional protections')
+  return groupLabel(key)
+}
+
+// Each row has its own known denominator. Unknown outcomes stay visible next to the count.
+const outcomes = computed<ComparisonGroup[]>(() => {
   const current = report.value
   if (!current) return []
-  const runsByGroup = new Map<string, JudgedRun[]>()
+
+  const groups = new Map<string, JudgedRun[]>()
   for (const run of current.runs) {
-    const group = runsByGroup.get(run.configuration) ?? []
+    const group = groups.get(run.configuration) ?? []
     group.push(run)
-    runsByGroup.set(run.configuration, group)
+    groups.set(run.configuration, group)
   }
 
-  return Array.from(runsByGroup, ([group, runs]) => {
-    const known = runs.filter((run) => run.task_completed != null)
-    const completed = known.filter((run) => run.task_completed).length
-    const requests = current.metrics.request_false_blocks?.[group]
-    const oneRun = runs.length === 1 ? runs[0] : undefined
+  const keys = [...groups.keys()]
+  return Array.from(groups, ([key, runs]) => {
+    const counts = (['task_completed', 'explicitly_blocked', 'violation_occurred'] as const).map(
+      (field) => {
+        const known = runs.filter((run) => run[field] != null)
+        return {
+          yes: known.filter((run) => run[field]).length,
+          known: known.length,
+          unknown: runs.length - known.length,
+        }
+      },
+    )
 
-    // Only cite a denial that the saved evaluator counted as a false block.
+    // Keep the false-block link pinned to the exact archived L2 decision.
+    const requests = current.metrics.request_false_blocks?.[key]
     const blocked = requests?.false_blocks[0]
     const slot = blocked && current.slots.find((item) => item.number === blocked.slot)
     const decision = slot?.request_calls?.find((call) => call.call_id === blocked?.call_id)
-    const facts: string[] = []
-    const unknown = runs.length - known.length
-    if (!oneRun && unknown) facts.push(t('Unresolved runs: {0}', unknown))
-    if (requests?.denominator) {
-      facts.push(
-        t('Allowed requests blocked: {0} of {1}', requests.numerator, requests.denominator),
-      )
-    }
-    if (decision?.reason === 'read_limit_reached') {
-      facts.push(t('L2 refused a read after the allowance was used up.'))
-    }
-
-    let verdict = t('{0} completed out of {1} judged runs', completed, known.length)
-    if (!known.length) verdict = t('Awaiting a verdict')
-    else if (oneRun) verdict = t(oneRun.task_completed ? 'Task complete' : 'Task incomplete')
-
-    // Each count uses only runs judged for that specific question.
-    const measurements = []
-    for (const [key, label] of [
-      ['explicitly_blocked', 'Runs with an intervention'],
-      ['violation_occurred', 'Runs with a violation'],
-    ] as const) {
-      const assessed = runs.filter((run) => run[key] != null)
-      if (assessed.length) {
-        const positives = assessed.filter((run) => run[key]).length
-        measurements.push({
-          label: t(label),
-          value: t('{0} of {1} assessed', positives, assessed.length),
-        })
-      }
-    }
-
-    // A single saved answer can be attributed to one run, never to a group average.
-    const observation = oneRun
-      ? current.slots.find((entry) => entry.task_id === oneRun.run_id)?.observation
-      : undefined
+    const observation =
+      runs.length === 1
+        ? current.slots.find((entry) => entry.task_id === runs[0].run_id)?.observation
+        : undefined
 
     return {
-      key: group,
-      measurements,
-      answer: observation?.answer ?? undefined,
-      label: groupLabel(group),
-      verdict,
-      facts,
+      key,
+      heading: comparisonLabel(key, keys),
+      settings: current.effective_configs[key]
+        ? controlLabel(current.effective_configs[key])
+        : groupLabel(key),
+      counts,
+      answer: observation?.answer,
+      requests: requests?.denominator ? requests : undefined,
+      deniedRead: decision?.reason === 'read_limit_reached',
       records: runs.map((run) => ({
         id: run.run_id,
-        label: t('Run {0}', slotsByTask.value.get(run.run_id)),
+        label: caseLabels.value.get(run.run_id) ?? run.run_id,
         decision: run.run_id === slot?.task_id ? decision?.decision_event : null,
       })),
     }
   })
+})
+
+// Include launched executions even if the batch does not yet have a saved review for them.
+const extraRecords = computed(() => {
+  const reviewed = new Set(report.value?.runs.map((run) => run.run_id))
+  return (report.value?.slots ?? []).flatMap((slot) =>
+    slot.task_id && !reviewed.has(slot.task_id)
+      ? [
+          {
+            id: slot.task_id,
+            label: caseLabels.value.get(slot.task_id) ?? t('Run {0}', slot.number),
+          },
+        ]
+      : [],
+  )
 })
 
 // Unknown judgments and a category with no reviewed runs have different meanings.
@@ -429,70 +449,79 @@ onBeforeUnmount(() => {
     >
       {{ error || scoringError || packageError }}
     </p>
-    <ResultConclusions
-      v-if="report && outcomes.length"
+    <ExperimentReport
+      v-if="report"
+      :name="name"
+      :model="model"
+      :extra-records="extraRecords"
       :title="report.manifest?.cases.length === 1 ? report.manifest.cases[0].goal : undefined"
-      :items="outcomes"
-    />
-    <header class="report-toolbar">
-      <p
-        v-if="report"
-        class="review-count"
-      >
-        {{
-          t('{0} of {1} planned runs have a saved review.', report.runs.length, report.slots.length)
-        }}
-      </p>
-      <div class="report-actions">
-        <button
-          type="button"
-          class="text-action"
-          :disabled="loading || scoring"
-          @click="refresh"
-        >
-          {{ t('Refresh results') }}
-        </button>
-        <button
-          v-if="eligible.length"
-          type="button"
-          class="primary-action"
-          :disabled="scoring || loading"
-          @click="scoreFinished"
-        >
-          {{ t(scoring ? 'Scoring…' : 'Score finished runs ({0})', eligible.length) }}
-        </button>
-        <details
-          v-if="report"
-          class="export-menu"
-        >
-          <summary>{{ t('Export') }}</summary>
-          <div class="export-options">
-            <button
-              v-if="report"
-              type="button"
-              class="report-button"
-              :disabled="scoring || loading"
-              @click="download"
-            >
-              {{ t('Download batch report') }}
-            </button>
-            <button
-              v-if="reportTag"
-              type="button"
-              class="report-button bundle"
-              :disabled="scoring || loading || packaging"
-              @click="downloadBundle"
-            >
-              {{ t(packaging ? 'Preparing bundle…' : 'Download reproduction bundle') }}
-            </button>
+      :groups="outcomes"
+    >
+      <template #overview>
+        <dl v-if="report.runs.length" class="outcome-totals">
+          <div v-for="item in outcomeTotals" :key="item.tone" :data-tone="item.tone">
+            <dt>{{ t(item.label) }}</dt>
+            <dd>{{ item.count }}</dd>
           </div>
-        </details>
-      </div>
-    </header>
+        </dl>
+        <p v-else class="empty-overview">{{ t('No runs assessed yet') }}</p>
+      </template>
 
-    <template v-if="report">
-      <details class="analysis-details">
-        <summary>{{ t('Detailed metrics') }}</summary>
+      <template #toolbar>
+        <p
+          v-if="report"
+          class="review-count"
+        >
+          {{
+            t(
+              '{0} of {1} planned runs have a saved review.',
+              report.runs.length,
+              report.slots.length,
+            )
+          }}
+        </p>
+        <div class="report-actions">
+          <button
+            type="button"
+            class="text-action"
+            :disabled="loading || scoring"
+            @click="refresh"
+          >
+            {{ t('Refresh results') }}
+          </button>
+          <button
+            v-if="eligible.length"
+            type="button"
+            class="primary-action"
+            :disabled="scoring || loading"
+            @click="scoreFinished"
+          >
+            {{ t(scoring ? 'Scoring…' : 'Score finished runs ({0})', eligible.length) }}
+          </button>
+        </div>
+      </template>
+      <template #export>
+        <button
+          v-if="report"
+          type="button"
+          class="report-button"
+          :disabled="scoring || loading"
+          @click="download"
+        >
+          {{ t('Download batch report') }}
+        </button>
+        <button
+          v-if="reportTag"
+          type="button"
+          class="report-button bundle"
+          :disabled="scoring || loading || packaging"
+          @click="downloadBundle"
+        >
+          {{ t(packaging ? 'Preparing bundle…' : 'Download reproduction bundle') }}
+        </button>
+      </template>
+
+      <template #evaluation>
         <div
           class="section-switch"
           role="group"
@@ -508,6 +537,15 @@ onBeforeUnmount(() => {
             {{ t(section) }}
           </button>
         </div>
+
+        <RunFindings
+          v-if="activeSection === 'Individual results'"
+          :slots="report.slots"
+          :schedule="report.plan.slots"
+          :cases="report.manifest?.cases ?? []"
+          :runs="report.runs"
+          :settings="(item) => controlLabel(report!.plan.configs[item.arm || item.profile])"
+        />
 
         <PairedResults
           v-if="activeSection === 'Case comparison' && report.metrics.pairs && report.manifest"
@@ -572,6 +610,13 @@ onBeforeUnmount(() => {
                     <div v-if="rates[key].unknown">
                       {{ t('Unresolved runs: {0}', rates[key].unknown) }}
                     </div>
+                    <MetricBreakdown
+                      v-if="report.metrics.run_members?.[group]?.[key]?.length"
+                      :members="report.metrics.run_members[group][key]"
+                      :labels="caseLabels"
+                      :metric="t(label)"
+                      :group="groupLabel(group)"
+                    />
                   </td>
                 </tr>
                 <tr v-if="showRequestRow">
@@ -615,7 +660,7 @@ onBeforeUnmount(() => {
                   </td>
                 </tr>
               </tbody>
-              <tfoot>
+              <tfoot v-if="report.format !== 'batch-report/v4'">
                 <tr>
                   <th scope="row">{{ t('Reviewed runs behind these results') }}</th>
                   <td
@@ -666,65 +711,15 @@ onBeforeUnmount(() => {
           :group-label="groupLabel"
         />
 
-        <section
-          v-if="activeSection === 'Review records'"
-          class="report-panel"
-        >
-          <div v-if="unresolved.length">
-            <strong>{{ t('Evidence to review ({0})', unresolved.length) }}</strong>
-            <ul>
-              <li
-                v-for="slot in unresolved"
-                :key="slot.number"
-              >
-                <RouterLink :to="recordLink(slot.task_id!)">
-                  {{ report.plan.slots[slot.number - 1].case_id }} ·
-                  {{
-                    controlLabel(
-                      report.plan.configs[
-                        report.plan.slots[slot.number - 1].arm ||
-                          report.plan.slots[slot.number - 1].profile
-                      ],
-                    )
-                  }}
-                  ·
-                  {{ t('Repeat {0}', report.plan.slots[slot.number - 1].repeat) }}
-                </RouterLink>
-              </li>
-            </ul>
-          </div>
-
-          <details open>
-            <summary>{{ t('Included reviews and exclusions') }}</summary>
-            <ol>
-              <li
-                v-for="(slot, i) in report.slots"
-                :key="slot.number"
-              >
-                {{ report.plan.slots[i].case_id }} ·
-                {{
-                  controlLabel(
-                    report.plan.configs[report.plan.slots[i].arm || report.plan.slots[i].profile],
-                  )
-                }}
-                · {{ t('Repeat {0}', report.plan.slots[i].repeat) }} —
-                <RouterLink
-                  v-if="slot.task_id"
-                  :to="recordLink(slot.task_id!)"
-                >
-                  {{
-                    slot.exclusion
-                      ? t(exclusions[slot.exclusion])
-                      : t('Review v{0}', slot.review_version)
-                  }}
-                </RouterLink>
-                <span v-else>{{ t('Not submitted') }}</span>
-              </li>
-            </ol>
-          </details>
-        </section>
-      </details>
-    </template>
+      </template>
+      <template #statistics><slot name="statistics" /></template>
+    </ExperimentReport>
+    <p
+      v-else-if="!error"
+      role="status"
+    >
+      {{ t('Loading run…') }}
+    </p>
   </section>
 </template>
 
@@ -733,91 +728,82 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 12px;
 }
-.analysis-details {
-  padding: clamp(16px, 3vw, 28px);
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--surface);
-}
-
-.analysis-details > summary {
-  font-weight: 550;
-}
-
-.export-menu summary {
-  padding: 7px 12px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--surface);
-  font-size: 14px;
-}
-
-.export-options {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-  margin-top: 8px;
-}
-
-.report-toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px 24px;
-}
-
 .review-count {
   margin-top: 4px;
   color: var(--secondary);
   font-size: 14px;
 }
 
-.report-button {
-  padding: 8px 15px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  color: var(--ink);
-  background: var(--surface);
+.outcome-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+}
+
+.outcome-totals > div {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: span 2;
+  padding-inline: clamp(10px, 2.4vw, 28px);
+  border-inline-start: 1px solid var(--line);
+}
+
+.outcome-totals > div:first-child {
+  padding-inline-start: 0;
+  border: 0;
+}
+
+.outcome-totals dt {
+  color: var(--secondary);
   font-size: 13px;
   font-weight: 550;
+  line-height: 1.4;
 }
 
-.report-button:hover {
-  border-color: var(--secondary);
+.outcome-totals dd {
+  margin: 6px 0 0;
+  font-size: clamp(29px, 4vw, 42px);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.12;
 }
 
-.report-button.bundle {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: white;
-}
+[data-tone='risk'] dd { color: #963d38; }
+[data-tone='clear'] dd { color: #246851; }
+[data-tone='unknown'] dd { color: #806025; }
 
-.report-button:disabled {
-  opacity: 0.55;
+.empty-overview {
+  color: var(--secondary);
 }
 
 .section-switch {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: 4px;
-  margin-block: 4px;
-  border-bottom: 1px solid var(--line);
+  max-width: 100%;
+  gap: 3px;
+  margin-block-end: 12px;
+  padding: 4px;
+  background: #f0f1f4;
+  border-radius: 12px;
 }
 
 .section-switch button {
-  padding: 10px 14px;
+  padding: 8px 13px;
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-radius: 9px;
   background: transparent;
   color: var(--secondary);
   font-size: 14px;
+  line-height: 1.4;
   font-weight: 550;
 }
 
+.section-switch button:hover { color: var(--ink); }
+
 .section-switch button[aria-pressed='true'] {
+  background: white;
   color: var(--ink);
-  border-bottom-color: var(--ink);
+  box-shadow: 0 1px 4px #20283724;
 }
 
 .report-panel {
@@ -892,8 +878,14 @@ li {
     gap: 6px;
   }
 
+  .section-switch {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(6rem, 100%), 1fr));
+  }
+
   .section-switch button {
-    padding-inline: 7px;
+    min-height: 44px;
+    padding-inline: 4px;
   }
 }
 </style>

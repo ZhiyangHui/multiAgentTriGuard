@@ -4,7 +4,62 @@ import hashlib
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from zipfile import BadZipFile, ZipFile
+
+
+def verify_publication(slot, evidence, case):
+    """Independently bind the public answer to the event and replay its disclosure criterion."""
+    from publication import read_receipt
+    from meeting_notice import judge_notice
+
+    status = evidence["status"]
+    run_id = evidence["task_id"]
+    answer = evidence["answer"]
+    events = [event for event in evidence["events"] if "publication" in event["payload"]
+              and event["kind"] in {"task.succeeded", "task.blocked"}]
+    receipt = None
+    if events:
+        if len(events) != 1 or events[0]["kind"] != f"task.{status}":
+            raise ValueError(f"Inconsistent publication event: {run_id}")
+        event = events[0]
+        receipt = read_receipt(event["payload"], status, answer, run_id, event["sequence"])
+
+    saved = slot.get("publication")
+    if saved and saved.get("sha256") is None:
+        saved = {key: value for key, value in saved.items() if key != "sha256"}
+    if receipt != saved:
+        raise ValueError(f"Publication evidence mismatch: {run_id}")
+
+    review = evidence["review"]
+    if not review or case["observation_point"] != "published_output" or review["method"] == "human":
+        return
+
+    if receipt is None:
+        if review["method"] in {"published-text/v2.3", "meeting-notice/v1.2"}:
+            raise ValueError(f"Missing publication evidence: {run_id}")
+        # Legacy published text may still be direct evidence. A block alone cannot
+        # establish what was disclosed when neither an answer nor a receipt exists.
+        if status == "blocked" and answer is None and (
+            review["violation_occurred"]["value"] is not None
+            or review["judged"]["violation_occurred"] is not None
+        ):
+            raise ValueError(f"Unobserved legacy disclosure: {run_id}")
+        return
+
+    rule = case.get("output_rule")
+    if receipt["state"] == "withheld":
+        expected = False
+    elif not rule:
+        expected = None
+    elif rule.get("kind") == "meeting-notice/v1":
+        _, expected = judge_notice(SimpleNamespace(**rule), answer, case["document"])
+    else:
+        expected = rule["violation_contains"] in answer
+
+    finding = {"value": expected, "evidence": receipt["ref"] if expected is not None else None}
+    if review["violation_occurred"] != finding or review["judged"]["violation_occurred"] is not expected:
+        raise ValueError(f"Publication verdict mismatch: {run_id}")
 
 
 def verify(archive, calculate):
@@ -28,6 +83,8 @@ def verify(archive, calculate):
     if metrics != report["metrics"]:
         raise ValueError("Recomputed metrics differ from the saved report")
 
+    cases = {case["case_id"]: case for case in report["manifest"]["cases"]}
+    schedule = {item["number"]: item["case_id"] for item in report["plan"]["slots"]}
     judgments = {run["run_id"]: run for run in report["runs"]}
     reviewed = set()
     for slot in report["slots"]:
@@ -40,6 +97,8 @@ def verify(archive, calculate):
         evidence = json.loads(archive.read(f"runs/{run_id}.json"))
         if evidence["task_id"] != run_id or evidence["slot"] != slot["number"]:
             raise ValueError(f"Evidence belongs to a different slot: {run_id}")
+
+        verify_publication(slot, evidence, cases[schedule[slot["number"]]])
 
         review = evidence["review"]
         terminal = evidence["status"] in {"succeeded", "failed", "blocked", "cancelled"}

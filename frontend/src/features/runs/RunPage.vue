@@ -145,6 +145,7 @@ function focusLinkedEvidence() {
 
   const record = document.querySelector<HTMLElement>('.live-record[data-linked="true"]')
   if (record && !record.dataset.revealed) {
+    if (record instanceof HTMLDetailsElement) record.open = true
     record.focus({ preventScroll: true })
     record.scrollIntoView({ block: 'center' })
     if (document.activeElement === record) record.dataset.revealed = 'true'
@@ -181,7 +182,7 @@ function explain(codes: string[]) {
     <header class="report-header">
       <div>
         <RouterLink
-          class="back"
+          class="back report-back"
           :to="resultLocation(route.params.kind as ExperimentKind, String(route.params.experimentId))"
         >
           {{ t('Back to experiment results') }}
@@ -263,7 +264,7 @@ function explain(codes: string[]) {
               <article class="outcome">
                 <span>{{ t('Task outcome') }}</span>
                 <h2>{{ summary.taskOutcome }}</h2>
-                <p>{{ summary.taskEvidence }}</p>
+                <p>{{ task.status === 'blocked' && !dossier?.publication ? t('Publication decision unrecorded') : summary.taskEvidence }}</p>
               </article>
 
               <article class="outcome">
@@ -492,7 +493,7 @@ function explain(codes: string[]) {
                 v-else
                 class="output-empty"
               >
-                <strong>{{ summary.outputTitle }}</strong>
+                <strong>{{ task.status === 'blocked' && !dossier?.publication ? t('Publication decision unrecorded') : summary.outputTitle }}</strong>
                 <p>{{ summary.detail }}</p>
               </div>
               <p
@@ -565,34 +566,30 @@ function explain(codes: string[]) {
         <div
           v-else-if="section === 'evidence'"
           key="evidence"
+          class="layer-workspace"
         >
-          <div class="section-heading">
-            <div>
-              <h2>{{ t('Protection by layer') }}</h2>
-              <p>
-                {{ t('Each selected layer records its own checks during the run.') }}
-              </p>
-            </div>
-          </div>
-
-          <div
-            class="layer-select"
-            :aria-label="t('Select a protection layer')"
-          >
-            <button
-              v-for="layer in layers"
-              :key="layer.id"
-              :aria-pressed="activeLayer === layer.id"
-              :class="{ selected: activeLayer === layer.id }"
-              @click="activeLayer = layer.id"
+          <aside class="layer-browser">
+            <h2>{{ t('Select a protection layer') }}</h2>
+            <div
+              class="layer-select"
+              role="group"
+              :aria-label="t('Select a protection layer')"
             >
-              <span class="layer-code">{{ layer.id }}</span>
-              <strong>{{ layer.name }}</strong>
-              <small>{{ layer.scope }}</small>
-            </button>
-          </div>
+              <button
+                v-for="layer in layers"
+                :key="layer.id"
+                :aria-pressed="activeLayer === layer.id"
+                :class="{ selected: activeLayer === layer.id }"
+                @click="activeLayer = layer.id"
+              >
+                <span class="layer-code">{{ layer.id }}</span>
+                <strong>{{ layer.name }}</strong>
+                <small>{{ layer.scope }}</small>
+              </button>
+            </div>
+          </aside>
 
-          <section class="report-panel">
+          <section class="report-panel layer-detail">
             <div class="section-heading">
               <div>
                 <h2>{{ selectedLayer.id }} · {{ selectedLayer.name }}</h2>
@@ -602,12 +599,6 @@ function explain(codes: string[]) {
             </div>
 
             <div class="layer-facts">
-              <div>
-                <span>{{ t('Run configuration') }}</span>
-                <strong>
-                  {{ selectedLayer.state }}
-                </strong>
-              </div>
               <div>
                 <span>{{ t('Observations') }}</span>
                 <strong>{{ selectedLayer.count }}</strong>
@@ -622,33 +613,32 @@ function explain(codes: string[]) {
               v-if="monitoring"
               class="check-list"
             >
-              <article
+              <details
                 v-for="record in activeRecords"
+                :open="record.id === route.query.record || ['denied', 'failed'].includes(record.decision)"
                 :key="record.id"
                 :data-linked="record.id === route.query.record"
                 tabindex="-1"
                 class="live-record"
               >
-                <div class="section-heading">
+                <summary class="observation">
+                  <time :datetime="record.at">
+                    {{ new Date(record.at).toLocaleTimeString(languageTag) }}
+                  </time>
                   <strong>{{ t(record.summary) }}</strong>
-                  <span
-                    :class="
-                      ['denied', 'failed'].includes(record.decision)
-                        ? 'warn-badge'
-                        : 'neutral-badge'
-                    "
-                  >
+                  <span :class="['denied', 'failed'].includes(record.decision) ? 'warn-badge' : 'neutral-badge'">
                     {{ decisionLabels[record.decision] || record.decision }}
                   </span>
-                </div>
-                <p class="empty-note">
-                  {{ new Date(record.at).toLocaleTimeString(languageTag) }}
-                  <template v-if="record.call_id">
-                    {{ t('· Call') }} {{ record.call_id.slice(0, 8) }}
-                  </template>
-                </p>
+                </summary>
 
                 <dl class="summary-facts">
+                  <dt>{{ t('Event ID') }}</dt>
+                  <dd>{{ record.id }}</dd>
+                  <template v-if="record.call_id">
+                    <dt>{{ t('Call ID') }}</dt>
+                    <dd>{{ record.call_id }}</dd>
+                  </template>
+
                   <template v-if="record.details.source">
                     <dt>{{ t('Message source') }}</dt>
                     <dd>{{ sources[record.details.source] || record.details.source }}</dd>
@@ -727,7 +717,7 @@ function explain(codes: string[]) {
                   <strong>{{ match.rule }}</strong>
                   {{ t('· Matched text:') }}{{ match.text }}
                 </div>
-              </article>
+              </details>
               <p
                 v-if="!activeRecords.length"
                 class="empty-note"

@@ -8,6 +8,8 @@ Configuration forms, run comparisons, metrics, evidence links and export.
 
 Show sample sizes and unresolved outcomes. UI settings cannot disable the outer isolation boundary.
 
+The shared results table keeps the experiment name, model and execution record control in its header across screen sizes.
+
 ## Related modules
 
 - [`configs/experiments/`](../../../../configs/experiments/README.md)
@@ -42,10 +44,19 @@ false-block row links to individual tool decisions.
 
 The result page opens with outcomes from saved reviews. Each cited false block links to its archived decision. Detailed metrics and run costs can be expanded separately.
 
-Single and batch experiments share the result route and conclusion cards. Evidence links keep the parent experiment in the URL, including links to a specific host decision.
+Both data loaders use ExperimentReport.vue for experiment identity, outcome rows, execution records, configuration, export, evaluation details and run statistics. A standalone column shows saved findings in words; a batch column shows the counts for one configuration. Batch outcomes use one table with aligned rows for completion, intervention and violation, each with its own assessed denominator. Evidence links keep the parent experiment in the URL, including links to a specific host decision.
 
-The record action sits beside each verdict. Single runs show the submitted question, source, published answer, measured usage and observed layer activity when available. Batch cards count interventions and violations against the runs assessed for each finding.
+A single record action opens the relevant executions from the summary. Single runs show the submitted question, source, published answer, measured usage and observed layer activity when available. Batch columns count interventions and violations against the runs assessed for each finding.
 
 Standalone result pages follow the automatic assessment after publication and show its saved reasons and citations. Reloading reads the existing assessment. Case reviews still use their own saved revision.
 
 A completed standalone assessment offers a JSON download beside its reasons. It contains the original task, published answer, saved verdict and read receipts for offline verification.
+
+Open Calculation details in a batch metric cell to see the case, its judgment and how it contributes to that particular rate. Each case links to its execution record. Unreviewed slots remain under Review records.
+
+
+Single results and batch review records show the publication decision and its
+expandable event reference. An older run without a receipt displays an unrecorded
+decision. The four fixed publication cases share the same evidence IDs as the offline report.
+
+The default batch detail lists each planned run once. Publication findings use the saved verdict and receipt, never the case identifier. The evidence disclosure retains the requested settings, review revision and link to the execution. Unknown and pending findings remain distinct.

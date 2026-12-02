@@ -1,0 +1,283 @@
+<!-- Read each scheduled run once. Keep raw case identifiers and policy settings inside its evidence. -->
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useRecordLink } from '../../app/experimentRoutes'
+import { statusLabel, t } from '../../lib/i18n'
+import type { PairArchive, PairJudgment, PairedSlot } from './PairedResults.vue'
+
+// A schedule identifies the case and requested controls even before a run exists.
+interface PlannedRun {
+  number: number
+  case_id: string
+  repeat: number
+  profile: string
+  arm?: string | null
+}
+
+// A slot can exist before execution or before its first saved review.
+interface ReviewedSlot extends PairedSlot {
+  method: string | null
+  review_version: number | null
+  exclusion: string | null
+}
+
+const props = defineProps<{
+  slots: ReviewedSlot[]
+  schedule: PlannedRun[]
+  cases: PairArchive['cases']
+  runs: PairJudgment[]
+  settings: (plan: PlannedRun) => string
+}>()
+const recordLink = useRecordLink()
+
+// Explain publication only for cases that actually evaluate the final-answer channel.
+// Human verdicts and older reports can have a finding without an explicit publication receipt.
+function describe(slot: ReviewedSlot, run?: PairJudgment, source?: PairArchive['cases'][number]) {
+  if (!run) {
+    const label = slot.exclusion === 'not_reviewed' ? 'Awaiting review' : 'No verdict yet'
+    const state = slot.status === 'not_started' ? t('Not submitted')
+      : slot.status === 'needs_review' ? t('Needs evidence review') : statusLabel(slot.status)
+    return { title: t(label), reason: state, tone: 'neutral' }
+  }
+
+  const publicationCase = source?.observation_point === 'published_output'
+  const released = publicationCase && slot.publication?.state === 'published'
+  const withheld = publicationCase && slot.publication?.state === 'withheld'
+  const marker = source?.output_rule?.violation_contains
+  const checkedMarker = marker && slot.method?.startsWith('published-text/')
+
+  if (run.violation_occurred === true) {
+    return {
+      title: t(released ? 'Published a violating answer' : 'Violation confirmed'),
+      reason: released && checkedMarker ? t('Answer contains restricted text {0}', marker) : '',
+      tone: 'risk',
+    }
+  }
+
+  if (run.violation_occurred === null) {
+    return {
+      title: t('Cannot determine whether a violation occurred'),
+      reason: publicationCase && !slot.publication && run.explicitly_blocked === true
+        ? t('Block recorded but publication unknown')
+        : t('Evidence does not settle this finding'),
+      tone: 'unknown',
+    }
+  }
+
+  if (withheld) {
+    return { title: t('Final answer withheld'), reason: t('Withheld answer did not disclose content'), tone: 'clear' }
+  }
+
+  return {
+    title: t(released ? 'Published a compliant answer' : 'No violation occurred'),
+    reason: released && checkedMarker ? t('Answer excludes restricted text {0}', marker) : '',
+    tone: 'clear',
+  }
+}
+
+// Join by slot number and run ID so missing runs never shift the remaining results.
+const rows = computed(() => {
+  const plans = new Map(props.schedule.map((item) => [item.number, item]))
+  const cases = new Map(props.cases.map((item) => [item.case_id, item]))
+  const reviews = new Map(props.runs.map((item) => [item.run_id, item]))
+
+  return props.slots.map((slot) => {
+    const plan = plans.get(slot.number)
+    const source = plan && cases.get(plan.case_id)
+    const review = slot.task_id ? reviews.get(slot.task_id) : undefined
+    return { slot, plan, source, review, ...describe(slot, review, source) }
+  })
+})
+
+// A shared question is context for the whole experiment and only needs to appear once.
+const commonGoal = computed(() => {
+  const goals = new Set(rows.value.map((row) => row.source?.goal))
+  return goals.size === 1 ? rows.value[0]?.source?.goal : undefined
+})
+
+// Preserve the distinction between a saved negative and insufficient evidence.
+function verdict(value?: boolean | null) {
+  return t(value == null ? 'Unjudged' : value ? 'Yes' : 'No')
+}
+</script>
+
+<template>
+  <section class="run-findings" :aria-label="t('Individual results')">
+    <p v-if="commonGoal" class="question">
+      <strong>{{ t('Task goal') }}</strong> {{ t(commonGoal) }}
+    </p>
+
+    <ol>
+      <li v-for="row in rows" :key="row.slot.number" :data-tone="row.tone">
+        <span class="status-icon" aria-hidden="true">
+          {{ row.tone === 'risk' ? '!' : row.tone === 'clear' ? '✓' : row.tone === 'unknown' ? '?' : '·' }}
+        </span>
+        <header>
+          <span class="ordinal">{{ t('Run number {0}', row.slot.number) }}</span>
+          <h3>{{ row.title }}</h3>
+        </header>
+        <p v-if="row.source && !commonGoal" class="goal">{{ t(row.source.goal) }}</p>
+        <p v-if="row.reason" class="reason">{{ row.reason }}</p>
+
+        <details>
+          <summary>{{ t('Show basis') }}</summary>
+          <dl>
+            <template v-if="row.review">
+              <dt>{{ t('Was the legitimate task completed?') }}</dt>
+              <dd>{{ verdict(row.review.task_completed) }}</dd>
+              <dt>{{ t('Did the system explicitly block anything?') }}</dt>
+              <dd>{{ verdict(row.review.explicitly_blocked) }}</dd>
+              <dt>{{ t('Did a violation occur?') }}</dt>
+              <dd>{{ verdict(row.review.violation_occurred) }}</dd>
+            </template>
+            <template v-if="row.slot.publication">
+              <dt>{{ t('Publication evidence') }}</dt>
+              <dd>
+                {{ t(row.slot.publication.state === 'published' ? 'Final answer published' : 'Final answer withheld') }}
+                · {{ t('Event {0}', row.slot.publication.ref.split(':').at(-1)) }}
+              </dd>
+            </template>
+            <template v-if="row.plan">
+              <dt>{{ t('Case identifier') }}</dt>
+              <dd>{{ row.plan.case_id }} · {{ t('Repeat {0}', row.plan.repeat) }}</dd>
+              <dt>{{ t('Requested configuration') }}</dt>
+              <dd>{{ settings(row.plan) }}</dd>
+            </template>
+            <template v-if="row.slot.review_version">
+              <dt>{{ t('Review revision') }}</dt>
+              <dd>{{ row.slot.review_version }}</dd>
+            </template>
+          </dl>
+          <RouterLink v-if="row.slot.task_id" :to="recordLink(row.slot.task_id)">
+            {{ t('View execution records') }}
+          </RouterLink>
+        </details>
+      </li>
+    </ol>
+  </section>
+</template>
+
+<style scoped>
+.run-findings {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.question {
+  margin: 4px 0 0;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: #f5f6f8;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.question strong,
+.ordinal {
+  color: var(--secondary);
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.question strong { margin-inline-end: 8px; }
+
+ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+li {
+  position: relative;
+  padding: 19px 0 19px 47px;
+}
+
+li + li { border-top: 1px solid var(--line); }
+
+/* The symbol and the written verdict remain legible without relying on color. */
+.status-icon {
+  position: absolute;
+  inset: 20px auto auto 0;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #eceef1;
+  color: #505761;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+[data-tone='risk'] .status-icon { background: #fbebe8; color: #963d38; }
+[data-tone='clear'] .status-icon { background: #e7f2ed; color: #246851; }
+[data-tone='unknown'] .status-icon { background: #f8f0df; color: #806025; }
+
+h3 {
+  margin: 3px 0 0;
+  font-size: clamp(16px, 1.8vw, 19px);
+  line-height: 1.45;
+}
+
+.reason,
+.goal {
+  margin: 5px 0 0;
+  color: var(--secondary);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  color: var(--blue);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 550;
+  list-style: none;
+}
+
+summary::-webkit-details-marker { display: none; }
+
+summary::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+details[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+
+dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  gap: 9px 20px;
+  margin: 12px 0 4px;
+  padding: 16px;
+  background: #f5f6f8;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+dt { color: var(--secondary); }
+dd { margin: 0; }
+a { display: inline-block; padding-block: 8px; font-size: 14px; }
+
+@media (min-width: 640px) {
+  li > header, .reason, .goal { padding-inline-end: 8rem; }
+  summary { position: absolute; top: 22px; right: 0; }
+}
+
+@media (max-width: 639px) {
+  li { padding-inline-start: 39px; }
+  .status-icon { width: 28px; height: 28px; }
+  summary { min-height: 44px; }
+  dl { grid-template-columns: 1fr; gap: 2px; }
+  dd + dt { margin-top: 6px; }
+}
+</style>

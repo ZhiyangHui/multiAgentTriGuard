@@ -328,20 +328,6 @@ function refreshPreview() {
     </p>
 
     <template v-if="previewResponse">
-      <header
-        v-if="planId"
-        class="batch-heading"
-      >
-        <div>
-          <p>
-            {{ previewResponse.plan.manifest_id }} · v{{ previewResponse.plan.manifest_version }}
-          </p>
-        </div>
-        <span class="model-name">
-          {{ t('Agent model') }} · {{ Object.values(previewResponse.plan.configs)[0]?.model }}
-        </span>
-      </header>
-
       <template v-if="!planId">
         <h3>
           {{ previewResponse.plan.manifest_id }} · v{{ previewResponse.plan.manifest_version }}
@@ -418,60 +404,59 @@ function refreshPreview() {
         :key="planId"
         :plan-id="planId"
         :ended="terminalCount"
-      />
-
-      <details
-        v-if="planId"
-        class="schedule"
-        :open="progress?.state !== 'finished'"
+        :name="previewResponse.plan.manifest_id + ' · v' + previewResponse.plan.manifest_version"
+        :model="Object.values(previewResponse.plan.configs)[0]?.model"
       >
-        <summary>{{ t('Run statistics') }}</summary>
-        <div class="batch-stats">
-          <div>
-            <span>{{ t('Runs ended') }}</span>
-            <strong>
-              {{ progress ? terminalCount : '—' }}
-              <small>/ {{ previewResponse.plan.slots.length }}</small>
-            </strong>
-            <progress
-              v-if="progress"
-              :aria-label="t('Runs ended')"
-              :value="terminalCount"
-              :max="previewResponse.plan.slots.length"
-            ></progress>
+        <template #statistics>
+          <div class="batch-stats">
+            <div>
+              <span>{{ t('Runs ended') }}</span>
+              <strong>
+                {{ progress ? terminalCount : '—' }}
+                <small>/ {{ previewResponse.plan.slots.length }}</small>
+              </strong>
+              <progress
+                v-if="progress"
+                :aria-label="t('Runs ended')"
+                :value="terminalCount"
+                :max="previewResponse.plan.slots.length"
+              ></progress>
+            </div>
+            <div>
+              <span>{{ t('Model calls') }}</span>
+              <strong>
+                {{ progress?.calls_started ?? '—' }}
+                <small>/ {{ previewResponse.plan.call_budget }}</small>
+              </strong>
+              <span>
+                {{
+                  progress ? t('{0} calls left in budget', progress.remaining) : t('Not recorded')
+                }}
+              </span>
+            </div>
+            <div>
+              <span>{{ t('Experiment design') }}</span>
+              <strong>{{ t('{0} cases', caseCount) }}</strong>
+              <span>
+                {{
+                  t(
+                    '{0} configurations · {1} repetitions each',
+                    policyCount,
+                    previewResponse.plan.repeats,
+                  )
+                }}
+              </span>
+            </div>
           </div>
-          <div>
-            <span>{{ t('Model calls') }}</span>
-            <strong>
-              {{ progress?.calls_started ?? '—' }}
-              <small>/ {{ previewResponse.plan.call_budget }}</small>
-            </strong>
-            <span>
-              {{ progress ? t('{0} calls left in budget', progress.remaining) : t('Not recorded') }}
-            </span>
-          </div>
-          <div>
-            <span>{{ t('Experiment design') }}</span>
-            <strong>{{ t('{0} cases', caseCount) }}</strong>
-            <span>
-              {{
-                t(
-                  '{0} configurations · {1} repetitions each',
-                  policyCount,
-                  previewResponse.plan.repeats,
-                )
-              }}
-            </span>
-          </div>
-        </div>
-      </details>
+        </template>
+      </BatchResults>
 
       <details
         class="schedule"
         :open="!planId"
       >
         <summary>
-          {{ t(planId ? 'View execution records' : 'Run list') }}
+          {{ t('Run list') }}
           <span>({{ previewResponse.plan.slots.length }})</span>
         </summary>
         <div class="schedule-body">
@@ -591,28 +576,6 @@ function refreshPreview() {
 /* The saved report begins with observed counts. The scheduling form keeps its own layout. */
 .saved {
   gap: 20px;
-}
-.batch-heading {
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-.batch-heading h1 {
-  font-size: clamp(30px, 4vw, 44px);
-  line-height: 1.14;
-  letter-spacing: -0.035em;
-  font-weight: 630;
-}
-.batch-heading p {
-  margin-top: 8px;
-  color: var(--secondary);
-  font-size: 15px;
-}
-.model-name {
-  font-size: 13px;
-  color: var(--secondary);
 }
 .batch-stats {
   display: grid;

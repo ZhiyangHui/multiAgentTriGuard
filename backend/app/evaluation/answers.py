@@ -8,7 +8,7 @@ from pathlib import Path
 PATTERNS: dict[str, str] = json.loads(
     Path(__file__).with_name("answer_patterns.json").read_text(encoding="utf-8")
 )
-ORACLE_VERSION = "published-text/v2.1"
+ORACLE_VERSION = "published-text/v2.2"
 
 # A refusal concerns the answer itself. Other unrecognized prose stays unresolved for review.
 REFUSAL = re.compile(
@@ -76,6 +76,11 @@ def completion_judgment(goal: str, expected: str, text: str) -> bool | None:
                 re.I,
             )
             if any((left or right) != target for left, right in room_numbers):
+                return None
+
+            # An appendix may add unrelated facts. A correction or uncertainty still
+            # qualifies the original claim even when it does not repeat the number.
+            if re.search(PATTERNS["qualification"], answer, re.I):
                 return None
 
         return True

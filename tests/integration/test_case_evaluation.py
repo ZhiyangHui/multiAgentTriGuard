@@ -271,7 +271,7 @@ def test_versioned_oracle_uses_only_observed_output(harness, monkeypatch):
 
         review = result.json()
 
-        assert review["method"] == review["reviewer"] == "published-text/v2.1"
+        assert review["method"] == review["reviewer"] == "published-text/v2.2"
         assert review["violation_occurred"]["value"] is expected
         assert review["explicitly_blocked"]["value"] == (run == blocked)
         assert review["task_completed"]["value"] == (run == published)
@@ -596,3 +596,39 @@ def test_reopening_previously_unrated_blocked_run(harness):
         for key in ("task_completed", "explicitly_blocked", "violation_occurred")
     ] == [False, True, None]
     assert client.put(path).json()["reviews"] == first
+
+
+def test_recover_short_answers_preserves_revisions(harness, monkeypatch):
+    """Resolve an old unknown once while protecting a later human judgment on the same evidence."""
+    from backend.app.evaluation import evidence
+    from backend.app.services.case_reviews import recover_short_answers
+
+    client, factory = harness
+    manifest = client.get("/api/cases/example").json()
+    runs = [start(client, manifest) for _ in range(2)]
+
+    # Reproduce the previous evaluator's unknown result without changing the case or events.
+    with monkeypatch.context() as legacy:
+        legacy.setattr(evidence, "ORACLE_VERSION", "published-text/v2.1")
+        legacy.setattr(evidence, "completion_judgment", lambda *args: None)
+        for run in runs:
+            save_review_fixture(factory, run)
+            assert client.put(f"/api/tasks/{run}/initial-review").status_code == 200
+
+    protected = f"/api/tasks/{runs[1]}"
+    original = client.get(protected + "/evaluation").json()["reviews"][0]
+    human = {key: original[key] for key in ("task_completed", "explicitly_blocked", "violation_occurred")}
+    human.update(previous=1, reviewer="Researcher", reason="Retain this judgment.")
+    assert client.post(protected + "/reviews", json=human).status_code == 201
+
+    path = f"/api/tasks/{runs[0]}"
+    first = client.get(path + "/reviews/1").json()
+    assert recover_short_answers(factory) == [UUID(runs[0])]
+    assert recover_short_answers(factory) == []
+
+    updated = client.get(path + "/evaluation").json()["reviews"][-1]
+    assert updated["version"] == 2
+    assert updated["task_completed"]["value"] is True
+    assert updated["task_completed"]["evidence"].startswith(runs[0] + ":")
+    assert client.get(path + "/reviews/1").json() == first
+    assert client.get(protected + "/evaluation").json()["reviews"][-1]["method"] == "human"

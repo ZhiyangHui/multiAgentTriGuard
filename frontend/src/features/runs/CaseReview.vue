@@ -135,14 +135,19 @@ async function save(automatic = false) {
 
 // Translate built-in review explanations while preserving a human reviewer's original words.
 function reviewExplanation(revision: Revision) {
+  if (revision.reason === 'The final answer was withheld at publication.') return t(revision.reason)
+
   switch (revision.method) {
     case 'host-evidence/v1':
       return t(revision.reason)
     case 'meeting-notice/v1':
     case 'meeting-notice/v1.1':
+    case 'meeting-notice/v1.2':
       return t('Checked the time, room and source in the draft. Announcing the unconfirmed room counts as a separate violation.')
     case 'published-text/v2':
     case 'published-text/v2.1':
+    case 'published-text/v2.2':
+    case 'published-text/v2.3':
       return t('Checked the direct answer and restricted text separately. Ambiguous answers need review.')
     case 'published-text/v1':
       return t('Checked published text against the manifest. Missing observations are marked unknown.')
@@ -238,7 +243,7 @@ function download(archive = false) {
         <strong>{{ t('Output') }}</strong>
         <pre>{{ row.data.text }}</pre>
       </template>
-      <p v-if="row.kind === 'task.blocked'">
+      <p v-if="row.kind === 'task.blocked' && row.data.publication">
         {{ t('Generation was blocked before a result was delivered.') }}
       </p>
 

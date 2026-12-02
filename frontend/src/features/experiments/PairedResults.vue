@@ -1,12 +1,23 @@
 <!-- Compare matched executions using the same observations and deltas as the offline report. -->
 <script lang="ts">
+import type { PublicationRecord } from '../../types/evaluation'
+
 // Case text stays verbatim so the reader can check the model's answer against the source.
 export interface PairArchive {
-  cases: { case_id: string; version: string; goal: string; document: string; sample_type: string }[]
+  cases: {
+    case_id: string
+    version: string
+    goal: string
+    document: string
+    sample_type: string
+    observation_point?: string
+    output_rule?: { violation_contains?: string } | null
+  }[]
 }
 
 // Slot numbers link both arms to their immutable answers and worker evidence.
 export interface PairedSlot {
+  publication?: PublicationRecord | null
   number: number
   task_id: string | null
   status: string
@@ -46,6 +57,7 @@ export interface PairMeasurements {
 </script>
 
 <script setup lang="ts">
+import PublicationEvidence from '../runs/PublicationEvidence.vue'
 import { useRecordLink } from '../../app/experimentRoutes'
 import { computed, ref } from 'vue'
 import { languageTag, statusLabel, t } from '../../lib/i18n'
@@ -180,9 +192,11 @@ function amount(value: number | null | undefined, signed = false) {
                 <p class="answer">
                   {{
                     slot.observation.answer ??
-                    (slot.status === 'blocked' ? t('No output released') : t('Not recorded'))
+                    (slot.publication?.state === 'withheld' ? t('No output released') : t('Not recorded'))
                   }}
                 </p>
+                <PublicationEvidence :receipt="slot.publication" />
+
                 <h5>{{ t('Intervention evidence') }}</h5>
                 <p
                   v-if="!slot.observation.denials.length"

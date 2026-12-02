@@ -10,7 +10,7 @@ defineProps<{ kind: ExperimentKind; id: string }>()
 
 <template>
   <header class="page-title">
-    <RouterLink to="/experiments">{{ t('Experiment history') }}</RouterLink>
+    <RouterLink class="report-back" to="/experiments">{{ t('Experiment history') }}</RouterLink>
     <h1>{{ t('Experiment results') }}</h1>
   </header>
 
@@ -26,8 +26,7 @@ defineProps<{ kind: ExperimentKind; id: string }>()
 </template>
 
 <style scoped>
-.page-title a {
-  display: inline-block;
+.page-title .report-back {
   margin-bottom: 12px;
   font-size: 14px;
 }

@@ -13,7 +13,7 @@ from backend.app.persistence.models.task import BatchSlot, Event, Task
 from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.persistence.session import session_factory
 from backend.app.services.batch_execution import dispatch_next
-from backend.app.services.case_reviews import finish_task
+from backend.app.services.case_reviews import finish_task, recover_short_answers
 from backend.app.services.completion_assessments import QUEUED, pending_reviews, perform_assessment
 from workers.task_runner.app import celery_app, settings
 
@@ -36,6 +36,11 @@ def recover_reviews(**kwargs):
         waiting = pending_reviews(db)
     for task_id in waiting:
         review_answer.delay(str(task_id))
+
+    # Reuse the frozen inputs and published evidence once the worker has a database connection.
+    upgraded = recover_short_answers(session_factory())
+    if upgraded:
+        logger.info("Recovered completion findings for %d historical runs", len(upgraded))
 
 
 @celery_app.task(name="triguard.execute")

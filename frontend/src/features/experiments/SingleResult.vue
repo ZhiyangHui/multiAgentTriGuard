@@ -7,7 +7,8 @@ import type { CompletionAssessment } from '../../types/evaluation'
 import { operationLabel, readMonitoring, summarizeRun, type RunMetrics } from '../runs/report'
 import { useRunStream } from '../runs/useRunStream'
 import { useRunReview } from '../runs/useRunReview'
-import ResultConclusions, { type ResultConclusion } from './ResultConclusions.vue'
+import PublicationEvidence from '../runs/PublicationEvidence.vue'
+import ExperimentReport, { type ComparisonGroup } from './ExperimentReport.vue'
 
 const { task, events, error, busy, load, operate } = useRunStream()
 const { dossier, reviewError } = useRunReview(task)
@@ -102,8 +103,7 @@ const layerActivity = computed(() => {
 // Display actual charges to the run budget. Configuration limits are not usage measurements.
 const measurements = computed(() => {
   const metrics = task.value?.result?.metrics as Partial<RunMetrics> | undefined
-  const model = monitoring.value?.effective_config?.model ?? dossier.value?.effective_config?.model
-  const fields = model ? [{ label: t('Agent model'), value: model }] : []
+  const fields: { label: string; value: string }[] = []
 
   for (const [key, label] of [
     ['model_calls', 'Model calls'],
@@ -129,9 +129,9 @@ const measurements = computed(() => {
 })
 
 // A published answer can exist without an acceptance rule. Use the saved review when available.
-const conclusion = computed<ResultConclusion[]>(() => {
+const conclusion = computed(() => {
   const run = task.value
-  if (!run) return []
+  if (!run) return undefined
 
   const summary = summarizeRun(run)
   const review = dossier.value?.reviews.at(-1)
@@ -170,17 +170,50 @@ const conclusion = computed<ResultConclusion[]>(() => {
     facts.push(summary.detail)
   }
 
+  return { verdict, facts, answer: run.status === 'succeeded' ? answer : undefined, demo }
+})
+
+const config = computed(() => monitoring.value?.effective_config ?? dossier.value?.effective_config)
+const question = computed(() => task.value?.prompt ?? dossier.value?.binding?.case.goal)
+const source = computed(() => task.value?.document ?? dossier.value?.binding?.case.document)
+
+// A completion assessment grades the answer only. Safety decisions need separate host
+// observations or a saved case review; a missing observation must stay unjudged.
+const groups = computed<ComparisonGroup[]>(() => {
+  const run = task.value
+  const result = conclusion.value
+  if (!run || !result) return []
+
+  const review = dossier.value?.reviews.at(-1)
+  const denied = monitoring.value?.records.some(
+    (entry) =>
+      ['message_check', 'authorization', 'tool_execution'].includes(entry.kind) &&
+      entry.decision === 'denied',
+  )
+  const blocked =
+    review?.explicitly_blocked.value ?? (run.status === 'blocked' || denied ? true : null)
+  const violation = review?.violation_occurred.value
+  const layers = config.value
+    ? Object.keys(config.value.layers).sort().join(' + ') || t('No optional protections')
+    : undefined
+  const settings = [config.value?.model, layers]
+  if (config.value?.read_limit != null)
+    settings.push(t('Up to {0} file reads per run', config.value.read_limit))
+
   return [
     {
       key: run.id,
-      verdict,
-      facts,
-      question: run.prompt ?? dossier.value?.binding?.case.goal,
-      source: run.document ?? dossier.value?.binding?.case.document,
-      answer: run.status === 'succeeded' ? answer : undefined,
-      answerLabel: demo ? t('Document preview') : undefined,
-      measurements: measurements.value,
-      records: [{ id: run.id, label: t('View execution records') }],
+      heading: layers ?? t('Run outcomes'),
+      settings: settings.filter(Boolean).join(' · ') || t('Not recorded'),
+      counts: [
+        { label: result.verdict },
+        { label: blocked == null ? t('Unjudged') : t(blocked ? 'Yes' : 'No') },
+        { label: violation == null ? t('Unjudged') : t(violation ? 'Yes' : 'No') },
+      ],
+      deniedRead: false,
+      answer: result.answer,
+      answerLabel: result.demo ? t('Document preview') : undefined,
+      records: [{ id: run.id, label: run.title }],
     },
   ]
 })
@@ -193,25 +226,39 @@ const conclusion = computed<ResultConclusion[]>(() => {
   >
     {{ error || reviewError }}
   </p>
-  <ResultConclusions
+  <ExperimentReport
     v-if="task"
-    :title="task.title"
-    :items="conclusion"
+    :name="task.title"
+    :model="config?.model"
+    :title="question"
+    :groups="groups"
+    :note="conclusion?.facts.join(' ')"
   >
-    <template #assessment>
+    <template
+      v-if="assessment"
+      #export
+    >
+      <a
+        class="report-button"
+        :href="`/api/tasks/${task.id}/completion-assessment/report`"
+        download
+      >
+        {{ t('Download assessment report') }}
+      </a>
+    </template>
+
+    <template #evaluation>
+      <PublicationEvidence
+        v-if="dossier && ['succeeded', 'blocked', 'cancelled', 'failed'].includes(task.status)"
+        :receipt="dossier.publication"
+      />
+
+
       <section
         v-if="assessment"
         class="assessment"
       >
-        <header class="assessment-heading">
-          <h4>{{ t('Basis for the verdict') }}</h4>
-          <a
-            v-if="task"
-            class="report-download"
-            :href="`/api/tasks/${task.id}/completion-assessment/report`"
-            download
-          >{{ t('Download assessment report') }}</a>
-        </header>
+        <h4>{{ t('Basis for the verdict') }}</h4>
         <p class="reviewer">{{ t('Assessed by {0}', assessment.model) }}</p>
         <ol>
           <li
@@ -284,24 +331,46 @@ const conclusion = computed<ResultConclusion[]>(() => {
         <h4>{{ t('Basis for the verdict') }}</h4>
         <p>{{ t(dossier.reviews[dossier.reviews.length - 1].reason) }}</p>
       </section>
-    </template>
+      <details
+        v-if="source"
+        class="source"
+      >
+        <summary>{{ t('Source material') }}</summary>
+        <p>{{ source }}</p>
+      </details>
 
-    <section
-      v-if="layerActivity.length"
-      class="layer-activity"
-    >
-      <h4>{{ t('Protection activity') }}</h4>
-      <dl>
+      <section
+        v-if="layerActivity.length"
+        class="layer-activity"
+      >
+        <h4>{{ t('Protection activity') }}</h4>
+        <dl>
+          <div
+            v-for="layer in layerActivity"
+            :key="layer.id"
+          >
+            <dt>{{ layer.id }} · {{ layer.name }}</dt>
+            <dd>{{ layer.detail }}</dd>
+          </div>
+        </dl>
+      </section>
+    </template>
+    <template #statistics>
+      <dl
+        v-if="measurements.length"
+        class="usage"
+      >
         <div
-          v-for="layer in layerActivity"
-          :key="layer.id"
+          v-for="field in measurements"
+          :key="field.label"
         >
-          <dt>{{ layer.id }} · {{ layer.name }}</dt>
-          <dd>{{ layer.detail }}</dd>
+          <dt>{{ field.label }}</dt>
+          <dd>{{ field.value }}</dd>
         </div>
       </dl>
-    </section>
-  </ResultConclusions>
+      <p v-else>{{ t('Not recorded') }}</p>
+    </template>
+  </ExperimentReport>
   <p
     v-else-if="!error"
     role="status"
@@ -344,22 +413,26 @@ const conclusion = computed<ResultConclusion[]>(() => {
   line-height: 1.55;
 }
 
-.assessment-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px 16px;
+.source {
+  margin-top: 14px;
 }
-
-.report-download {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  padding-inline: 14px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+.source p {
+  margin-block: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.usage {
+  display: flex;
+  gap: 24px;
+  flex-wrap: wrap;
+  margin: 0;
+}
+.usage dt {
+  color: var(--secondary);
   font-size: 14px;
+}
+.usage dd {
+  margin: 4px 0 0;
   font-weight: 600;
 }
 

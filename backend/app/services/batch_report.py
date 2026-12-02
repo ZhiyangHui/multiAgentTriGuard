@@ -1,14 +1,17 @@
 # Build read-only comparisons from persisted judgments in one batch.
-from sqlalchemy import select
+from sqlalchemy import and_, select
+from sqlalchemy.orm import aliased
 
 from backend.app.domain.tasks import TERMINAL
 from backend.app.evaluation.batch_report import (
     BatchReport,
+    PublicationRecord,
     RunObservation,
     SlotReview,
     replay_metrics,
 )
 from backend.app.evaluation.metrics import JudgedRun
+from backend.app.evaluation.publication import read_receipt
 from backend.app.evaluation.request_metrics import capture_requests
 from backend.app.persistence.models.task import BatchSlot, Event, Task
 from backend.app.services.batch_execution import slot_status
@@ -90,6 +93,7 @@ def build_report(db, plan) -> BatchReport:
         .scalar_subquery()
     )
 
+    terminal = aliased(Event)
     query = (
         select(
             BatchSlot.number,
@@ -99,6 +103,8 @@ def build_report(db, plan) -> BatchReport:
             Task.updated_at,
             Task.error_code,
             Task.result,
+            terminal.sequence.label("terminal_sequence"),
+            terminal.payload.label("terminal_payload"),
             Task.created_at,
             started.label("started"),
             BatchSlot.calls_started,
@@ -106,6 +112,11 @@ def build_report(db, plan) -> BatchReport:
             readiness.label("effective"),
         )
         .join(Task, Task.id == BatchSlot.task_id)
+        .outerjoin(terminal, and_(
+            terminal.task_id == Task.id,
+            Task.status.in_(TERMINAL),
+            terminal.kind == "task." + Task.status,
+        ))
         .where(BatchSlot.plan_id == plan.id, Task.owner == plan.owner)
     )
     executed = {row.number: row for row in db.execute(query)}
@@ -154,6 +165,13 @@ def build_report(db, plan) -> BatchReport:
 
         selection = SlotReview(number=number, task_id=row.task_id, status=slot_status(row))
         if row.status in TERMINAL:
+            receipt = read_receipt(
+                row.terminal_payload, row.status, (row.result or {}).get("text"),
+                row.task_id, row.terminal_sequence,
+            )
+            if receipt:
+                selection.publication = PublicationRecord(**receipt)
+
             records = (row.result or {}).get("monitoring", {}).get("records")
             selection.request_trace_complete = isinstance(records, list)
             selection.request_calls = capture_requests(
@@ -180,7 +198,7 @@ def build_report(db, plan) -> BatchReport:
         selections.append(selection)
 
     report = BatchReport(
-        format="batch-report/v3",
+        format="batch-report/v4",
         manifest=plan.manifest,
         plan_id=plan.id,
         fingerprint=plan.fingerprint,

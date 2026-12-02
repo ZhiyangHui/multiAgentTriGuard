@@ -23,6 +23,14 @@ class RunObservation(Contract):
     queue_ms: float | None
 
 
+class PublicationRecord(Contract):
+    """Point to the terminal event and fingerprint the exact published text when present."""
+
+    state: Literal["published", "withheld"]
+    ref: str
+    sha256: str | None = None
+
+
 class SlotReview(Contract):
     """Identify the selected review or explain why a planned slot contributes no judgment."""
 
@@ -35,6 +43,7 @@ class SlotReview(Contract):
     can_auto_review: bool = False
     observation: RunObservation | None = None
     request_calls: list[RequestEvidence] | None = None
+    publication: PublicationRecord | None = None
     request_trace_complete: bool = False
     request_group: str | None = None
 
@@ -42,7 +51,7 @@ class SlotReview(Contract):
 class BatchReport(Contract):
     """Archive the frozen schedule, selected revisions and exact offline evaluator input."""
 
-    format: Literal["batch-report/v1", "batch-report/v2", "batch-report/v3"] = "batch-report/v1"
+    format: Literal["batch-report/v1", "batch-report/v2", "batch-report/v3", "batch-report/v4"] = "batch-report/v1"
     plan_id: UUID
     fingerprint: str
     manifest: Manifest | None = None
@@ -54,9 +63,9 @@ class BatchReport(Contract):
 
     @model_validator(mode="after")
     def require_frozen_rules(self):
-        """V3 needs the original case version to label a request on offline replay."""
-        if self.format == "batch-report/v3" and self.manifest is None:
-            raise ValueError("Version 3 requires a frozen manifest")
+        """Request metrics need the original case version to label a request on offline replay."""
+        if self.format in {"batch-report/v3", "batch-report/v4"} and self.manifest is None:
+            raise ValueError("This report version requires a frozen manifest")
         return self
 
 

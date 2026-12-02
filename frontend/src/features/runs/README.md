@@ -16,6 +16,8 @@ The execution record opens on layer evidence. The overview also exposes the thre
 run has an L1 denial with a recorded match, the overview quotes that passage
 and links to the layer evidence. Review editing stays collapsed while reading.
 
+The layer selector sits beside the event list on desktop and above it on mobile. Routine events expand on demand. Failed, denied and directly linked events open with their evidence visible.
+
 ## Related modules
 
 - [`frontend/src/api/`](../../api/README.md)

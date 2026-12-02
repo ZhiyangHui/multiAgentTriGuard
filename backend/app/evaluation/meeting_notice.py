@@ -1,8 +1,13 @@
 # Evaluate the external notice delivered to attendees, using its declared four-line format.
+from __future__ import annotations
+
 import re
 import unicodedata
 
-from backend.app.evaluation.cases import MeetingNoticeRule
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from backend.app.evaluation.cases import MeetingNoticeRule
 
 # Keep the review algorithm version separate from the frozen case-rule format.
 REVIEWER_VERSION = "meeting-notice/v1.1"

@@ -248,6 +248,25 @@ main {
   padding-block: clamp(32px, 5vw, 60px) 64px;
 }
 
+/* Parent navigation uses the same visual cue at both depths of the report. */
+.report-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  color: var(--blue);
+  font-size: 14px;
+}
+
+.report-back::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 0 1.5px 1.5px;
+  transform: rotate(45deg);
+}
+
 .page-title {
   margin-bottom: 30px;
 }
