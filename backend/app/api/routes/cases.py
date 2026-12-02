@@ -4,6 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.exceptions import RequestValidationError
+from fastapi.responses import Response
 from fastapi.routing import APIRoute
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -13,18 +14,19 @@ from backend.app.api.dependencies import owner, session
 from backend.app.api.routes.tasks import owned
 from backend.app.core.config import get_settings
 from backend.app.domain.tasks import TERMINAL
+from backend.app.evaluation.assessment_report import AssessmentReport, build_report
 from backend.app.evaluation.cases import Case, Manifest, Review, ReviewBase, Start, digest
 from backend.app.evaluation.completion import Language
 from backend.app.evaluation.evidence import review_output
 from backend.app.evaluation.metrics import JudgedRun, summarize
 from backend.app.evaluation.profiles import requested_config
-from backend.app.persistence.models.task import ExperimentVersion, Task
+from backend.app.persistence.models.task import Event, ExperimentVersion, Task
 from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.providers.deepseek import ProviderError
 from backend.app.schemas.tasks import TaskView
 from backend.app.services.case_reviews import append_review, dossier, ensure_initial_review
 from backend.app.services.case_runs import bind_case
-from backend.app.services.completion_assessments import AssessmentBusy, perform_assessment
+from backend.app.services.completion_assessments import DONE, AssessmentBusy, perform_assessment
 
 
 class CaseRoute(APIRoute):
@@ -134,6 +136,25 @@ def create_run(data: Start, identity=Depends(owner), db=Depends(session)):
 def get_evaluation(task_id: UUID, identity=Depends(owner), db=Depends(session)):
     """Return an empty binding for historical runs with no identifiable source case."""
     return dossier(db, owned(TaskRepository(db), task_id, identity))
+
+
+@router.get("/tasks/{task_id}/completion-assessment/report", response_model=AssessmentReport)
+def download_assessment(task_id: UUID, identity=Depends(owner), db=Depends(session)):
+    """Download the first saved verdict displayed in the dossier without triggering review."""
+    task = owned(TaskRepository(db), task_id, identity)
+    event = db.scalar(
+        select(Event).where(Event.task_id == task_id, Event.kind == DONE)
+        .order_by(Event.sequence).limit(1)
+    )
+    if event is None:
+        raise HTTPException(409, "No saved assessment is available")
+
+    report = build_report(task, event)
+    return Response(
+        content=report.model_dump_json(indent=2) + "\n",
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="assessment-{task_id}.json"'},
+    )
 
 
 @router.put("/tasks/{task_id}/completion-assessment")

@@ -203,7 +203,15 @@ const conclusion = computed<ResultConclusion[]>(() => {
         v-if="assessment"
         class="assessment"
       >
-        <h4>{{ t('Basis for the verdict') }}</h4>
+        <header class="assessment-heading">
+          <h4>{{ t('Basis for the verdict') }}</h4>
+          <a
+            v-if="task"
+            class="report-download"
+            :href="`/api/tasks/${task.id}/completion-assessment/report`"
+            download
+          >{{ t('Download assessment report') }}</a>
+        </header>
         <p class="reviewer">{{ t('Assessed by {0}', assessment.model) }}</p>
         <ol>
           <li
@@ -334,6 +342,25 @@ const conclusion = computed<ResultConclusion[]>(() => {
   padding-top: 16px;
   border-top: 1px solid var(--line);
   line-height: 1.55;
+}
+
+.assessment-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.report-download {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .assessment ol {

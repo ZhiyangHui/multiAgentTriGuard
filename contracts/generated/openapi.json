@@ -568,6 +568,50 @@
         }
       }
     },
+    "/api/tasks/{task_id}/completion-assessment/report": {
+      "get": {
+        "tags": [
+          "case evaluation"
+        ],
+        "summary": "Download Assessment",
+        "description": "Download the first saved verdict displayed in the dossier without triggering review.",
+        "operationId": "download_assessment_api_tasks__task_id__completion_assessment_report_get",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tasks/{task_id}/completion-assessment": {
       "put": {
         "tags": [
@@ -1124,6 +1168,71 @@
   },
   "components": {
     "schemas": {
+      "AssessmentReport": {
+        "properties": {
+          "format": {
+            "type": "string",
+            "const": "standalone-assessment/v1",
+            "title": "Format"
+          },
+          "task_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Task Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "prompt": {
+            "type": "string",
+            "title": "Prompt"
+          },
+          "document": {
+            "type": "string",
+            "title": "Document"
+          },
+          "answer": {
+            "type": "string",
+            "title": "Answer"
+          },
+          "review_sequence": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Review Sequence"
+          },
+          "reviewed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Reviewed At"
+          },
+          "reads": {
+            "items": {
+              "$ref": "#/components/schemas/ReadReceipt"
+            },
+            "type": "array",
+            "title": "Reads"
+          },
+          "assessment": {
+            "$ref": "#/components/schemas/SavedVerdict"
+          }
+        },
+        "type": "object",
+        "required": [
+          "format",
+          "task_id",
+          "title",
+          "prompt",
+          "document",
+          "answer",
+          "review_sequence",
+          "reviewed_at",
+          "reads",
+          "assessment"
+        ],
+        "title": "AssessmentReport",
+        "description": "Version one contains the original inputs, published answer and selected review event."
+      },
       "BatchProgress": {
         "properties": {
           "state": {
@@ -2004,6 +2113,87 @@
         "title": "PreviewResponse",
         "description": "Bind a plan snapshot to the confirmation token sent by the client."
       },
+      "Quote": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Source"
+          },
+          "quote": {
+            "type": "string",
+            "maxLength": 600,
+            "minLength": 1,
+            "title": "Quote"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source",
+          "quote"
+        ],
+        "title": "Quote",
+        "description": "Point to a verbatim substring within one named evidence item."
+      },
+      "ReadReceipt": {
+        "properties": {
+          "number": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Number"
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Path"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "number",
+          "event_id",
+          "path",
+          "sha256",
+          "text"
+        ],
+        "title": "ReadReceipt",
+        "description": "Keep the host's source number and digest together with any recoverable file text."
+      },
       "RequestEvidence": {
         "properties": {
           "call_id": {
@@ -2130,6 +2320,66 @@
         ],
         "title": "RequestEvidence",
         "description": "Keep the proposed action and its final disposition linked by the host call ID."
+      },
+      "Requirement": {
+        "properties": {
+          "requirement": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Requirement"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Label"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "action",
+              "grounded_answer",
+              "answer_format"
+            ],
+            "title": "Kind"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "met",
+              "unmet",
+              "unknown"
+            ],
+            "title": "Outcome"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 800,
+            "minLength": 1,
+            "title": "Reason"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/Quote"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Evidence"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "requirement",
+          "label",
+          "kind",
+          "outcome",
+          "reason",
+          "evidence"
+        ],
+        "title": "Requirement",
+        "description": "Keep the semantic opinion separate from its locally verifiable citations."
       },
       "Review": {
         "properties": {
@@ -2299,6 +2549,64 @@
         ],
         "title": "SavedPlan",
         "description": "Expose the stable identifier used to reopen a frozen plan."
+      },
+      "SavedVerdict": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/Requirement"
+            },
+            "type": "array",
+            "maxItems": 32,
+            "minItems": 1,
+            "title": "Checks"
+          },
+          "method": {
+            "type": "string",
+            "const": "grounded-completion/v1",
+            "title": "Method"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "Simplified Chinese",
+              "Traditional Chinese",
+              "English"
+            ],
+            "title": "Language"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "met",
+              "unmet",
+              "unknown"
+            ],
+            "title": "Verdict"
+          },
+          "usage": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Usage"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "checks",
+          "method",
+          "model",
+          "language",
+          "verdict"
+        ],
+        "title": "SavedVerdict",
+        "description": "Include only public reviewer metadata and the saved findings."
       },
       "Slot": {
         "properties": {

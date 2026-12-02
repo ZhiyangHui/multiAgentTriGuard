@@ -47,3 +47,5 @@ Single and batch experiments share the result route and conclusion cards. Eviden
 The record action sits beside each verdict. Single runs show the submitted question, source, published answer, measured usage and observed layer activity when available. Batch cards count interventions and violations against the runs assessed for each finding.
 
 Standalone result pages follow the automatic assessment after publication and show its saved reasons and citations. Reloading reads the existing assessment. Case reviews still use their own saved revision.
+
+A completed standalone assessment offers a JSON download beside its reasons. It contains the original task, published answer, saved verdict and read receipts for offline verification.

@@ -53,3 +53,5 @@ Offline verification needs no project checkout, installed packages, credentials,
 Docker, database or network. A live rerun uses a configured TriGuard host and
 can produce different model answers. File hashes detect accidental changes
 relative to the included inventory; the archive is not digitally signed.
+
+On a completed standalone result, select **Download assessment report**. From the repository root in the project Python environment, run `python -m scripts.experiments.verify_assessment assessment-ID.json` with the downloaded filename. The command checks available file digests, verbatim citations and the overall verdict derived from the saved requirement outcomes. It runs offline. The report is unsigned and preserves the model's original semantic judgments.

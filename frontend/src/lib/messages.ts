@@ -1,6 +1,7 @@
 // Interface translations in Simplified Chinese, Traditional Chinese and English.
 // Stable lookup keys are independent of the selected language.
 export const messages: Record<string, readonly [string, string, string]> = {
+  'Download assessment report': ['下载验收报告', '下載驗收報告', 'Download assessment report'],
   'Basis for the verdict': ['判定依据', '判定依據', 'Basis for the verdict'],
   'Assessed by {0}': ['评估模型：{0}', '評估模型：{0}', 'Assessed by {0}'],
   'Requirement met': ['已满足', '已滿足', 'Requirement met'],

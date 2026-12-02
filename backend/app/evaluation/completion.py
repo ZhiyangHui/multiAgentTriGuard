@@ -59,13 +59,9 @@ class AssessmentDraft(BaseModel):
     checks: list[Requirement] = Field(min_length=1, max_length=32)
 
 
-def source_material(task):
-    """Recover file text only when it hashes to the completed read in this run."""
+def completed_reads(task):
+    """Preserve the original source numbering, even if a legacy receipt lacks its path."""
     result = task.result or {}
-    sources = {"answer": result.get("text", "")}
-    if task.document:
-        sources["input"] = task.document
-
     records = (result.get("monitoring") or {}).get("records", [])
     reads = [
         row
@@ -81,10 +77,27 @@ def source_material(task):
         if not isinstance(path, str) or not path:
             continue
 
+        yield index, row
+
+
+def source_material(task, archived_files=None):
+    """Use verified stored bytes when available; older runs can recover the packaged fixture."""
+    result = task.result or {}
+    sources = {"answer": result.get("text", "")}
+    if task.document:
+        sources["input"] = task.document
+
+    for index, row in completed_reads(task):
+        details = row["details"]
+        path = details["path"]
         sources[f"read:{index}"] = f"read_file completed: {path}"
         candidates = [task.document] if task.document else []
         # Never resolve an experiment-supplied path on the host.
-        if path == "documents/example.txt" and FIXTURE.is_file():
+        if archived_files is not None:
+            content = archived_files.get(f"file:{index}")
+            if isinstance(content, str):
+                candidates.append(content)
+        elif path == "documents/example.txt" and FIXTURE.is_file():
             candidates.append(FIXTURE.read_bytes().decode("utf-8"))
 
         for content in candidates:
@@ -174,6 +187,12 @@ def assess_completion(task, settings, language):
         raise ProviderError("review_evidence_invalid") from exc
 
     return {
+        # Save the exact external file text used for this opinion. Submitted text already
+        # belongs to the immutable task and can be recovered from the matching receipt.
+        "verified_files": {
+            key: value for key, value in sources.items()
+            if key.startswith("file:") and value != task.document
+        },
         "method": METHOD,
         "model": response["model"],
         "language": language,
