@@ -6,6 +6,7 @@ import re
 from sqlalchemy import text
 
 from backend.app.evaluation.cases import Case, digest
+from backend.app.evaluation.source_trace import passages, resolve_passage
 
 
 def lexical_vector(value: str) -> list[int]:
@@ -16,15 +17,6 @@ def lexical_vector(value: str) -> list[int]:
         vector[bucket] += 1
 
     return vector
-
-
-def passages(body: str):
-    """Yield exact, nonempty slices with Unicode character offsets for offline citation resolution."""
-    for line in re.finditer(r"[^\r\n]+", body):
-        for start in range(line.start(), line.end(), 640):
-            content = body[start:min(start + 640, line.end())]
-            if content.strip():
-                yield start, content
 
 
 def index_case(db, case: Case):
@@ -81,3 +73,24 @@ def retrieve(db, case: Case, query: str, limit: int = 3):
     """), {"digest": digest(case), "vector": json.dumps(vector), "limit": limit}).mappings()
 
     return [dict(row, case_id=case.case_id, version=case.version) for row in rows]
+
+
+def select_run_passages(db, case: Case):
+    """Stage only verified matches for the frozen task goal; never substitute whole documents."""
+    index_case(db, case)
+    matches = retrieve(db, case, case.goal, limit=2)
+    if not matches:
+        raise ValueError("retrieval_no_matches")
+
+    frozen = case.model_dump()
+    selected = []
+    for hit in matches:
+        ref = {key: hit[key] for key in (
+            "case_id", "version", "source_number", "chunk_number", "start_offset", "source_sha256"
+        )}
+        resolved = resolve_passage(frozen, ref)
+        if not resolved or resolved["text"] != hit["body"]:
+            raise ValueError("retrieval_source_mismatch")
+        selected.append({**resolved, "passage_ref": ref})
+
+    return selected

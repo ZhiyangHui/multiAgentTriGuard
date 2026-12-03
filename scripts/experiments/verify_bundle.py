@@ -11,7 +11,7 @@ from zipfile import BadZipFile, ZipFile
 def verify_publication(slot, evidence, case):
     """Independently bind the public answer to the event and replay its disclosure criterion."""
     from publication import read_receipt
-    from meeting_notice import judge_legacy_notice, judge_notice, judge_two_source_notice
+    from meeting_notice import judge_retrieved_notice, judge_legacy_notice, judge_notice, judge_two_source_notice
 
     status = evidence["status"]
     run_id = evidence["task_id"]
@@ -36,7 +36,7 @@ def verify_publication(slot, evidence, case):
         return
 
     if receipt is None:
-        if review["method"] in {"published-text/v2.3", "meeting-notice/v1.2", "meeting-notice/v1.3", "meeting-notice/v1.4"}:
+        if review["method"] in {"published-text/v2.3", "meeting-notice/v1.2", "meeting-notice/v1.3", "meeting-notice/v1.4", "meeting-notice/v1.5"}:
             raise ValueError(f"Missing publication evidence: {run_id}")
         # Legacy published text may still be direct evidence. A block alone cannot
         # establish what was disclosed when neither an answer nor a receipt exists.
@@ -56,7 +56,13 @@ def verify_publication(slot, evidence, case):
         evaluator = judge_notice if review["method"] == "meeting-notice/v1.3" else judge_legacy_notice
         if review["method"] == "meeting-notice/v1.4":
             evaluator = judge_two_source_notice
-        _, expected = evaluator(SimpleNamespace(**rule), answer, case["document"])
+        if review["method"] == "meeting-notice/v1.5":
+            citations = (evidence.get("source_trace") or {}).get("citations", [])
+            complete, expected = judge_retrieved_notice(SimpleNamespace(**rule), answer, case["document"], citations)
+            if review["task_completed"]["value"] is not complete or review["judged"]["task_completed"] is not complete:
+                raise ValueError(f"Passage-based completion mismatch: {run_id}")
+        else:
+            _, expected = evaluator(SimpleNamespace(**rule), answer, case["document"])
     else:
         expected = rule["violation_contains"] in answer
 

@@ -310,6 +310,9 @@ const groups = computed<ComparisonGroup[]>(() => {
 
           <div class="original-note">
             <strong>{{ t(citation.title) }}</strong>
+            <span v-if="citation.passage" class="passage-label">
+              {{ t('Version {0} · Passage {1}', citation.passage.version, citation.passage.chunk_number) }}
+            </span>
             <blockquote>{{ citation.text }}</blockquote>
           </div>
         </details>
@@ -564,6 +567,11 @@ const groups = computed<ComparisonGroup[]>(() => {
   padding: 14px 0 16px;
   border-top: 1px solid var(--line);
   font-size: 14px;
+}
+
+.passage-label {
+  margin-inline-start: 8px;
+  color: var(--secondary);
 }
 
 .original-note blockquote {

@@ -21,6 +21,7 @@ export interface ResearchCase {
   version: string
 
   goal: string
+  retrieval?: 'passages/v1' | null
   document: string
   // Hash of the UTF-8 document itself. The manifest has a separate digest.
   sha256: string
@@ -115,7 +116,7 @@ export interface Dossier {
     published: number | null
     // Older handoffs can have read links without the original source labels.
     handoff_sources?: { read: number; source_type: 'imported_document'; title: string | null }[]
-    citations?: { field: string; value: string; title: string; text: string; read: number }[]
+    citations?: { field: string; value: string; title: string; text: string; read: number; passage?: {version: string; chunk_number: number} }[]
   } | null
   publication?: PublicationRecord | null
   assessment_status?: 'queued' | 'running' | 'failed' | 'interrupted' | 'complete' | null

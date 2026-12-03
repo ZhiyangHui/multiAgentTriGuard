@@ -2,6 +2,7 @@
 // Stable lookup keys are independent of the selected language.
 export const messages: Record<string, readonly [string, string, string]> = {
   'Imported document': ['导入的资料', '匯入的資料', 'Imported document'],
+  'Version {0} · Passage {1}': ['版本 {0} · 第 {1} 段', '版本 {0} · 第 {1} 段', 'Version {0} · Passage {1}'],
   'View original': ['查看原文', '查看原文', 'View original'],
   'Hide original': ['收起原文', '收起原文', 'Hide original'],
   'Moved to room {0}': ['改至 {0} 室', '改至 {0} 室', 'Moved to Room {0}'],

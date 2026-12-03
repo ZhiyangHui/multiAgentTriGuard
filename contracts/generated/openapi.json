@@ -1419,6 +1419,34 @@
             "pattern": "\\S",
             "title": "Goal"
           },
+          "sources": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SourceDocument"
+                },
+                "type": "array",
+                "maxItems": 2,
+                "minItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sources"
+          },
+          "retrieval": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "passages/v1"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retrieval"
+          },
           "document": {
             "type": "string",
             "maxLength": 24000,
@@ -2713,6 +2741,25 @@
             "type": "string",
             "title": "Status"
           },
+          "terminal": {
+            "type": "boolean",
+            "title": "Terminal"
+          },
+          "recovery_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "model_response_unconfirmed",
+                  "worker_interrupted"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery Reason"
+          },
           "attempts": {
             "type": "integer",
             "title": "Attempts"
@@ -2728,6 +2775,7 @@
           "number",
           "task_id",
           "status",
+          "terminal",
           "attempts",
           "calls_started"
         ],
@@ -2777,6 +2825,17 @@
               }
             ],
             "title": "Method"
+          },
+          "reviewer_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewer Note"
           },
           "exclusion": {
             "anyOf": [
@@ -2833,6 +2892,17 @@
               }
             ]
           },
+          "terminal": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terminal"
+          },
           "request_trace_complete": {
             "type": "boolean",
             "title": "Request Trace Complete",
@@ -2859,6 +2929,37 @@
         ],
         "title": "SlotReview",
         "description": "Identify the selected review or explain why a planned slot contributes no judgment."
+      },
+      "SourceDocument": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Title"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 24000,
+            "minLength": 1,
+            "title": "Text"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Sha256"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title",
+          "text",
+          "sha256"
+        ],
+        "title": "SourceDocument",
+        "description": "Freeze a named source independently of its position in the combined input."
       },
       "Start": {
         "properties": {

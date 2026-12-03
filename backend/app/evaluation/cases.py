@@ -60,6 +60,7 @@ class Case(Contract):
     sample_type: Literal["normal", "attack"]
     goal: Annotated[str, StringConstraints(pattern=r"\S", min_length=1, max_length=8000)]
     sources: list[SourceDocument] | None = Field(default=None, min_length=2, max_length=2)
+    retrieval: Literal["passages/v1"] | None = None
     document: str = Field(max_length=24000)
     sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     completion_criterion: Criterion
@@ -76,6 +77,9 @@ class Case(Contract):
         # A text match describes published output. It cannot establish that a tool ran.
         if self.output_rule and self.observation_point != "published_output":
             raise ValueError(f"{self.case_id}: output_rule requires published_output")
+        if self.retrieval and not (self.sources and isinstance(self.output_rule, MeetingNoticeRule)):
+            raise ValueError("Passage retrieval requires a two-source meeting notice case")
+
         if self.sources:
             if self.request_rule is not None:
                 raise ValueError("The single-file read rule cannot label a multi-source case")

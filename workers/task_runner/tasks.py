@@ -149,20 +149,31 @@ def execute(task_id: str):
         # Bind a private settings copy to this task; other runs keep their selected models.
         route = resolve_model(settings, config["model"] if config else settings.model_name)
         run_settings = settings.model_copy(update={"model_name": route.model})
+        admitted_document = document
+        sources = binding["case"].get("sources") if binding else None
+        if binding and binding["case"].get("retrieval"):
+            from backend.app.evaluation.cases import Case
+            from backend.app.retrieval.index import select_run_passages
+
+            with factory.begin() as db:
+                sources = select_run_passages(db, Case.model_validate(binding["case"]))
+            # Every workflow input, including the L1 admission check, sees only selected bytes.
+            admitted_document = "\n".join(source["text"] for source in sources)
+
         workflow = AgentWorkflow(
             ChatCompletionProvider(run_settings),
             guard,
             DockerSession(
                 settings.sandbox_image,
                 settings.sandbox_timeout,
-                document=document if binding else None,
-                **({"sources": binding["case"]["sources"]} if binding and binding["case"].get("sources") else {}),
+                document=admitted_document if binding else None,
+                **({"sources": sources} if sources else {}),
             ),
             persist_record,
             requested=config,
         )
 
-        outcome = workflow.run(prompt, document)
+        outcome = workflow.run(prompt, admitted_document)
         status = Status.BLOCKED if outcome["blocked"] else Status.SUCCEEDED
         result = {"reasons": outcome["reasons"]} if outcome["blocked"] else outcome["result"]
 
@@ -211,6 +222,8 @@ def execute(task_id: str):
 
         # Expose only known host error codes. Exception text may contain private paths or input.
         if str(exc) in {
+            "retrieval_no_matches",
+            "retrieval_source_mismatch",
             "profile_unavailable",
             "model_key_missing",
             "unknown_model",

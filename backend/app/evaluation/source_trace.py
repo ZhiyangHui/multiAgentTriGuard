@@ -3,6 +3,34 @@ import re
 from hashlib import sha256
 
 
+def passages(body: str):
+    """Yield exact, nonempty slices with Unicode character offsets for offline citation resolution."""
+    for line in re.finditer(r"[^\r\n]+", body):
+        for start in range(line.start(), line.end(), 640):
+            content = body[start:min(start + 640, line.end())]
+            if content.strip():
+                yield start, content
+
+
+def resolve_passage(case, ref):
+    """Resolve a scoped citation from frozen bytes without a database or embedding model."""
+    if not isinstance(ref, dict) or (ref.get("case_id"), ref.get("version")) != (case["case_id"], case["version"]):
+        return None
+
+    number = ref.get("source_number")
+    sources = case.get("sources") or []
+    if type(number) is not int or not 1 <= number <= len(sources):
+        return None
+    source = sources[number - 1]
+    if ref.get("source_sha256") != source["sha256"]:
+        return None
+
+    for chunk, (start, body) in enumerate(passages(source["text"]), 1):
+        if (chunk, start) == (ref.get("chunk_number"), ref.get("start_offset")):
+            return {"title": source["title"], "text": body, "sha256": sha256(body.encode()).hexdigest()}
+    return None
+
+
 def _set_handoff_sources(trace, sources):
     """Keep the displayed sources attached to the selected handoff, including on replay."""
     if sources:
@@ -17,6 +45,7 @@ def source_trace(case, events):
     documents = {f"documents/imported/S{i}.txt": (f"S{i}", doc)
                  for i, doc in enumerate(case.get("sources") or [], 1)}
     origins = {}
+    passage_refs = {}
     typed_reads = {}
     reads = {}
     handoffs = {}
@@ -47,6 +76,14 @@ def source_trace(case, events):
 
         if operation == "tool_execution" and payload.get("layer") in {"runtime", "L3"}:
             entry = documents.get(details.get("path"))
+            if case.get("retrieval"):
+                # File slots are assigned by rank; their numbers can differ from source numbers.
+                ref = details.get("passage_ref")
+                resolved = resolve_passage(case, ref)
+                entry = (entry[0], resolved) if entry and resolved else None
+                if entry and details.get("sha256") == resolved["sha256"]:
+                    passage_refs[identifier] = ref
+
             if entry and details.get("sha256") == entry[1]["sha256"]:
                 origins[identifier] = entry
             legacy = not documents and details.get("path") == path and details.get("sha256") == case["sha256"]
@@ -100,7 +137,8 @@ def source_trace(case, events):
                             r"(?<!\w)" + pattern + r"(?!\w)", entry[1]["text"], re.I
                         ):
                             citations.append(dict(field=field, value=value, title=entry[1]["title"],
-                                                  text=entry[1]["text"], read=reads[read_id]))
+                                                  text=entry[1]["text"], read=reads[read_id],
+                                                  **({"passage": passage_refs[read_id], "slot": entry[0]} if read_id in passage_refs else {})))
                             break
                 answers[sha256(text.encode()).hexdigest()] = (handoff, citations, sources)
 

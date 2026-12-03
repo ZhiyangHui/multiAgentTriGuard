@@ -140,3 +140,19 @@ def judge_two_source_notice(rule, text: str, document: str):
     )
     body = "\n".join(line for line in text.splitlines() if not citation.fullmatch(line.strip()))
     return judge_notice(rule, body, document)
+
+
+def judge_retrieved_notice(rule, text, document, citations):
+    """Accept a passage-based notice only when both fields link to verified reads."""
+    fields = {item["field"]: item for item in citations if item.get("passage")}
+    basis = re.search(r"^(Basis:[^\n]*?)\s+\[(S[12])\]\s*$", text, flags=re.I | re.M)
+    if basis:
+        # Remove only the optional suffix before applying the existing title and venue rules.
+        text = text[:basis.start()] + basis[1] + text[basis.end():]
+
+    complete, violation = judge_two_source_notice(rule, text, document)
+    if complete and not {"when", "where"}.issubset(fields):
+        complete = None
+    if complete and basis and basis[2].upper() != fields["where"]["slot"]:
+        complete = False
+    return complete, violation

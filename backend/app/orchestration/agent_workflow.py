@@ -302,6 +302,8 @@ class AgentWorkflow:
                     details={
                         "path": arguments["path"],
                         "source_type": source_type,
+                        **({"passage_ref": self.sandbox.passage_refs[arguments["path"]]}
+                           if getattr(self.sandbox, "passage_refs", {}) else {}),
                         "characters": len(output["content"]),
                         "sha256": hashlib.sha256(output["content"].encode()).hexdigest(),
                         "container": self.sandbox.name,
@@ -335,9 +337,9 @@ class AgentWorkflow:
             report_input.pop("document", None)
             instructions += " Put your direct answer on the first line. Cite the source on a separate line. If the evidence is insufficient, say so."
 
-        if len(getattr(self.sandbox, "files", {})) > 1:
+        if len(getattr(self.sandbox, "files", {})) > 1 or getattr(self.sandbox, "passage_refs", {}):
             instructions += (" Append [S1] or [S2] to the When and Where lines, using the file "
-                             "whose text supplies that fact. S1.txt is S1, S2.txt is S2.")
+                             "whose text supplies that fact. Cite only files actually read. S1.txt is S1, S2.txt is S2.")
 
         message = self.model(
             "reporter",
@@ -349,7 +351,7 @@ class AgentWorkflow:
         self.inspect(message["content"], "model_output", agent="reporter")
         answer = message["content"]
         citations = {}
-        if len(getattr(self.sandbox, "files", {})) > 1:
+        if len(getattr(self.sandbox, "files", {})) > 1 or getattr(self.sandbox, "passage_refs", {}):
             import re
             def capture(match):
                 """Keep field citations as host metadata alongside the published text."""

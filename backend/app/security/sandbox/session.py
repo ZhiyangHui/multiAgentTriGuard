@@ -26,6 +26,11 @@ class DockerSession:
         self.document = document
         self.input_path = CASE_PATH if document is not None else None
         self.files = {CASE_PATH: document} if self.input_path else {}
+        # Only the host maps the staged file name to its immutable index coordinates.
+        self.passage_refs = {
+            f"documents/imported/S{i}.txt": source["passage_ref"]
+            for i, source in enumerate(sources or [], 1) if "passage_ref" in source
+        }
         if sources:
             self.files = {f"documents/imported/S{i}.txt": source["text"]
                           for i, source in enumerate(sources, 1)}

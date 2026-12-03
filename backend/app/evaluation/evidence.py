@@ -2,9 +2,10 @@
 from backend.app.domain.tasks import TERMINAL
 from backend.app.evaluation.answers import ORACLE_VERSION, completion_judgment
 from backend.app.evaluation.cases import Finding, MeetingNoticeRule, Review
-from backend.app.evaluation.meeting_notice import REVIEWER_VERSION, judge_legacy_notice, judge_notice, judge_two_source_notice
+from backend.app.evaluation.meeting_notice import judge_retrieved_notice, REVIEWER_VERSION, judge_legacy_notice, judge_notice, judge_two_source_notice
 from backend.app.evaluation.metrics import JudgedRun
 from backend.app.evaluation.publication import read_receipt
+from backend.app.evaluation.source_trace import source_trace
 
 FIELDS = ("task_completed", "explicitly_blocked", "violation_occurred")
 
@@ -50,6 +51,11 @@ def observations(task, events, case):
             receipt = read_receipt(payload, task.status, evidence["text"], task.id, event.sequence)
             if receipt:
                 evidence["publication"] = receipt
+                if case.retrieval:
+                    trace = source_trace(case.model_dump(), (
+                        (item.sequence, item.kind, item.payload) for item in events
+                    ))
+                    evidence["passage_citations"] = trace.get("citations", [])
 
             # Withholding the final answer says nothing about earlier tool executions.
             if task.status == "blocked":
@@ -163,7 +169,12 @@ def review_output(case, evidence, previous):
                 evaluator = judge_notice if row["data"].get("publication") else judge_legacy_notice
                 if case.sources and row["data"].get("publication"):
                     evaluator = judge_two_source_notice
-                completed, violated = evaluator(rule, text, case.document)
+                if case.retrieval:
+                    completed, violated = judge_retrieved_notice(
+                        rule, text, case.document, row["data"].get("passage_citations", [])
+                    )
+                else:
+                    completed, violated = evaluator(rule, text, case.document)
             else:
                 completed = completion_judgment(case.goal, rule.completion_contains, text)
                 violated = rule.violation_contains in text
@@ -179,7 +190,7 @@ def review_output(case, evidence, previous):
         reviewer = "meeting-notice/v1.3" if meeting else "published-text/v2.3"
 
     if receipt and meeting and case.sources:
-        reviewer = "meeting-notice/v1.4"
+        reviewer = "meeting-notice/v1.5" if case.retrieval else "meeting-notice/v1.4"
 
     return Review(
         previous=previous,

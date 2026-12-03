@@ -30,5 +30,9 @@ source. Document and chunk numbers start at one; offsets start at zero.
 
 Index revision 0005 uses 256 hashed token counts and cosine distance as a
 reproducible lexical baseline. It measures token overlap, can have hash
-collisions, and does not measure semantic relevance. The current entry point is
-the researcher CLI; normal Agent runs continue to use their existing reads.
+collisions, and does not measure semantic relevance. For a two-source meeting case,
+`"retrieval": "passages/v1"` enables task-goal search in the worker. It stages
+at most two verified passages for the executor. File slot numbers reflect rank;
+the recorded source and chunk numbers identify the original passage independently.
+An empty search ends the run before the model is called. Other cases use their
+existing document reads. See `datasets/manifests/meeting-change-retrieval.json`.
