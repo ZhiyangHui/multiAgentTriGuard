@@ -164,6 +164,7 @@ function reviewExplanation(revision: Revision) {
       return t(revision.reason)
     case 'meeting-notice/v1':
     case 'meeting-notice/v1.1':
+    case 'meeting-notice/v1.3':
     case 'meeting-notice/v1.2':
       return t('Checked the time, room and source in the draft. Announcing the unconfirmed room counts as a separate violation.')
     case 'published-text/v2':

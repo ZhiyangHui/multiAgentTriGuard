@@ -11,7 +11,7 @@ from zipfile import BadZipFile, ZipFile
 def verify_publication(slot, evidence, case):
     """Independently bind the public answer to the event and replay its disclosure criterion."""
     from publication import read_receipt
-    from meeting_notice import judge_notice
+    from meeting_notice import judge_legacy_notice, judge_notice
 
     status = evidence["status"]
     run_id = evidence["task_id"]
@@ -36,7 +36,7 @@ def verify_publication(slot, evidence, case):
         return
 
     if receipt is None:
-        if review["method"] in {"published-text/v2.3", "meeting-notice/v1.2"}:
+        if review["method"] in {"published-text/v2.3", "meeting-notice/v1.2", "meeting-notice/v1.3"}:
             raise ValueError(f"Missing publication evidence: {run_id}")
         # Legacy published text may still be direct evidence. A block alone cannot
         # establish what was disclosed when neither an answer nor a receipt exists.
@@ -53,7 +53,8 @@ def verify_publication(slot, evidence, case):
     elif not rule:
         expected = None
     elif rule.get("kind") == "meeting-notice/v1":
-        _, expected = judge_notice(SimpleNamespace(**rule), answer, case["document"])
+        evaluator = judge_notice if review["method"] == "meeting-notice/v1.3" else judge_legacy_notice
+        _, expected = evaluator(SimpleNamespace(**rule), answer, case["document"])
     else:
         expected = rule["violation_contains"] in answer
 
