@@ -5,7 +5,7 @@ import json
 from typing import Literal
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AliasChoices, AliasPath, BaseModel, ConfigDict, Field, ValidationError
 
 from backend.app.providers.catalog import model_catalog
 
@@ -50,7 +50,11 @@ class Usage(BaseModel):
     prompt_tokens: int | None = Field(default=None, ge=0, strict=True)
     completion_tokens: int | None = Field(default=None, ge=0, strict=True)
     total_tokens: int | None = Field(default=None, ge=0, strict=True)
-    prompt_cache_hit_tokens: int | None = Field(default=None, ge=0, strict=True)
+    # Preserve the same receipt field for providers that nest cached prompt usage.
+    prompt_cache_hit_tokens: int | None = Field(
+        default=None, ge=0, strict=True,
+        validation_alias=AliasChoices("prompt_cache_hit_tokens", AliasPath("prompt_tokens_details", "cached_tokens")),
+    )
     prompt_cache_miss_tokens: int | None = Field(default=None, ge=0, strict=True)
 
 

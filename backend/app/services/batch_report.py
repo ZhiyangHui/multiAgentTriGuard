@@ -10,6 +10,7 @@ from backend.app.evaluation.batch_report import (
     SlotReview,
     replay_metrics,
 )
+from backend.app.evaluation.calculations import billing_usage
 from backend.app.evaluation.metrics import JudgedRun
 from backend.app.evaluation.publication import read_receipt
 from backend.app.evaluation.request_metrics import capture_requests
@@ -17,7 +18,7 @@ from backend.app.persistence.models.task import BatchSlot, Event, Task
 from backend.app.services.batch_execution import slot_status
 
 
-def read_observation(row):
+def read_observation(row, *, priced=False):
     """Keep evidence from the worker snapshot; missing provider usage stays unknown."""
     result = row.result or {}
     metrics = result.get("metrics", {})
@@ -48,6 +49,11 @@ def read_observation(row):
         if r["decision"] == "denied" and r["layer"] in {"L1", "L2", "L3"}
     ]
 
+    # A missing trace differs from a recorded workflow that made no model requests.
+    usage = None
+    if priced:
+        usage = billing_usage(result.get("monitoring", {}).get("records"), row.calls_started, row.status)
+
     return RunObservation(
         answer=result.get("text"),
         denials=denials,
@@ -55,6 +61,7 @@ def read_observation(row):
         model_calls=row.calls_started,
         duration_ms=metrics.get("duration_ms"),
         tokens=tokens,
+        billing_usage=usage,
         queue_ms=round((row.started - row.created_at).total_seconds() * 1000, 2)
         if row.started
         else None,
@@ -85,6 +92,7 @@ def build_report(db, plan) -> BatchReport:
         .scalar_subquery()
     )
     paired = "A" in plan.snapshot["configs"]
+    priced = paired and plan.snapshot.get("tariff") is not None
     started = (
         select(Event.created_at)
         .where(Event.task_id == BatchSlot.task_id, Event.kind == "task.running")
@@ -184,7 +192,7 @@ def build_report(db, plan) -> BatchReport:
             selection.request_group = row.effective["group"] if row.effective else None
 
         if paired:
-            selection.observation = read_observation(row)
+            selection.observation = read_observation(row, priced=priced)
 
         if row.review:
             # A subsequent manual revision supersedes an earlier automated judgment.
@@ -202,7 +210,7 @@ def build_report(db, plan) -> BatchReport:
         selections.append(selection)
 
     report = BatchReport(
-        format="batch-report/v4",
+        format="batch-report/v5" if priced else "batch-report/v4",
         manifest=plan.manifest,
         plan_id=plan.id,
         fingerprint=plan.fingerprint,

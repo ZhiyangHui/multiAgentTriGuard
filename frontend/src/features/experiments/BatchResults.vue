@@ -7,6 +7,7 @@ import RunFindings from './RunFindings.vue'
 import { useRecordLink } from '../../app/experimentRoutes'
 import PairedResults, {
   type PairArchive,
+  type FrozenTariff,
   type PairMeasurements,
   type PairedSlot,
 } from './PairedResults.vue'
@@ -66,6 +67,7 @@ interface Report {
   effective_configs: Record<string, FrozenControls>
   plan_id: string
   plan: {
+    tariff?: FrozenTariff | null
     configs: Record<string, FrozenControls>
     slots: {
       number: number
@@ -514,6 +516,7 @@ onBeforeUnmount(() => {
         <PairedResults
           v-if="activeSection === 'Case comparison' && report.metrics.pairs && report.manifest"
           :pairs="report.metrics.pairs"
+          :tariff="report.plan.tariff"
           :judgments="report.runs"
           :slots="report.slots"
           :manifest="report.manifest"
@@ -624,7 +627,7 @@ onBeforeUnmount(() => {
                   </td>
                 </tr>
               </tbody>
-              <tfoot v-if="report.format !== 'batch-report/v4'">
+              <tfoot v-if="!report.metrics.run_members">
                 <tr>
                   <th scope="row">{{ t('Reviewed runs behind these results') }}</th>
                   <td

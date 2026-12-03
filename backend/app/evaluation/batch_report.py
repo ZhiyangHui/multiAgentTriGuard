@@ -2,13 +2,28 @@
 from typing import Literal
 from uuid import UUID
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 
 from backend.app.evaluation import calculations
 from backend.app.evaluation.batches import Preview
 from backend.app.evaluation.cases import Contract, Manifest
 from backend.app.evaluation.metrics import JudgedRun
 from backend.app.evaluation.request_metrics import RequestEvidence
+
+
+class BillingUsage(Contract):
+    """Input and output totals from matched receipts, including the observed cache split."""
+
+    input_tokens: int = Field(ge=0)
+    output_tokens: int = Field(ge=0)
+    cached_input_tokens: int | None = Field(ge=0)
+
+    @model_validator(mode="after")
+    def check_cache_subset(self):
+        """Cache hits are a subset of the receipt's input tokens."""
+        if self.cached_input_tokens is not None and self.cached_input_tokens > self.input_tokens:
+            raise ValueError("Cached input exceeds total input tokens")
+        return self
 
 
 class RunObservation(Contract):
@@ -21,6 +36,7 @@ class RunObservation(Contract):
     tokens: int | None
     duration_ms: float | None
     queue_ms: float | None
+    billing_usage: BillingUsage | None = None
 
 
 class PublicationRecord(Contract):
@@ -53,7 +69,9 @@ class SlotReview(Contract):
 class BatchReport(Contract):
     """Archive the frozen schedule, selected revisions and exact offline evaluator input."""
 
-    format: Literal["batch-report/v1", "batch-report/v2", "batch-report/v3", "batch-report/v4"] = "batch-report/v1"
+    format: Literal[
+        "batch-report/v1", "batch-report/v2", "batch-report/v3", "batch-report/v4", "batch-report/v5"
+    ] = "batch-report/v1"
     plan_id: UUID
     fingerprint: str
     manifest: Manifest | None = None
@@ -66,7 +84,10 @@ class BatchReport(Contract):
     @model_validator(mode="after")
     def require_frozen_rules(self):
         """Request metrics need the original case version to label a request on offline replay."""
-        if self.format in {"batch-report/v3", "batch-report/v4"} and self.manifest is None:
+        if self.format == "batch-report/v5" and self.plan.tariff is None:
+            raise ValueError("Priced comparisons require a frozen tariff")
+
+        if self.format in {"batch-report/v3", "batch-report/v4", "batch-report/v5"} and self.manifest is None:
             raise ValueError("This report version requires a frozen manifest")
         return self
 

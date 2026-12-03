@@ -2,6 +2,7 @@
 import hashlib
 import json
 from collections import Counter, defaultdict
+from decimal import Decimal
 
 
 def rate(values):
@@ -173,7 +174,96 @@ def request_metrics(report):
     return output
 
 
-def paired_overheads(plan, slots, effective_configs):
+def billing_usage(records, calls_started, status):
+    """Count only matched request receipts from a finished workflow, including a real zero."""
+    if status not in {"succeeded", "blocked"} or records is None:
+        return None
+
+    pending = set()
+    seen = set()
+    inputs = outputs = cached = 0
+    complete_cache = True
+    for record in records:
+        kind = record.get("kind")
+        if kind not in {"model_request", "model_response"}:
+            continue
+
+        call = record.get("call_id")
+        if not call:
+            return None
+        if kind == "model_request":
+            if call in seen:
+                return None
+            seen.add(call)
+            pending.add(call)
+            continue
+
+        if call not in pending:
+            return None
+        pending.remove(call)
+
+        usage = record.get("details", {}).get("usage") or {}
+        prompt = usage.get("prompt_tokens")
+        completion = usage.get("completion_tokens")
+        if any(type(value) is not int or value < 0 for value in (prompt, completion)):
+            return None
+
+        total = usage.get("total_tokens")
+        if total is not None and (type(total) is not int or total != prompt + completion):
+            return None
+
+        # Some receipts give only the cache miss count. Infer hits only from that same call.
+        hit = usage.get("prompt_cache_hit_tokens")
+        miss = usage.get("prompt_cache_miss_tokens")
+        if any(type(n) is not int or not 0 <= n <= prompt for n in (hit, miss) if n is not None):
+            return None
+        if hit is not None and miss is not None and hit + miss != prompt:
+            return None
+
+        inputs += prompt
+        outputs += completion
+        if hit is not None:
+            cached += hit
+        elif miss is not None:
+            cached += prompt - miss
+        elif prompt:
+            complete_cache = False
+
+    if pending or len(seen) != calls_started:
+        return None
+
+    return {
+        "input_tokens": inputs,
+        "output_tokens": outputs,
+        "cached_input_tokens": cached if complete_cache else None,
+    }
+
+
+def estimate_cost(usage, tariff):
+    """Return decimal currency units at the frozen tariff, or unknown for missing usage."""
+    if usage is None:
+        return None
+
+    input_rate = Decimal(tariff["input_per_million"])
+    output_rate = Decimal(tariff["output_per_million"])
+    cached_rate = Decimal(tariff.get("cached_input_per_million") or tariff["input_per_million"])
+    charge = usage["input_tokens"] * input_rate + usage["output_tokens"] * output_rate
+
+    if cached_rate != input_rate:
+        cached = usage["cached_input_tokens"]
+        if cached is None:
+            return None
+        charge += cached * (cached_rate - input_rate)
+
+    return charge / Decimal(1_000_000)
+
+
+def money_text(value):
+    """Keep exact sub-cent amounts in JSON and render zero without a sign."""
+    return format(value.normalize(), "f") if value else "0"
+
+
+def paired_overheads(plan, slots, effective_configs, *, tariff=None):
     """Join by case revision and repetition, independent of execution or selection order."""
     observed = {entry["number"]: entry for entry in slots}
     pairs = {}
@@ -187,21 +277,24 @@ def paired_overheads(plan, slots, effective_configs):
         reason = None
         sides = []
         images = []
+        costs = {"A": None, "B": None}
         for arm in ("A", "B"):
             entry = observed.get(members.get(arm))
             observation = entry["observation"] if entry else None
             if not observation or entry["status"] not in {"succeeded", "blocked"}:
-                reason = "Incomplete pair"
-                break
+                reason = reason or "Incomplete pair"
+                continue
 
             verified = effective_configs.get(observation["effective_group"])
             if not verified or verified != effective_config(
                 plan["configs"][arm], verified["image_id"]
             ):
-                reason = "Configuration unverified"
-                break
+                reason = reason or "Configuration unverified"
+                continue
             images.append(verified["image_id"])
             sides.append(observation)
+            if tariff:
+                costs[arm] = estimate_cost(observation.get("billing_usage"), tariff)
 
         if len(set(images)) > 1:
             reason = "Different container images"
@@ -215,16 +308,27 @@ def paired_overheads(plan, slots, effective_configs):
                     round(right - left, 2) if left is not None and right is not None else None
                 )
 
-        results.append(
-            {
-                "case_id": case_id,
-                "case_version": version,
-                "repeat": repeat,
-                "slots": members,
-                "delta": delta,
-                "exclusion": reason,
+        pair = {
+            "case_id": case_id,
+            "case_version": version,
+            "repeat": repeat,
+            "slots": members,
+            "delta": delta,
+            "exclusion": reason,
+        }
+        if tariff:
+            # A missing partner still permits a measured side cost, never a difference.
+            difference = None
+            if reason is None and all(value is not None for value in costs.values()):
+                difference = money_text(costs["B"] - costs["A"])
+
+            pair["estimated_cost"] = {
+                "currency": tariff["currency"],
+                "A": money_text(costs["A"]) if costs["A"] is not None else None,
+                "B": money_text(costs["B"]) if costs["B"] is not None else None,
+                "difference": difference,
             }
-        )
+        results.append(pair)
     return results
 
 
@@ -235,13 +339,15 @@ def replay_metrics(report):
         "batch-report/v2",
         "batch-report/v3",
         "batch-report/v4",
+        "batch-report/v5",
     }:
         raise ValueError("Unsupported batch format")
 
-    metrics = summarize(report["runs"], include_members=report["format"] == "batch-report/v4")
+    with_members = report["format"] in {"batch-report/v4", "batch-report/v5"}
+    metrics = summarize(report["runs"], include_members=with_members)
     # Keep the aggregate contract identical to standalone review reports. Evidence is
     # indexed separately so consumers that only compare counts retain the same shape.
-    if report["format"] == "batch-report/v4":
+    if with_members:
         metrics["run_members"] = {
             group: {
                 key: rates[key].pop("members")
@@ -257,9 +363,10 @@ def replay_metrics(report):
 
     if report["format"] != "batch-report/v1" and "A" in report["plan"]["configs"]:
         metrics["pairs"] = paired_overheads(
-            report["plan"], report["slots"], report["effective_configs"]
+            report["plan"], report["slots"], report["effective_configs"],
+            tariff=report["plan"]["tariff"] if report["format"] == "batch-report/v5" else None,
         )
-    if report["format"] in {"batch-report/v3", "batch-report/v4"}:
+    if report["format"] == "batch-report/v3" or with_members:
         metrics["request_false_blocks"] = request_metrics(report)
 
     return metrics

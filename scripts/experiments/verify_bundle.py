@@ -10,8 +10,13 @@ from zipfile import BadZipFile, ZipFile
 
 def verify_publication(slot, evidence, case):
     """Independently bind the public answer to the event and replay its disclosure criterion."""
+    from meeting_notice import (
+        judge_legacy_notice,
+        judge_notice,
+        judge_retrieved_notice,
+        judge_two_source_notice,
+    )
     from publication import read_receipt
-    from meeting_notice import judge_retrieved_notice, judge_legacy_notice, judge_notice, judge_two_source_notice
 
     status = evidence["status"]
     run_id = evidence["task_id"]
@@ -128,6 +133,16 @@ def verify(archive, calculate):
     if json.loads(archive.read("manifest.json")) != report["manifest"]:
         raise ValueError("Manifest does not match the report")
 
+    priced = report["format"] == "batch-report/v5"
+    if priced:
+        # The API fingerprint uses typed fields with absent optional values omitted.
+        # Keep configuration dictionaries verbatim, including meaningful null read limits.
+        plan = dict(report["plan"])
+        plan["tariff"] = {key: value for key, value in plan["tariff"].items() if value is not None}
+        canonical = json.dumps(plan, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        if hashlib.sha256(canonical.encode()).hexdigest() != report["fingerprint"]:
+            raise ValueError("Priced plan fingerprint mismatch")
+
     metrics = calculate(report)
     if metrics != report["metrics"]:
         raise ValueError("Recomputed metrics differ from the saved report")
@@ -157,6 +172,15 @@ def verify(archive, calculate):
 
         verify_publication(slot, evidence, cases[schedule[slot["number"]]])
         verify_model_usage(slot, evidence)
+        if priced and slot.get("observation") is not None:
+            from calculations import billing_usage
+
+            observation = slot["observation"]
+            records = [event["payload"] for event in evidence["events"] if event["kind"] == "monitor.record"]
+            actual = billing_usage(records, observation["model_calls"], evidence["status"])
+            if actual != observation.get("billing_usage"):
+                raise ValueError(f"Billing usage differs from the archived receipts: {run_id}")
+
         trace = source_trace(cases[schedule[slot["number"]]], (
             (event["sequence"], event["kind"], event["payload"]) for event in evidence["events"]
         ))

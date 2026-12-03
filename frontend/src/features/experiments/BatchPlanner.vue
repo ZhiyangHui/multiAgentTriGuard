@@ -5,6 +5,7 @@ import { resultLocation, useRecordLink } from '../../app/experimentRoutes'
 import { useRouter } from 'vue-router'
 import { request } from '../../api/client'
 import BatchResults from './BatchResults.vue'
+import type { FrozenTariff } from './PairedResults.vue'
 import { useBatchExecution } from './useBatchExecution'
 import { statusLabel, t } from '../../lib/i18n'
 import type { Manifest } from '../../types/evaluation'
@@ -27,6 +28,7 @@ interface PlanView {
       string,
       { model: string; read_limit: number | null; layers: Record<string, string> }
     >
+    tariff?: FrozenTariff | null
     manifest_id: string
     manifest_version: string
     repeats: number
@@ -339,6 +341,9 @@ function refreshPreview() {
           {{ previewResponse.plan.manifest_id }} · v{{ previewResponse.plan.manifest_version }}
         </h3>
         <p>{{ t('Agent model') }} · {{ Object.values(previewResponse.plan.configs)[0]?.model }}</p>
+        <p v-if="previewResponse.plan.tariff" class="muted">
+          {{ t('Model pricing') }} · {{ previewResponse.plan.tariff.version }} ({{ previewResponse.plan.tariff.currency }})
+        </p>
         <p>
           {{
             t(

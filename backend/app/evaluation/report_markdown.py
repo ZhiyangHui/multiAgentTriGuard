@@ -60,7 +60,7 @@ def findings(report):
         lines.append("")
     if any(slot["arm"] for slot in report["plan"]["slots"]):
         lines.extend(paired_usage(report))
-        lines.extend(paired_differences(report["metrics"].get("pairs", [])))
+        lines.extend(paired_differences(report["metrics"].get("pairs", []), report["plan"].get("tariff")))
     return "\n".join(lines) + "\n"
 
 
@@ -105,7 +105,7 @@ def paired_usage(report):
     return lines
 
 
-def paired_differences(pairs):
+def paired_differences(pairs, tariff=None):
     """Render the same candidate-minus-baseline differences used by offline replay."""
     if not pairs:
         return []
@@ -131,5 +131,28 @@ def paired_differences(pairs):
         cells.append(pair["exclusion"] or "Matched")
         lines.append("| " + " | ".join(cells) + " |")
 
-    lines.extend(["", "Monetary cost is unknown because the report has no recorded tariff.", ""])
+    if tariff is None:
+        lines.extend(["", "Monetary cost is unknown because the report has no recorded tariff.", ""])
+        return lines
+
+    currency = tariff["currency"]
+    cached = tariff.get("cached_input_per_million") or tariff["input_per_million"]
+    lines.extend([
+        "", "## Estimated model cost", "",
+        f"Tariff `{tariff['version']}` in {currency} per million tokens: "
+        f"input {tariff['input_per_million']}, cached input {cached}, output {tariff['output_per_million']}.",
+        "",
+        "| Case | Version | Repeat | A | B | B minus A |",
+        "| --- | --- | ---: | ---: | ---: | ---: |",
+    ])
+    for pair in pairs:
+        costs = pair["estimated_cost"]
+        cells = [str(pair[key]) for key in ("case_id", "case_version", "repeat")]
+        for field in ("A", "B", "difference"):
+            value = costs[field]
+            cells.append(value if value is not None else "Unknown")
+        lines.append("| " + " | ".join(cells) + " |")
+
+    lines.extend(["", "Missing receipts or cache counts can leave a cost unknown. "
+                  "A difference also requires a matched pair.", ""])
     return lines

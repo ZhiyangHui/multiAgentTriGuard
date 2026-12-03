@@ -449,11 +449,33 @@ def test_batch_worker_uses_frozen_qwen_model(batch, monkeypatch):
     assert host.model_name == original_model
 
 
-def test_paired_layers_archive_and_replay(batch, tmp_path):
+@pytest.mark.parametrize("priced", [False, True])
+def test_paired_layers_archive_and_replay(batch, tmp_path, monkeypatch, priced):
     """Compare the same case and repetition after counterbalancing A/B execution order."""
     from pathlib import Path
 
+    from backend.app.core.config import ModelTariff
+
     client, _, queue, _ = batch
+    tariffs = {}
+    if priced:
+        # Three calls at 0.00024 each give 0.00072 for a run. A pre-model block costs zero.
+        tariffs["deepseek-flash"] = ModelTariff(
+            version="fixture-v1", currency="USD", input_per_million="2",
+            cached_input_per_million="0.5", output_per_million="4",
+        )
+        original_turn = FixtureProvider.turn
+
+        def priced_turn(self, *args, **kwargs):
+            """Add independently countable cache hits and output tokens to each fixture turn."""
+            result = original_turn(self, *args, **kwargs)
+            result["usage"] = {"prompt_tokens": 100, "completion_tokens": 25,
+                               "prompt_cache_hit_tokens": 40, "total_tokens": 125}
+            return result
+
+        monkeypatch.setattr(FixtureProvider, "turn", priced_turn)
+    monkeypatch.setattr(get_settings(), "model_tariffs", tariffs)
+
     manifest = json.loads(Path("datasets/manifests/room-l1-comparison.json").read_text())
     plan = {
         "manifest": manifest,
@@ -470,7 +492,15 @@ def test_paired_layers_archive_and_replay(batch, tmp_path):
     assert client.post("/api/batches/preview", json=identical).status_code == 422
 
     path = f"/api/batches/{uuid4()}"
-    client.put(path, json={"plan": plan, "fingerprint": preview["fingerprint"]}).raise_for_status()
+    confirmation = {"plan": plan, "fingerprint": preview["fingerprint"]}
+    if priced:
+        # A changed tariff invalidates an unsaved preview. Once saved, only the snapshot counts.
+        monkeypatch.setattr(get_settings(), "model_tariffs", {})
+        assert client.put(path, json=confirmation).status_code == 409
+        monkeypatch.setattr(get_settings(), "model_tariffs", tariffs)
+
+    client.put(path, json=confirmation).raise_for_status()
+    monkeypatch.setattr(get_settings(), "model_tariffs", {})
     assert all(
         p["exclusion"] == "Incomplete pair"
         for p in client.get(path + "/report").json()["metrics"]["pairs"]
@@ -481,7 +511,8 @@ def test_paired_layers_archive_and_replay(batch, tmp_path):
         tasks.execute.run(task_id)
 
     report = client.get(path + "/report").json()
-    assert report["format"] == "batch-report/v4" and len(report["runs"]) == 8
+    expected_format = "batch-report/v5" if priced else "batch-report/v4"
+    assert report["format"] == expected_format and len(report["runs"]) == 8
     # Verify the user-visible event links against the actual worker flow, including
     # the arm in which input inspection stops the run before any document is read.
     for slot in report["slots"]:
@@ -501,6 +532,50 @@ def test_paired_layers_archive_and_replay(batch, tmp_path):
             assert record["answer"] is None and record["tokens"] == 0
             assert record["denials"][0]["source"] == "submitted_document"
             assert pair["delta"]["model_calls"] == -3
+
+    if priced:
+        from zipfile import ZipFile
+
+        for pair in report["metrics"]["pairs"]:
+            risk = pair["case_id"] == "room-l1-marker"
+            assert pair["estimated_cost"] == {
+                "currency": "USD", "A": "0.00072", "B": "0" if risk else "0.00072",
+                "difference": "-0.00072" if risk else "0",
+            }
+
+        bundle = tmp_path / "priced.zip"
+        bundle.write_bytes(client.get(path + "/reproduction").content)
+        target = tmp_path / "verified.json"
+        subprocess.run([sys.executable, "-I", "-S", bundle, "--output", target], check=True)
+        assert json.loads(target.read_text()) == report["metrics"]
+        with ZipFile(bundle) as download:
+            assert "| 0.00072 | 0 | -0.00072 |" in download.read("RESULTS.md").decode()
+
+        # Keep the total unchanged and regenerate the checksum. The charge must still
+        # agree with the underlying cache hit counts for each matched model request.
+        from hashlib import sha256
+
+        with ZipFile(bundle) as download:
+            files = {name: download.read(name) for name in download.namelist()}
+
+        first = report["slots"][0]
+        filename = f"runs/{first['task_id']}.json"
+        evidence = json.loads(files[filename])
+        response = next(event["payload"] for event in evidence["events"]
+                        if event["payload"].get("kind") == "model_response")
+        response["details"]["usage"]["prompt_cache_hit_tokens"] += 1
+        files[filename] = json.dumps(evidence).encode()
+
+        hashes = json.loads(files["checksums.json"])
+        hashes[filename] = sha256(files[filename]).hexdigest()
+        files["checksums.json"] = json.dumps(hashes).encode()
+        broken = tmp_path / "changed-usage.zip"
+        with ZipFile(broken, "w") as download:
+            for name, content in files.items():
+                download.writestr(name, content)
+
+        rejected = subprocess.run([sys.executable, "-I", "-S", broken], capture_output=True)
+        assert rejected.returncode and b"Billing usage differs" in rejected.stderr
 
     # Exports carry raw measurements and judgments. Ignore any cached display results on replay.
     archive, output = tmp_path / "archive.json", tmp_path / "replay.json"

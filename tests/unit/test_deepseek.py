@@ -138,6 +138,7 @@ def test_nested_usage_details_are_compatible():
     ).generate("summarize", "fictional notes")
 
     assert result["usage"]["total_tokens"] == 23
+    assert result["usage"]["prompt_cache_hit_tokens"] == 10
     assert result["text"] == "summary"
 
 

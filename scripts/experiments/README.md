@@ -39,6 +39,12 @@ queue times are milliseconds. Model calls include started requests. Tokens are
 unknown if any request lacks complete usage. Monetary cost is unavailable without
 a frozen tariff. Missing, failed or configuration-mismatched pairs retain a reason.
 
+V5 paired reports include a host-supplied tariff and retain input, output and
+cached token counts. The ZIP checks those counts against the individual provider
+receipts, then verifies both side costs and the difference in the saved currency.
+For account configuration and a worked test tariff, see the
+[pricing setup](../../backend/app/evaluation/README.md#estimated-model-costs-in-a-paired-comparison).
+
 **Download reproduction bundle** on the batch page saves the case manifest,
 frozen schedule, report, per-run answers, selected review and original host
 events. Read README.md inside the ZIP for the batch settings and live repeat

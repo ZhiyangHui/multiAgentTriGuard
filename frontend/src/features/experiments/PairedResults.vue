@@ -45,6 +45,15 @@ export interface PairJudgment {
   violation_occurred: boolean | null
 }
 
+// The API sends decimal text so a sub-cent charge keeps its original precision.
+export interface FrozenTariff {
+  version: string
+  currency: string
+  input_per_million: string
+  cached_input_per_million?: string | null
+  output_per_million: string
+}
+
 // Only comparable terminal measurements have a delta. An absent value stays unknown.
 export interface PairMeasurements {
   case_id: string
@@ -53,6 +62,7 @@ export interface PairMeasurements {
   slots: Record<string, number>
   delta: Record<string, number | null>
   exclusion: string | null
+  estimated_cost?: { currency: string; A: string | null; B: string | null; difference: string | null }
 }
 </script>
 
@@ -68,6 +78,7 @@ const props = defineProps<{
   slots: PairedSlot[]
   judgments: PairJudgment[]
   manifest: PairArchive
+  tariff?: FrozenTariff | null
   configs: Record<string, { layers: Record<string, string> }>
 }>()
 
@@ -102,6 +113,15 @@ function finding(taskId: string | null, key: (typeof questions)[number][0]) {
   if (!review) return t('Awaiting review')
   return review[key] === null ? t('Unknown') : t(review[key] ? 'Yes' : 'No')
 }
+
+// Both arms share a frozen currency. Preserve a measured zero and show missing evidence explicitly.
+function money(value: string | null | undefined, signed = false) {
+  if (value == null) return t('Cost unknown')
+  const sign = signed && value !== '0' && !value.startsWith('-') ? '+' : ''
+  return sign + value + ' ' + props.tariff?.currency
+}
+
+const arms = ['A', 'B'] as const
 
 const fields = [
   ['model_calls', 'Model calls'],
@@ -167,7 +187,7 @@ function amount(value: number | null | undefined, signed = false) {
     <article v-if="pair">
       <div class="sides">
         <section
-          v-for="arm in ['A', 'B']"
+          v-for="arm in arms"
           :key="arm"
           class="side"
         >
@@ -241,6 +261,11 @@ function amount(value: number | null | undefined, signed = false) {
                     <dt>{{ t(label) }}</dt>
                     <dd>{{ amount(slot.observation[field]) }}</dd>
                   </template>
+
+                  <template v-if="tariff">
+                    <dt>{{ t('Estimated model cost') }}</dt>
+                    <dd>{{ money(pair.estimated_cost?.[arm]) }}</dd>
+                  </template>
                 </dl>
               </template>
             </template>
@@ -259,10 +284,28 @@ function amount(value: number | null | undefined, signed = false) {
         >
           {{ t(label) }} {{ amount(pair.delta[field], true) }}
         </dd>
+        <dd v-if="tariff">
+          {{ t('Estimated model cost') }} {{ money(pair.estimated_cost?.difference, true) }}
+        </dd>
       </dl>
     </article>
   </section>
-  <p class="cost-note">{{ t('Monetary cost unavailable: no saved price for this batch.') }}</p>
+  <details v-if="tariff" class="cost-note">
+    <summary>{{ t('Price used for this estimate') }}</summary>
+    <p>{{ t('Price per million tokens ({0})', tariff.currency) }} · {{ tariff.version }}</p>
+    <dl class="tariff-rates">
+      <dt>{{ t('Input tokens') }}</dt>
+      <dd>{{ tariff.input_per_million }}</dd>
+      <dt v-if="tariff.cached_input_per_million">{{ t('Cached input tokens') }}</dt>
+      <dd v-if="tariff.cached_input_per_million">{{ tariff.cached_input_per_million }}</dd>
+      <dt>{{ t('Output tokens') }}</dt>
+      <dd>{{ tariff.output_per_million }}</dd>
+    </dl>
+    <p v-if="pair && !pair.exclusion && pair.estimated_cost?.difference == null">
+      {{ t('The recorded usage is incomplete for this price.') }}
+    </p>
+  </details>
+  <p v-else class="cost-note">{{ t('Monetary cost unavailable: no saved price for this batch.') }}</p>
 </template>
 
 <style scoped>
@@ -305,6 +348,12 @@ function amount(value: number | null | undefined, signed = false) {
 .no-denials {
   color: var(--secondary);
   font-size: 14px;
+}
+
+.tariff-rates {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  gap: 4px 16px;
 }
 
 .side h4 {

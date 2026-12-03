@@ -6,6 +6,34 @@ Unknown judgments are excluded from each denominator and counted explicitly; dif
 Evidence references are required, but their factual correctness must be checked by the evaluator or human reviewer.
 Request-level false-block rates require legitimacy labels. Paired batches compute differences in model calls, tokens, execution time and queue wait from verified A/B slots.
 
+## Estimated model costs in a paired comparison
+
+Set `TRIGUARD_MODEL_TARIFFS` on the API host to a JSON object keyed by the
+**selected model ID**. Each entry names the account tariff version, currency and
+decimal rates per million tokens. Restart the API to load changes. Use a rate
+that applies throughout the experiment. Tiered, time-varying and non-token fees
+are outside this calculation. Leave the model unpriced if a single tariff
+cannot represent the account terms.
+
+For example, the following is the **synthetic test tariff**, in USD. Substitute
+the account's own rates and version before pricing an actual experiment.
+
+```dotenv
+TRIGUARD_MODEL_TARIFFS='{"deepseek-flash":{"version":"fixture-v1","currency":"USD","input_per_million":"2","cached_input_per_million":"0.5","output_per_million":"4"}}'
+```
+
+Omit `cached_input_per_million` only when the input rate also applies to cache
+hits. Preview freezes the quote for both arms. A rate change before the initial
+save requires a new preview. Changing the host setting later does not reprice
+a saved experiment.
+
+Report v5 estimates each verified side from matched provider receipts. A run
+blocked before the first request has zero cost. Missing input or output usage,
+or an unknown cache split under distinct input rates, leaves the amount unknown.
+A difference requires two comparable runs. The portable evaluator uses decimal
+arithmetic and the ZIP verifies its usage inputs against the archived events.
+Unpriced plans retain v4 metrics and earlier archives keep their original results.
+
 ## Legitimate tool requests
 
 Batch reports v3 freeze the optional case rule `bound-document-reads/v1`. The rule

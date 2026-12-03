@@ -16,6 +16,10 @@ The shared results table keeps the experiment name, model and execution record c
 - [`tests/evaluation/`](../../../../tests/evaluation/README.md)
 - [`datasets/`](../../../../datasets/README.md)
 
+For a priced two-arm batch, open **Detailed metrics → Case comparison** to see
+the estimated cost for each side and B minus A. Expand **Price used for this
+estimate** to inspect the saved tariff. The UI preserves sub-cent precision.
+
 ## Status
 
 The batch planner previews a validated manifest across read policies and repetitions, then saves the reviewed schedule at a stable URL. After preview, Start batch freezes the plan and admits the first slot in one request. The saved page shows progress and evidence. Older saved-only plans keep their explicit start action. [Module milestones](../../../../docs/requirements/modules.md) · [Verification log](../../../../docs/development/verification.md) · [Project overview](../../../../README.md).

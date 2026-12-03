@@ -1,9 +1,24 @@
 # Load typed settings for trusted services and validate coupled options at startup.
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Quoted decimal rates survive JSON and offline replay without binary rounding.
+TokenRate = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,5})(\.[0-9]{1,6})?$")]
+
+
+class ModelTariff(BaseModel):
+    """Account-specific rates in one currency per million tokens for a selected model."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    version: str = Field(pattern=r"^[A-Za-z0-9_.-]{1,80}$")
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    input_per_million: TokenRate
+    output_per_million: TokenRate
+    # Omit only for a flat input price that also applies to cache hits.
+    cached_input_per_million: TokenRate | None = None
 
 
 class Settings(BaseSettings):
@@ -18,6 +33,7 @@ class Settings(BaseSettings):
     dashscope_api_key: SecretStr | None = Field(default=None, validation_alias="DASHSCOPE_API_KEY")
     ark_api_key: SecretStr | None = Field(default=None, validation_alias="ARK_API_KEY")
     model_name: str = "deepseek-flash"
+    model_tariffs: dict[str, ModelTariff] = Field(default_factory=dict)
     model_max_tokens: int = Field(default=1024, ge=1, le=4096)
     model_timeout: float = Field(default=45, ge=1, le=90)
     classifier_model_path: str | None = None

@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from backend.app.core.config import ModelTariff
 from backend.app.evaluation.cases import Contract, Manifest, digest
 from backend.app.evaluation.profiles import Layer, Profile, requested_config
 
@@ -74,6 +75,7 @@ class Preview(Contract):
     call_budget: int
     max_calls: int
     configs: dict[str, dict]
+    tariff: ModelTariff | None = None
     slots: list[Slot]
 
 
@@ -152,6 +154,8 @@ def preview(plan: PlanInput, settings) -> Preview:
         call_budget=plan.call_budget,
         max_calls=max_calls,
         configs=configs,
+        # Freeze the account rate with the comparison, outside the security configuration.
+        tariff=settings.model_tariffs.get(configs["A"]["model"]) if paired else None,
         slots=slots,
     )
 

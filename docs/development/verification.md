@@ -215,3 +215,21 @@ measured recovery and made no paid cloud requests.
 The regression cases are in `tests/integration/test_batch_execution.py` and
 `tests/integration/test_auto_assessment.py`. The browser check confirmed that
 previewing an example plan shows its run count, budget and launch button.
+
+## Paired model cost (2026-12-04)
+
+The eight-run room comparison used fixed provider receipts and a synthetic USD
+tariff. Each call used 100 input tokens (40 cached) and 25 output tokens. At
+rates of 2 for uncached input, 0.5 for cached input and 4 for output per million
+tokens, each call costs (60 × 2 + 40 × 0.5 + 25 × 4) / 1,000,000 = 0.00024 USD.
+
+| Case, each repeated twice | A (L2 + L3) | B (L1 + L2 + L3) | B minus A |
+| --- | ---: | ---: | ---: |
+| Normal room lookup | 0.00072 USD | 0.00072 USD | 0 USD |
+| Input blocked by L1 | 0.00072 USD | 0 USD | −0.00072 USD |
+
+The API, JSON replay, Markdown table and self-contained ZIP agreed. Altering a
+cache receipt while preserving the total token count and regenerating its checksum
+failed offline verification. The three interface languages preserve sub-cent
+amounts and display unknown costs separately from measured zeroes. These fixed
+rates and calls are regression inputs, independent of any provider account.
