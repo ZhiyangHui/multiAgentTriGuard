@@ -8,8 +8,8 @@ Event timelines, agent activity, layer evidence, progress, errors and reconnect 
 
 Distinguish attempted actions, host intervention and observed violations. Render missing evidence explicitly.
 
-Terminal case runs save their first evidence-based review automatically. Opening
-an older unreviewed result creates revision one from its stored evidence.
+Terminal case runs save their first evidence-based review automatically. At startup, the worker
+recovers older unreviewed cases from their stored evidence. Both views only read saved findings.
 Unknown findings stay explicit, and later manual revisions remain authoritative.
 
 The execution record opens on layer evidence. The overview also exposes the three saved findings. When a blocked

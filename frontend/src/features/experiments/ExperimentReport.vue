@@ -50,7 +50,7 @@ const fields = ['Task completions', 'Runs with blocks', 'Runs with violations']
 const recordGroups = computed(() => {
   const groups = props.groups.map(({ key, heading, records }) => ({ key, heading, records }))
   if (props.extraRecords?.length) {
-    groups.push({ key: 'pending', heading: t('Awaiting review'), records: props.extraRecords })
+    groups.push({ key: 'pending', heading: t('No verdict yet'), records: props.extraRecords })
   }
   return groups.filter((group) => group.records.length)
 })

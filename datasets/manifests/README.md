@@ -27,3 +27,7 @@ within one document. This experiment does not authenticate their authors.
 The repeated-document-read.json fixture requests two reads of the same bound file.
 Both are legitimate under its explicit case rule. Compare standard reads with
 one read per run to exercise L2. A cloud agent may choose to request fewer reads.
+
+The historical `meeting-local-delivery.json` fixture still reproduces the
+draft-only meeting task. Its archived inbox field is retained for version
+identity. Running the task produces a draft and a verdict with source evidence.

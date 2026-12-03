@@ -5,7 +5,7 @@ import type { Task } from '../../types/tasks'
 import type { Dossier } from '../../types/evaluation'
 import { request } from '../../api/client'
 
-// Both views resolve the same selected review revision and recover older unreviewed cases.
+// Both views read the same persisted review. Only the worker fills missing initial reviews.
 export function useRunReview(task: Ref<Task | null>) {
   const route = useRoute()
   const dossier = ref<Dossier>()
@@ -29,20 +29,7 @@ export function useRunReview(task: Ref<Task | null>) {
     reviewError.value = ''
 
     try {
-      let result = await request<Dossier>('/tasks/' + id + '/evaluation')
-      if (token !== reviewRequest || id !== route.params.id) return
-
-      // Older runs can have complete evidence but no review. The server locks the
-      // task before filling revision one, so refreshing never supersedes a human decision.
-      if (
-        result.binding &&
-        !result.reviews.length &&
-        task.value?.id === id &&
-        ['succeeded', 'blocked', 'failed', 'cancelled'].includes(task.value.status)
-      ) {
-        dossier.value = result
-        result = await request<Dossier>('/tasks/' + id + '/initial-review', { method: 'PUT' })
-      }
+      const result = await request<Dossier>('/tasks/' + id + '/evaluation')
 
       if (token === reviewRequest && id === route.params.id) {
         dossier.value = result

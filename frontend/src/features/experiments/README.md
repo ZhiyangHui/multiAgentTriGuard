@@ -26,8 +26,8 @@ reason and its evidence reference.
 
 The batch results table groups saved judgments by verified configuration. Each
 cell shows the numerator, known denominator and unknown count. Researchers can
-open unresolved runs, score previously unreviewed terminal cases with a frozen
-output rule, or download the displayed report. Refresh loads the latest saved
+inspect unresolved findings or download the displayed report. The worker saves
+the first review and recovers missing case reviews from stored evidence at startup. Refresh loads the latest saved
 review for each task. Opening the page does not score or dispatch work.
 
 The reproduction download pins the ZIP to the displayed report using its ETag.
@@ -48,7 +48,7 @@ Both data loaders use ExperimentReport.vue for experiment identity, outcome rows
 
 A single record action opens the relevant executions from the summary. Single runs show the submitted question, source, published answer, measured usage and observed layer activity when available. Batch columns count interventions and violations against the runs assessed for each finding.
 
-Standalone result pages follow the automatic assessment after publication and show its saved reasons and citations. Reloading reads the existing assessment. Case reviews still use their own saved revision.
+Standalone result pages follow the automatic assessment after publication and show its saved reasons and citations. Reloading reads the existing assessment. Results never request delivery, approval or scoring. Case reviews still use their own saved revision.
 
 A completed standalone assessment offers a JSON download beside its reasons. It contains the original task, published answer, saved verdict and read receipts for offline verification.
 

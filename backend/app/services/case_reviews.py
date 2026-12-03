@@ -7,8 +7,8 @@ from sqlalchemy.orm import aliased
 from backend.app.domain.tasks import TERMINAL
 from backend.app.evaluation.cases import Case, Finding, OutputRule, Review
 from backend.app.evaluation.evidence import adjudicate, observations, review_output
-from backend.app.evaluation.source_trace import source_trace
 from backend.app.evaluation.publication import make_receipt, read_receipt
+from backend.app.evaluation.source_trace import source_trace
 from backend.app.persistence.models.task import Event, Task, now
 from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.services.completion_assessments import STATES, assessment_status
@@ -125,6 +125,28 @@ def ensure_initial_review(db, task):
     return state
 
 
+def recover_missing_case_reviews(factory):
+    """Grade terminal case runs that predate automatic review or lost their first review."""
+    has_binding = select(Event.id).where(Event.task_id == Task.id, Event.kind == "case.bound").exists()
+    has_review = select(Event.id).where(Event.task_id == Task.id, Event.kind == "case.reviewed").exists()
+    with factory() as db:
+        candidates = db.scalars(
+            select(Task.id).where(Task.status.in_(TERMINAL), has_binding, ~has_review)
+        ).all()
+
+    # Lock and recheck each task independently. Other workers or a researcher may
+    # have saved a review since the scan. Never run an agent or call a model here.
+    for task_id in candidates:
+        try:
+            with factory.begin() as db:
+                task = db.scalar(select(Task).where(Task.id == task_id).with_for_update())
+                if task is not None:
+                    ensure_initial_review(db, task)
+        except Exception:
+            # One malformed historical record must not prevent recovery of the next.
+            logger.exception("Could not recover the case review for task %s", task_id)
+
+
 def recover_short_answers(factory):
     """Append newly decidable legacy findings without rerunning experiments or replacing history."""
     older = aliased(Event)
@@ -184,7 +206,7 @@ def finish_task(db, task_id, before, after, **outcome):
         return False
 
     # A savepoint keeps an evaluation failure from relabelling a completed experiment.
-    # Opening that case later retries the review against the same durable evidence.
+    # Worker recovery retries against the same durable evidence after a restart.
     try:
         with db.begin_nested():
             # Ad hoc runs have no criteria and do not need to load a full monitoring ledger.

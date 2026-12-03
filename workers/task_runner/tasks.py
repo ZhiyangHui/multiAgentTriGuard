@@ -13,7 +13,11 @@ from backend.app.persistence.models.task import BatchSlot, Event, Task
 from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.persistence.session import session_factory
 from backend.app.services.batch_execution import dispatch_next
-from backend.app.services.case_reviews import finish_task, recover_short_answers
+from backend.app.services.case_reviews import (
+    finish_task,
+    recover_missing_case_reviews,
+    recover_short_answers,
+)
 from backend.app.services.completion_assessments import QUEUED, pending_reviews, perform_assessment
 from workers.task_runner.app import celery_app, settings
 
@@ -32,13 +36,15 @@ def review_answer(task_id: str):
 @worker_ready.connect
 def recover_reviews(**kwargs):
     """Requeue committed, unclaimed reviews after a worker or broker restart."""
-    with session_factory()() as db:
+    factory = session_factory()
+    with factory() as db:
         waiting = pending_reviews(db)
     for task_id in waiting:
         review_answer.delay(str(task_id))
 
     # Reuse the frozen inputs and published evidence once the worker has a database connection.
-    upgraded = recover_short_answers(session_factory())
+    recover_missing_case_reviews(factory)
+    upgraded = recover_short_answers(factory)
     if upgraded:
         logger.info("Recovered completion findings for %d historical runs", len(upgraded))
 

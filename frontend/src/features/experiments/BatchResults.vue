@@ -39,7 +39,6 @@ interface Selection extends PairedSlot {
   review_version: number | null
   method: string | null
   exclusion: 'not_started' | 'not_terminal' | 'not_reviewed' | null
-  can_auto_review: boolean
 }
 
 // Missing evidence stays unknown until someone records a supported decision.
@@ -107,8 +106,6 @@ const activeSection = computed(() =>
 )
 
 const error = ref('')
-const scoringError = ref('')
-const scoring = ref(false)
 const loading = ref(false)
 const packaging = ref(false)
 const packageError = ref('')
@@ -116,7 +113,6 @@ const reportTag = ref<string | null>(null)
 const lifetime = new AbortController()
 let generation = 0
 
-const eligible = computed(() => report.value?.slots.filter((slot) => slot.can_auto_review) ?? [])
 // Count reviewed runs only. Pending slots have no verdict and never count as clean.
 const outcomeTotals = computed(() => {
   const runs = report.value?.runs ?? []
@@ -156,28 +152,6 @@ async function refresh() {
       error.value = String(reason instanceof Error ? reason.message : reason)
   } finally {
     if (current === generation) loading.value = false
-  }
-}
-
-// Existing manual or automatic reviews take priority. The server keeps any revision saved after this report was loaded.
-async function scoreFinished() {
-  if (scoring.value || !eligible.value.length) return
-
-  scoring.value = true
-  scoringError.value = ''
-  try {
-    for (const slot of eligible.value) {
-      await request('/tasks/' + slot.task_id + '/initial-review', {
-        method: 'PUT',
-        signal: lifetime.signal,
-      })
-    }
-  } catch (reason) {
-    if (!lifetime.signal.aborted)
-      scoringError.value = String(reason instanceof Error ? reason.message : reason)
-  } finally {
-    scoring.value = false
-    if (!lifetime.signal.aborted) await refresh()
   }
 }
 
@@ -430,7 +404,7 @@ const showRequestRow = computed(() => {
 watch(
   () => props.progressKey,
   () => {
-    if (!scoring.value) void refresh()
+    void refresh()
   },
   { immediate: true },
 )
@@ -444,10 +418,10 @@ onBeforeUnmount(() => {
 <template>
   <section class="batch-results">
     <p
-      v-if="error || scoringError || packageError"
+      v-if="error || packageError"
       role="alert"
     >
-      {{ error || scoringError || packageError }}
+      {{ error || packageError }}
     </p>
     <ExperimentReport
       v-if="report"
@@ -483,19 +457,10 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="text-action"
-            :disabled="loading || scoring"
+            :disabled="loading"
             @click="refresh"
           >
             {{ t('Refresh results') }}
-          </button>
-          <button
-            v-if="eligible.length"
-            type="button"
-            class="primary-action"
-            :disabled="scoring || loading"
-            @click="scoreFinished"
-          >
-            {{ t(scoring ? 'Scoring…' : 'Score finished runs ({0})', eligible.length) }}
           </button>
         </div>
       </template>
@@ -504,7 +469,7 @@ onBeforeUnmount(() => {
           v-if="report"
           type="button"
           class="report-button"
-          :disabled="scoring || loading"
+          :disabled="loading"
           @click="download"
         >
           {{ t('Download batch report') }}
@@ -513,7 +478,7 @@ onBeforeUnmount(() => {
           v-if="reportTag"
           type="button"
           class="report-button bundle"
-          :disabled="scoring || loading || packaging"
+          :disabled="loading || packaging"
           @click="downloadBundle"
         >
           {{ t(packaging ? 'Preparing bundle…' : 'Download reproduction bundle') }}

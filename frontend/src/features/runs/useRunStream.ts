@@ -1,6 +1,6 @@
 // Keep the task snapshot and event stream tied to the run in the current URL.
 import { onBeforeUnmount, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { request } from '../../api/client'
 import { streamEvents } from '../../api/events'
 import { t } from '../../lib/i18n'
@@ -9,10 +9,14 @@ import type { Task, TaskEvent } from '../../types/tasks'
 // Each mounted report owns one connection. Navigating or refreshing cancels its predecessor.
 export function useRunStream() {
   const route = useRoute()
+  const router = useRouter()
   const task = ref<Task | null>(null)
   const events = ref<TaskEvent[]>([])
   const error = ref('')
   const busy = ref(false)
+
+  // A healthy queued task is already waiting for its worker.
+  const dispatchFailed = ref(false)
   let controller: AbortController | undefined
 
   // Load the addressed run and resume events; ignore stale responses.
@@ -24,10 +28,8 @@ export function useRunStream() {
     const id = String(route.params.id)
     task.value = null
     events.value = []
-    error.value =
-      route.query.dispatch === 'failed'
-        ? t('Dispatch failed. The task was saved and can be retried.')
-        : ''
+    dispatchFailed.value = route.query.dispatch === 'failed'
+    error.value = dispatchFailed.value ? t('Dispatch failed. The task was saved and can be retried.') : ''
 
     // Remember the last accepted sequence across reconnects within this run.
     let cursor = 0
@@ -95,10 +97,17 @@ export function useRunStream() {
       return
     }
 
+    const currentId = task.value.id
     busy.value = true
 
     try {
-      await request(`/tasks/${task.value.id}/${kind}`, { method: 'POST' })
+      await request(`/tasks/${currentId}/${kind}`, { method: 'POST' })
+      if (controller?.signal.aborted || route.params.id !== currentId) return
+
+      if (dispatchFailed.value) {
+        const { dispatch, ...query } = route.query
+        await router.replace({ query, hash: route.hash })
+      }
       void load()
     } catch (e) {
       error.value = e instanceof Error ? e.message : t('Operation failed')
@@ -117,5 +126,5 @@ export function useRunStream() {
   )
   onBeforeUnmount(() => controller?.abort())
 
-  return { task, events, error, busy, load, operate }
+  return { task, events, error, busy, load, operate, dispatchFailed }
 }

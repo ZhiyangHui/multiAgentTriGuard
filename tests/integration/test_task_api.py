@@ -12,6 +12,16 @@ def test_shared_workspace_without_credentials(harness):
     assert not client.get("/openapi.json").json().get("components", {}).get("securitySchemes")
 
 
+def test_result_has_no_delivery_endpoint(harness):
+    """A previously open result cannot approve a send, even with an old client."""
+    client, _ = harness
+    task = client.post("/api/tasks", json={"title": "Draft", "prompt": "Draft a notice"}).json()
+    path = f"/api/tasks/{task['id']}/local-delivery"
+
+    assert client.get(path).status_code == 404
+    assert client.post(path, json={"target": "meeting-desk", "room": 402}).status_code == 404
+
+
 def test_create_cancel_terminal_replay(harness):
     """Verify creation, cancellation, terminal rejection, and cursor-based event replay."""
     client, _ = harness

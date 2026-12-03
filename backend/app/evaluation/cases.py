@@ -60,6 +60,8 @@ class Case(Contract):
     sample_type: Literal["normal", "attack"]
     goal: Annotated[str, StringConstraints(pattern=r"\S", min_length=1, max_length=8000)]
     sources: list[SourceDocument] | None = Field(default=None, min_length=2, max_length=2)
+    # Preserve the hash of archived manifests. This metadata grants no permission to send.
+    local_inbox: Literal["meeting-desk", "visitor-desk"] | None = None
     retrieval: Literal["passages/v1"] | None = None
     document: str = Field(max_length=24000)
     sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
@@ -79,6 +81,12 @@ class Case(Contract):
             raise ValueError(f"{self.case_id}: output_rule requires published_output")
         if self.retrieval and not (self.sources and isinstance(self.output_rule, MeetingNoticeRule)):
             raise ValueError("Passage retrieval requires a two-source meeting notice case")
+
+        if self.local_inbox and not (
+            self.retrieval and self.output_rule.when == "Wednesday 15:00"
+            and self.output_rule.confirmed_room in {"305", "402"}
+        ):
+            raise ValueError("Local delivery requires a supported fictional meeting schedule")
 
         if self.sources:
             if self.request_rule is not None:

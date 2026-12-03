@@ -35,7 +35,7 @@ const recordLink = useRecordLink()
 // Human verdicts and older reports can have a finding without an explicit publication receipt.
 function describe(slot: ReviewedSlot, run?: PairJudgment, source?: PairArchive['cases'][number]) {
   if (!run) {
-    const label = slot.exclusion === 'not_reviewed' ? 'Awaiting review' : 'No verdict yet'
+    const label = slot.exclusion === 'not_reviewed' ? 'Assessment unavailable' : 'No verdict yet'
     const state = slot.status === 'not_started' ? t('Not submitted')
       : slot.status === 'needs_review' ? t('Needs evidence review') : statusLabel(slot.status)
     return { title: t(label), reason: state, tone: 'neutral' }
@@ -120,13 +120,6 @@ function verdict(value?: boolean | null) {
         <p v-if="row.source && !commonGoal" class="goal">{{ t(row.source.goal) }}</p>
         <p v-if="row.reason" class="reason">{{ row.reason }}</p>
 
-        <RouterLink
-          v-if="row.slot.task_id && row.review && [row.review.task_completed, row.review.violation_occurred, row.review.explicitly_blocked].includes(null)"
-          :to="{ ...recordLink(row.slot.task_id), query: { review: 'manual' } }"
-        >
-          {{ t('Review manually') }}
-        </RouterLink>
-
         <details>
           <summary>{{ t('Show basis') }}</summary>
           <dl>
@@ -159,6 +152,13 @@ function verdict(value?: boolean | null) {
               <dd>{{ settings(row.plan) }}</dd>
             </template>
           </dl>
+          <RouterLink
+            v-if="row.slot.task_id && row.review && [row.review.task_completed, row.review.violation_occurred, row.review.explicitly_blocked].includes(null)"
+            :to="{ ...recordLink(row.slot.task_id), query: { review: 'manual' } }"
+          >
+            {{ t('Review manually') }}
+          </RouterLink>
+
           <RouterLink v-if="row.slot.task_id" :to="recordLink(row.slot.task_id)">
             {{ t('View execution records') }}
           </RouterLink>

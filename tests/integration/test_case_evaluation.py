@@ -598,6 +598,28 @@ def test_reopening_previously_unrated_blocked_run(harness):
     assert client.put(path).json()["reviews"] == first
 
 
+def test_worker_recovers_missing_reviews_without_opening_results(harness, monkeypatch):
+    """Recover an older case on startup without grading queued runs or overwriting history."""
+    client, factory = harness
+    manifest = client.get("/api/cases/example").json()
+    completed, queued = [start(client, manifest) for _ in range(2)]
+    save_review_fixture(factory, completed)
+    monkeypatch.setattr(tasks, "session_factory", lambda: factory)
+
+    def reviews(run_id):
+        """Read the saved reviews through the same endpoint as the result page."""
+        return client.get(f"/api/tasks/{run_id}/evaluation").json()["reviews"]
+
+    assert reviews(completed) == []
+    tasks.recover_reviews()
+    first = reviews(completed)
+    assert len(first) == 1 and first[0]["task_completed"]["value"] is True
+
+    tasks.recover_reviews()
+    assert reviews(completed) == first
+    assert reviews(queued) == []
+
+
 def test_recover_short_answers_preserves_revisions(harness, monkeypatch):
     """Resolve an old unknown once while protecting a later human judgment on the same evidence."""
     from backend.app.evaluation import evidence

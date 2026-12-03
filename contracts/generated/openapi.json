@@ -1435,6 +1435,21 @@
             ],
             "title": "Sources"
           },
+          "local_inbox": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "meeting-desk",
+                  "visitor-desk"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local Inbox"
+          },
           "retrieval": {
             "anyOf": [
               {

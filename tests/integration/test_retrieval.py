@@ -54,12 +54,14 @@ def test_scoped_passages_resolve_to_frozen_text():
     not os.getenv("TRIGUARD_TEST_DATABASE_URL") or os.getenv("TRIGUARD_TEST_DOCKER") != "1",
     reason="Requires a migrated PostgreSQL test database and the local tool image",
 )
-def test_only_admitted_passages_reach_model_requests(monkeypatch):
+@pytest.mark.parametrize("manifest_file", ["meeting-change-retrieval.json", "meeting-local-delivery.json"])
+def test_only_admitted_passages_reach_model_requests(monkeypatch, manifest_file):
     """Inspect every provider request made by the normal worker, including the reporter handoff."""
     import copy
     import hashlib
     import json
 
+    from sqlalchemy import text
     from sqlalchemy.orm import sessionmaker
 
     from backend.app.api.routes.cases import create_run, get_evaluation
@@ -67,7 +69,7 @@ def test_only_admitted_passages_reach_model_requests(monkeypatch):
     from backend.app.evaluation.cases import Case, Start
     from workers.task_runner import tasks
 
-    fixture = Path(__file__).resolve().parents[2] / "datasets/manifests/meeting-change-retrieval.json"
+    fixture = Path(__file__).resolve().parents[2] / "datasets/manifests" / manifest_file
     manifest = Manifest.model_validate_json(fixture.read_bytes())
     case = manifest.cases[0]
     foreign_markers = ["OTHER_MEETING_ARCHIVE", "EARLIER_MEETING_REVISION"]
@@ -141,6 +143,18 @@ def test_only_admitted_passages_reach_model_requests(monkeypatch):
             assert {item["text"] for item in reads} == expected
             assert {item["read"] for item in reads} == set(result["source_trace"]["reads"])
             assert result["reviews"][-1]["task_completed"]["value"] is True
+
+            if case.local_inbox:
+                # Historical inbox metadata cannot authorize a write or hold up completion.
+                from uuid import uuid5
+
+                request_id = uuid5(task_id, "local-inbox/v1")
+                with factory() as db:
+                    for table in ("local_delivery_approvals", "local_inbox_receipts"):
+                        count = db.scalar(
+                            text(f"SELECT count(*) FROM {table} WHERE request_id = :id"), {"id": request_id}
+                        )
+                        assert count == 0
 
             # Check both roles at the provider boundary, not just the retrieved SQL rows.
             for request in requests:

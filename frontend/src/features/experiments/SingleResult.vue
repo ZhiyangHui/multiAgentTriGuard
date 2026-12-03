@@ -1,33 +1,18 @@
 <!-- Present a single execution's saved judgment and published answer before its technical evidence. -->
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { languageTag, locale, t } from '../../lib/i18n'
-import { request } from '../../api/client'
-import type { CompletionAssessment } from '../../types/evaluation'
+import { computed } from 'vue'
+import { languageTag, t } from '../../lib/i18n'
 import { operationLabel, readMonitoring, summarizeRun, type RunMetrics } from '../runs/report'
 import { useRunStream } from '../runs/useRunStream'
 import { useRunReview } from '../runs/useRunReview'
 import PublicationEvidence from '../runs/PublicationEvidence.vue'
 import ExperimentReport, { type ComparisonGroup } from './ExperimentReport.vue'
 
-const { task, events, error, busy, load, operate } = useRunStream()
+const { task, events, error, busy, load, operate, dispatchFailed } = useRunStream()
 const { dossier, reviewError } = useRunReview(task)
 
-// Historical runs and interrupted reviews can still be assessed explicitly.
-const saved = ref<CompletionAssessment>()
-const assessing = ref(false)
-const assessmentError = ref('')
-const assessment = computed(() => dossier.value?.completion_assessment ?? saved.value)
-const publishedStandalone = computed(
-  () =>
-    dossier.value &&
-    !dossier.value.binding &&
-    task.value?.status === 'succeeded' &&
-    task.value.result?.mode !== 'demo' &&
-    typeof task.value.result?.text === 'string' &&
-    !!task.value.result.text.trim(),
-)
-
+// The worker owns assessment. Viewing a saved answer only reads its verdict.
+const assessment = computed(() => dossier.value?.completion_assessment)
 const assessmentPending = computed(() =>
   ['queued', 'running'].includes(dossier.value?.assessment_status ?? ''),
 )
@@ -55,25 +40,6 @@ function sourceLabel(source: string) {
     file: 'Verified file text',
   }
   return t(names[source.split(':')[0]] ?? 'Evidence')
-}
-
-// The host returns the existing assessment if another tab has already evaluated this run.
-async function assess() {
-  if (!task.value || assessing.value) return
-
-  assessing.value = true
-  assessmentError.value = ''
-  try {
-    const query = new URLSearchParams({ language: locale.value })
-    saved.value = await request<CompletionAssessment>(
-      '/tasks/' + task.value.id + '/completion-assessment?' + query,
-      { method: 'PUT' },
-    )
-  } catch (error) {
-    assessmentError.value = error instanceof Error ? error.message : String(error)
-  } finally {
-    assessing.value = false
-  }
 }
 
 const monitoring = computed(() => readMonitoring(task.value, events.value))
@@ -140,7 +106,7 @@ const conclusion = computed(() => {
   if (review) {
     verdict =
       completion == null
-        ? t('Awaiting a verdict')
+        ? t('Insufficient evidence')
         : t(completion ? 'Task complete' : 'Task incomplete')
   }
 
@@ -154,13 +120,13 @@ const conclusion = computed(() => {
   } else if (published && !review) {
     verdict = assessmentPending.value
       ? t('Assessing the answer…')
-      : assessmentFailed.value
+      : dossier.value
         ? t('Assessment unavailable')
         : t('Answer published')
     if (assessmentFailed.value) {
       facts.push(t('The answer was saved, but the assessment did not finish.'))
     } else if (dossier.value && !dossier.value.binding && !assessmentPending.value)
-      facts.push(t('This standalone task has no preset acceptance rule.'))
+      facts.push(t('Task completion has not been assessed.'))
   } else if (review && published) {
     // A recorded intervention and an observed violation are independent findings.
     if (review.explicitly_blocked.value === true) facts.push(t('An intervention was recorded.'))
@@ -318,12 +284,12 @@ const groups = computed<ComparisonGroup[]>(() => {
         </details>
       </div>
     </template>
+
     <template #evaluation>
       <PublicationEvidence
         v-if="dossier && ['succeeded', 'blocked', 'cancelled', 'failed'].includes(task.status)"
         :receipt="dossier.publication"
       />
-
 
       <section
         v-if="assessment"
@@ -364,36 +330,6 @@ const groups = computed<ComparisonGroup[]>(() => {
       >
         {{ t('The verdict and its reasons will appear here automatically.') }}
       </p>
-
-      <div
-        v-else-if="publishedStandalone"
-        class="assessment"
-      >
-        <button
-          class="primary-action"
-          :disabled="assessing"
-          @click="assess"
-        >
-          {{
-            t(
-              assessing
-                ? 'Assessing the answer…'
-                : assessmentFailed
-                  ? 'Retry assessment'
-                  : 'Assess task completion',
-            )
-          }}
-        </button>
-        <p class="reviewer">
-          {{ t('One model call checks the answer against the saved evidence.') }}
-        </p>
-        <p
-          v-if="assessmentError"
-          role="alert"
-        >
-          {{ assessmentError }}
-        </p>
-      </div>
 
       <section
         v-else-if="dossier?.reviews.length"
@@ -458,7 +394,7 @@ const groups = computed<ComparisonGroup[]>(() => {
       {{ t('Refresh') }}
     </button>
     <button
-      v-if="task?.status === 'queued'"
+      v-if="dispatchFailed && task?.status === 'queued'"
       class="text-action"
       :disabled="busy"
       @click="operate('dispatch')"
