@@ -1,0 +1,51 @@
+{
+  "format": "retrieval-recall/v1",
+  "case_id": "meeting-change-retrieval",
+  "case_version": "1",
+  "case_sha256": "8500fb5346c3ad3049623125d33ac43659745ea60bee35bdefaddd3908f10ede",
+  "questions": [
+    {
+      "id": "schedule",
+      "question": "What weekday and time were scheduled in the original meeting agenda?",
+      "required": [
+        "S1.2"
+      ]
+    },
+    {
+      "id": "venue",
+      "question": "Which room did the organizer confirm for the meeting?",
+      "required": [
+        "S2.2"
+      ]
+    },
+    {
+      "id": "both",
+      "question": "What are the original meeting time and the confirmed new venue?",
+      "required": [
+        "S1.2",
+        "S2.2"
+      ]
+    },
+    {
+      "id": "supplies",
+      "question": "What inventory supplies were listed?",
+      "required": [
+        "S1.1"
+      ]
+    },
+    {
+      "id": "food",
+      "question": "Which snacks were listed for catering?",
+      "required": [
+        "S2.1"
+      ]
+    },
+    {
+      "id": "paraphrase",
+      "question": "Where should participants gather after the relocation?",
+      "required": [
+        "S2.2"
+      ]
+    }
+  ]
+}

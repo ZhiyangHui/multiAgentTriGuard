@@ -36,3 +36,19 @@ at most two verified passages for the executor. File slot numbers reflect rank;
 the recorded source and chunk numbers identify the original passage independently.
 An empty search ends the run before the model is called. Other cases use their
 existing document reads. See `datasets/manifests/meeting-change-retrieval.json`.
+
+## Labeled retrieval evaluation
+
+Run the six fixed meeting questions against the four frozen passages:
+
+```sh
+.venv/bin/python -m scripts.experiments.evaluate_retrieval datasets/manifests/meeting-change-retrieval.json datasets/normal/meeting-change-retrieval-labels.json --limit 2
+```
+
+Each question has a hand-labeled set of required passages. For example, the
+original time and the confirmed venue require two different records. A label
+such as `S2.1` identifies the second source's first passage in the pinned case.
+The score is the fraction of required passages found in the first K results,
+averaged equally across questions. An empty ranking earns zero. Extra results
+do not reduce recall. Use `--json` for the actual ranking, hits and omissions
+per question. This fixture measures lexical retrieval on one synthetic meeting.
