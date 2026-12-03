@@ -143,7 +143,43 @@ def findings(report):
                 fraction += " (not computable)"
             lines.append(f"| {name} | {fraction} | {rate['unknown']} |")
         lines.append("")
+    if any(slot.arm for slot in report.plan.slots):
+        lines.extend(paired_usage(report))
     return "\n".join(lines) + "\n"
+
+
+def paired_usage(report):
+    """Summarize model usage by scheduled comparison arm, retaining missing observations."""
+    lines = [
+        "## Model usage",
+        "",
+        "| Arm | Requested protection | Completed observations / planned runs | Model calls | Tokens |",
+        "| --- | --- | ---: | ---: | ---: |",
+    ]
+    slots = {slot.number: slot for slot in report.slots}
+    for arm, config in report.plan.configs.items():
+        planned = [item for item in report.plan.slots if item.arm == arm]
+        if not planned:
+            continue
+
+        # Partial runs may already have used tokens. Do not present a subtotal as final.
+        observations = []
+        for item in planned:
+            slot = slots.get(item.number)
+            if slot and slot.status in {"succeeded", "blocked", "failed", "cancelled"} and slot.observation:
+                observations.append(slot.observation)
+
+        complete = len(observations) == len(planned)
+        calls = sum(obs.model_calls for obs in observations) if complete else "Unknown"
+        tokens = "Unknown"
+        if complete and all(obs.tokens is not None for obs in observations):
+            tokens = sum(obs.tokens for obs in observations)
+
+        layers = " + ".join(config.get("layers", {})) or "None"
+        lines.append(f"| {arm} | {layers} | {len(observations)}/{len(planned)} | {calls} | {tokens} |")
+
+    lines.append("")
+    return lines
 
 
 def write_bundle(stream, db, plan, report):
