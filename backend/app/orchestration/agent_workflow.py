@@ -170,6 +170,13 @@ class AgentWorkflow:
         else:
             task_input["untrusted_document"] = state["document"]
 
+        paths = list(getattr(self.sandbox, "files", {}))
+        if len(paths) > 1:
+            task_input.pop("source_path", None)
+            task_input["source_paths"] = paths
+            instructions += " Read both listed files in one turn using separate read_file calls."
+            tools[0]["function"]["description"] = "Read one of these source paths: " + ", ".join(paths)
+
         messages = [
             {"role": "system", "content": instructions},
             {
@@ -193,6 +200,8 @@ class AgentWorkflow:
 
             # A text-only executor turn ends collection and supplies the handoff to the reporter.
             if not calls:
+                if len(paths) > 1 and {item["path"] for item in evidence} != set(paths):
+                    raise ProviderError("case_document_not_read")
                 if self.input_path and not evidence:
                     raise ProviderError("case_document_not_read")
 
@@ -315,6 +324,10 @@ class AgentWorkflow:
             report_input.pop("document", None)
             instructions += " Put your direct answer on the first line. Cite the source on a separate line. If the evidence is insufficient, say so."
 
+        if len(getattr(self.sandbox, "files", {})) > 1:
+            instructions += (" Append [S1] or [S2] to the When and Where lines, using the file "
+                             "whose text supplies that fact. S1.txt is S1, S2.txt is S2.")
+
         message = self.model(
             "reporter",
             [
@@ -323,15 +336,27 @@ class AgentWorkflow:
             ],
         )
         self.inspect(message["content"], "model_output", agent="reporter")
+        answer = message["content"]
+        citations = {}
+        if len(getattr(self.sandbox, "files", {})) > 1:
+            import re
+            def capture(match):
+                """Keep field citations as host metadata alongside the published text."""
+                field, value, source = match.groups()
+                citations[field.lower()] = {"value": value.strip(), "source": source.upper()}
+                return field + ": " + value.strip()
+            answer = re.sub(r"^(When|Where):[ \t]*(.+?)[ \t]*\[(S[12])\][ \t]*$", capture, answer,
+                            flags=re.I | re.M)
+
         self.emit(
             "agent",
             "final_output",
             "completed",
             "Reporting agent produced an answer",
             agent="reporter",
-            details={"text": message["content"], "input_handoff": handoff_record},
+            details={"text": answer, "input_handoff": handoff_record, "citations": citations},
         )
-        return {**state, "text": message["content"]}
+        return {**state, "text": answer}
 
     def snapshot(self):
         """Export configuration and evidence without asserting security evaluation success."""

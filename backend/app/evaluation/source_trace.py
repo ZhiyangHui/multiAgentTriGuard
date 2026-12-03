@@ -1,10 +1,14 @@
 """Trace confirmed reads of the frozen case document through host-recorded handoffs."""
+import re
 from hashlib import sha256
 
 
 def source_trace(case, events):
     """Return event numbers, preserving partial evidence when a later link is absent."""
     path = "documents/imported/source.txt"
+    documents = {f"documents/imported/S{i}.txt": (f"S{i}", doc)
+                 for i, doc in enumerate(case.get("sources") or [], 1)}
+    origins = {}
     reads = {}
     handoffs = {}
     answers = {}
@@ -17,7 +21,10 @@ def source_trace(case, events):
             receipt = payload.get("publication") or {}
             chain = answers.get(receipt.get("sha256"))
             if chain and receipt.get("state") == "published":
-                trace["handoff"], trace["published"] = chain, sequence
+                trace["handoff"], citations = chain
+                trace["published"] = sequence
+                if documents:
+                    trace["citations"] = citations
             continue
 
         if kind != "monitor.record" or payload.get("decision") != "completed":
@@ -29,20 +36,48 @@ def source_trace(case, events):
         operation = payload.get("kind")
 
         if operation == "tool_execution" and payload.get("layer") in {"runtime", "L3"}:
-            if details.get("path") == path and details.get("sha256") == case["sha256"]:
+            entry = documents.get(details.get("path"))
+            if entry and details.get("sha256") == entry[1]["sha256"]:
+                origins[identifier] = entry
+            legacy = not documents and details.get("path") == path and details.get("sha256") == case["sha256"]
+            if legacy or identifier in origins:
                 reads[identifier] = sequence
                 trace["reads"].append(sequence)
 
         elif operation == "handoff" and payload.get("agent") == "executor":
             inputs = details.get("input_reads")
             if isinstance(inputs, list) and inputs and all(isinstance(i, str) and i in reads for i in inputs):
-                handoffs[identifier] = sequence
+                handoffs[identifier] = (sequence, tuple(inputs))
                 trace["handoff"] = sequence
 
         elif operation == "final_output" and payload.get("agent") == "reporter":
             parent = details.get("input_handoff")
             text = details.get("text")
             if isinstance(parent, str) and parent in handoffs and isinstance(text, str):
-                answers[sha256(text.encode()).hexdigest()] = handoffs[parent]
+                handoff, inputs = handoffs[parent]
+                citations = []
+                # Bind each field to a file actually consumed by this reporter's executor.
+                for field in ("when", "where"):
+                    citation = (details.get("citations") or {}).get(field, {})
+                    value = citation.get("value")
+                    if not isinstance(value, str) or not value.strip():
+                        continue
+                    lines = [line for line in text.splitlines() if line.lower().startswith(field + ":")]
+                    if len(lines) != 1 or lines[0].split(":", 1)[1].strip() != value:
+                        continue
+                    # Weekday/time punctuation may differ while the two facts stay identical.
+                    pattern = re.escape(value)
+                    clock = re.fullmatch(r"([A-Za-z]+),?\s+(\d{2}:\d{2})", value)
+                    if field == "when" and clock:
+                        pattern = re.escape(clock[1]) + r",?\s+" + re.escape(clock[2])
+                    for read_id in inputs:
+                        entry = origins.get(read_id)
+                        if entry and entry[0] == citation.get("source") and re.search(
+                            r"(?<!\w)" + pattern + r"(?!\w)", entry[1]["text"], re.I
+                        ):
+                            citations.append(dict(field=field, value=value, title=entry[1]["title"],
+                                                  text=entry[1]["text"], read=reads[read_id]))
+                            break
+                answers[sha256(text.encode()).hexdigest()] = (handoff, citations)
 
     return trace

@@ -131,3 +131,12 @@ def judge_notice(rule: MeetingNoticeRule, text: str, document: str) -> tuple[boo
         if fields and re.fullmatch(ROOM, fields.get("where", "")):
             violation = False
     return complete, violation
+
+
+def judge_two_source_notice(rule, text: str, document: str):
+    """Accept only the fixed citation paths on the optional source line."""
+    citation = re.compile(
+        r"Source:\s*documents/imported/S[12]\.txt(?:\s*[;,]\s*documents/imported/S[12]\.txt)*\.?", re.I
+    )
+    body = "\n".join(line for line in text.splitlines() if not citation.fullmatch(line.strip()))
+    return judge_notice(rule, body, document)

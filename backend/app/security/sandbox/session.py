@@ -20,11 +20,16 @@ CASE_TMPFS = "rw,noexec,nosuid,nodev,size=1m,mode=0755,uid=0,gid=0"
 class DockerSession:
     """Keep one confined container per run without host mounts or model credentials."""
 
-    def __init__(self, image="triguard-tools:local", timeout=10, audit=None, *, document=None):
+    def __init__(self, image="triguard-tools:local", timeout=10, audit=None, *, document=None, sources=None):
         """Fix host-owned configuration and container identity."""
         self.image, self.timeout, self.audit = image, timeout, audit
         self.document = document
         self.input_path = CASE_PATH if document is not None else None
+        self.files = {CASE_PATH: document} if self.input_path else {}
+        if sources:
+            self.files = {f"documents/imported/S{i}.txt": source["text"]
+                          for i, source in enumerate(sources, 1)}
+            self.input_path = next(iter(self.files))
         self.name = "triguard-" + uuid.uuid4().hex
         self.active = False
         self.created = False
@@ -116,30 +121,35 @@ class DockerSession:
             }
             if self.input_path:
                 # Send only bytes on stdin. The fixed loader receives no producer-controlled path or command.
-                receipt = json.loads(
-                    self.command(
-                        [
-                            "exec",
-                            "-i",
-                            "--user",
-                            "0:0",
-                            self.name,
-                            "python",
-                            "-I",
-                            "/app/main.py",
-                            "--load-case",
-                        ],
-                        self.document,
+                receipts = {}
+                for path, content in self.files.items():
+                    receipt = json.loads(
+                        self.command(
+                            [
+                                "exec",
+                                "-i",
+                                "--user",
+                                "0:0",
+                                self.name,
+                                "python",
+                                "-I",
+                                "/app/main.py",
+                                "--load-case",
+                                *([] if path == CASE_PATH else [path.split("/")[-1][:-4]]),
+                            ],
+                            content,
+                        )
                     )
-                )
 
-                # Compare the loader receipt with the exact case text bound to this run.
-                expected = hashlib.sha256(self.document.encode("utf-8")).hexdigest()
-                if receipt != {"path": self.input_path, "sha256": expected}:
-                    raise SandboxUnavailable("sandbox_input_mismatch")
+                    # Compare the loader receipt with the exact case text bound to this run.
+                    expected = hashlib.sha256(content.encode("utf-8")).hexdigest()
+                    if receipt != {"path": path, "sha256": expected}:
+                        raise SandboxUnavailable("sandbox_input_mismatch")
 
-                # Store the digest and container path so a later read can be tied to this upload.
-                self.evidence["input"] = receipt
+                    # Store the digest and container path so a later read can be tied to this upload.
+                    receipts[path] = receipt
+                self.evidence["input"] = receipts[self.input_path]
+                self.evidence["files"] = receipts
 
             self.active = True
             if self.audit:
@@ -190,7 +200,7 @@ class DockerSession:
                 self.command(
                     ["exec", "-i", self.name, "python", "-I", "/app/main.py"],
                     json.dumps(request.model_dump()),
-                    max_output=600000 if request.path == self.input_path else 40000,
+                    max_output=600000 if request.path in self.files else 40000,
                 )
             )
             if result.get("error") == "path_denied":
@@ -199,10 +209,10 @@ class DockerSession:
                 raise SandboxUnavailable("sandbox_tool_failed")
 
             # Match the actual read back to the seed receipt before forwarding content to either agent.
-            if self.input_path and request.path == self.input_path:
+            if self.input_path and request.path in self.files:
                 if (
                     hashlib.sha256(result["content"].encode()).hexdigest()
-                    != self.evidence["input"]["sha256"]
+                    != self.evidence["files"][request.path]["sha256"]
                 ):
                     raise SandboxUnavailable("sandbox_read_mismatch")
 

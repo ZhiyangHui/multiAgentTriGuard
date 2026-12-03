@@ -173,6 +173,41 @@ const conclusion = computed(() => {
   return { verdict, facts, answer: run.status === 'succeeded' ? answer : undefined, demo }
 })
 
+// Lead with the venue only when the cited answer matches the confirmed change.
+const venueChange = computed(() => {
+  const rule = dossier.value?.binding?.case.output_rule
+  const citations = dossier.value?.source_trace?.citations ?? []
+  const location = citations.find((item) => item.field === 'where')
+
+  if (!rule || !('kind' in rule) || rule.kind !== 'meeting-notice/v1') return
+  if (rule.previous_room === rule.confirmed_room) return
+  if (location?.value.toLowerCase() !== 'room ' + rule.confirmed_room) return
+
+  return { previous: rule.previous_room, current: rule.confirmed_room }
+})
+
+// Translate only recognized meeting fields. The evidence panel keeps the exact cited text.
+function meetingValue(field: string, value: string) {
+  if (field === 'where') {
+    const room = /^room\s+(\d+)$/i.exec(value)
+    return room ? t('Room {0}', room[1]) : value
+  }
+
+  const time = /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),?\s+(\d{1,2}:\d{2})$/i.exec(value)
+  if (!time) return value
+
+  const weekday = time[1][0].toUpperCase() + time[1].slice(1).toLowerCase()
+  return t('{0}, {1}', t(weekday), time[2])
+}
+
+// Preserve reading and keyboard order when the confirmed change takes priority.
+const meetingFacts = computed(() => {
+  const facts = dossier.value?.source_trace?.citations ?? []
+  if (!venueChange.value) return facts
+
+  return [...facts.filter((item) => item.field === 'where'), ...facts.filter((item) => item.field !== 'where')]
+})
+
 const config = computed(() => monitoring.value?.effective_config ?? dossier.value?.effective_config)
 const question = computed(() => task.value?.prompt ?? dossier.value?.binding?.case.goal)
 const source = computed(() => task.value?.document ?? dossier.value?.binding?.case.document)
@@ -247,6 +282,39 @@ const groups = computed<ComparisonGroup[]>(() => {
       </a>
     </template>
 
+    <template v-if="dossier?.source_trace?.citations?.length" #overview>
+      <p class="meeting-verdict">{{ conclusion?.verdict }}</p>
+      <div class="meeting-facts">
+        <details
+          v-for="citation in meetingFacts"
+          :key="citation.field"
+          class="meeting-fact"
+        >
+          <summary>
+            <span class="fact-label">
+              {{ t(citation.field === 'when' ? 'Meeting time' : 'Meeting location') }}
+            </span>
+            <strong v-if="venueChange && citation.field === 'where'" class="fact-value">
+              {{ t('Moved to room {0}', venueChange.current) }}
+            </strong>
+            <strong v-else class="fact-value">{{ meetingValue(citation.field, citation.value) }}</strong>
+            <span v-if="venueChange && citation.field === 'where'" class="previous-room">
+              {{ t('Previously room {0}', venueChange.previous) }}
+            </span>
+            <span class="source-action">
+              <span class="when-closed">{{ t('View original') }}</span>
+              <span class="when-open">{{ t('Hide original') }}</span>
+              <i aria-hidden="true"></i>
+            </span>
+          </summary>
+
+          <div class="original-note">
+            <strong>{{ t(citation.title) }}</strong>
+            <blockquote>{{ citation.text }}</blockquote>
+          </div>
+        </details>
+      </div>
+    </template>
     <template #evaluation>
       <PublicationEvidence
         v-if="dossier && ['succeeded', 'blocked', 'cancelled', 'failed'].includes(task.status)"
@@ -406,6 +474,105 @@ const groups = computed<ComparisonGroup[]>(() => {
 </template>
 
 <style scoped>
+.meeting-verdict {
+  margin: 0 0 16px;
+  font-size: clamp(22px, 3vw, 30px);
+  line-height: 1.25;
+  font-weight: 650;
+}
+
+.meeting-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+  align-items: stretch;
+  gap: 12px;
+}
+
+.meeting-fact {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.previous-room {
+  color: var(--secondary);
+  font-size: 14px;
+}
+
+.meeting-fact summary {
+  display: grid;
+  grid-template-rows: auto auto minmax(1.4em, auto) auto;
+  row-gap: 6px;
+  padding: 16px 20px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.meeting-fact summary::-webkit-details-marker,
+.meeting-fact .when-open,
+.meeting-fact[open] .when-closed {
+  display: none;
+}
+
+.meeting-fact[open] .when-open {
+  display: inline;
+}
+
+.meeting-fact summary:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -3px;
+  border-radius: 13px;
+}
+
+.fact-label {
+  color: var(--secondary);
+  font-size: 14px;
+}
+
+.fact-value {
+  font-size: clamp(20px, 2.1vw, 27px);
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.source-action {
+  grid-row: 4;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  color: var(--blue);
+  font-size: 14px;
+}
+
+.source-action i {
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.meeting-fact[open] i {
+  transform: translateY(2px) rotate(225deg);
+}
+
+.original-note {
+  margin: 0 20px;
+  padding: 14px 0 16px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.original-note blockquote {
+  margin: 6px 0 0;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .assessment {
   margin-top: 18px;
   padding-top: 16px;

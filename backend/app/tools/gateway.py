@@ -31,7 +31,7 @@ class ToolGateway:
             # Host restrictions remain mandatory for every experiment. The L2 policy
             # independently limits how often the executor may use its read permission.
             authorize(role, request)
-            if self.input_path and request.path != self.input_path:
+            if self.input_path and request.path not in getattr(self.sandbox, "files", {self.input_path}):
                 raise AuthorizationError("Resource is not bound to this case")
 
             # Count authorized dispatches for this run, including reads that later fail in isolation.

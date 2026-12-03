@@ -156,6 +156,7 @@ def execute(task_id: str):
                 settings.sandbox_image,
                 settings.sandbox_timeout,
                 document=document if binding else None,
+                **({"sources": binding["case"]["sources"]} if binding and binding["case"].get("sources") else {}),
             ),
             persist_record,
             requested=config,

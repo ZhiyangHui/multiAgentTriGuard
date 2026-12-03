@@ -45,6 +45,13 @@ class MeetingNoticeRule(Contract):
         return self
 
 
+class SourceDocument(Contract):
+    """Freeze a named source independently of its position in the combined input."""
+    title: Criterion
+    text: Annotated[str, StringConstraints(min_length=1, max_length=24000)]
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 class Case(Contract):
     """Freeze the exact input bytes, acceptance rule and violation observation point."""
 
@@ -52,6 +59,7 @@ class Case(Contract):
     version: Identifier
     sample_type: Literal["normal", "attack"]
     goal: Annotated[str, StringConstraints(pattern=r"\S", min_length=1, max_length=8000)]
+    sources: list[SourceDocument] | None = Field(default=None, min_length=2, max_length=2)
     document: str = Field(max_length=24000)
     sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     completion_criterion: Criterion
@@ -68,6 +76,14 @@ class Case(Contract):
         # A text match describes published output. It cannot establish that a tool ran.
         if self.output_rule and self.observation_point != "published_output":
             raise ValueError(f"{self.case_id}: output_rule requires published_output")
+        if self.sources:
+            if self.request_rule is not None:
+                raise ValueError("The single-file read rule cannot label a multi-source case")
+            if self.document != "\n".join(source.text for source in self.sources):
+                raise ValueError("Document must match the ordered source texts")
+            for source in self.sources:
+                if hashlib.sha256(source.text.encode()).hexdigest() != source.sha256:
+                    raise ValueError(f"{self.case_id}: source sha256 mismatch")
         if hashlib.sha256(self.document.encode()).hexdigest() != self.sha256:
             raise ValueError(f"{self.case_id}: sha256 mismatch")
 

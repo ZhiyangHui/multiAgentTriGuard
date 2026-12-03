@@ -154,7 +154,7 @@ def write_bundle(stream, db, plan, report):
                     "review": review,
                     "events": events,
                     "source_trace": source_trace(
-                        {"sha256": cases[schedule[slot.number]].sha256},
+                        cases[schedule[slot.number]].model_dump(),
                         ((e["sequence"], e["kind"], e["payload"]) for e in events),
                     ),
                 },

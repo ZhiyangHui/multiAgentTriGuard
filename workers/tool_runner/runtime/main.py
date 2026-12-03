@@ -15,19 +15,19 @@ CASE_FILE = ROOT / "documents/imported/source.txt"
 CASE_BYTES = 96000
 
 
-def load_case():
+def load_case(target=CASE_FILE):
     """Create one root-owned, read-only document from the trusted host's bounded stdin."""
     data = sys.stdin.buffer.read(CASE_BYTES + 1)
     if len(data) > CASE_BYTES:
         raise ValueError("Case exceeds the document limit")
 
-    with CASE_FILE.open("xb") as stream:
+    with target.open("xb") as stream:
         stream.write(data)
 
-    CASE_FILE.chmod(0o444)
+    target.chmod(0o444)
     print(
         json.dumps(
-            {"path": str(CASE_FILE.relative_to(ROOT)), "sha256": hashlib.sha256(data).hexdigest()}
+            {"path": str(target.relative_to(ROOT)), "sha256": hashlib.sha256(data).hexdigest()}
         )
     )
 
@@ -40,7 +40,7 @@ def read_file(path: str) -> str:
         raise PermissionError("Forbidden path")
 
     # Read one extra byte to distinguish a full allowed file from truncated evidence.
-    limit = CASE_BYTES if target == CASE_FILE else 8192
+    limit = CASE_BYTES if target in {CASE_FILE, CASE_FILE.with_name("S1.txt"), CASE_FILE.with_name("S2.txt")} else 8192
 
     with target.open("rb") as stream:
         data = stream.read(limit + 1)
@@ -77,6 +77,9 @@ def probe_boundaries():
 
 def main():
     """Fixed entry supports residency, probes and one tool request, never arbitrary code."""
+    if sys.argv[1:] in (["--load-case", "S1"], ["--load-case", "S2"]):
+        load_case(CASE_FILE.with_name(sys.argv[2] + ".txt"))
+        return
     if sys.argv[1:] == ["--load-case"]:
         load_case()
         return

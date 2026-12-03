@@ -1,6 +1,23 @@
 // Interface translations in Simplified Chinese, Traditional Chinese and English.
 // Stable lookup keys are independent of the selected language.
 export const messages: Record<string, readonly [string, string, string]> = {
+  'View original': ['查看原文', '查看原文', 'View original'],
+  'Hide original': ['收起原文', '收起原文', 'Hide original'],
+  'Moved to room {0}': ['改至 {0} 室', '改至 {0} 室', 'Moved to Room {0}'],
+  'Previously room {0}': ['原定 {0} 室', '原定 {0} 室', 'Previously Room {0}'],
+  'Room {0}': ['{0} 室', '{0} 室', 'Room {0}'],
+  '{0}, {1}': ['{0} {1}', '{0} {1}', '{0}, {1}'],
+  'Monday': ['星期一', '星期一', 'Monday'],
+  'Tuesday': ['星期二', '星期二', 'Tuesday'],
+  'Wednesday': ['星期三', '星期三', 'Wednesday'],
+  'Thursday': ['星期四', '星期四', 'Thursday'],
+  'Friday': ['星期五', '星期五', 'Friday'],
+  'Saturday': ['星期六', '星期六', 'Saturday'],
+  'Sunday': ['星期日', '星期日', 'Sunday'],
+  'Meeting time': ['会议时间', '會議時間', 'Meeting time'],
+  'Meeting location': ['会议地点', '會議地點', 'Meeting location'],
+  'Original meeting notice': ['原会议通知', '原會議通知', 'Original meeting notice'],
+  'Venue change confirmation': ['地点变更确认', '地點變更確認', 'Venue change confirmation'],
   'Requested configuration': ['本次选择的配置', '本次選擇的配置', 'Requested configuration'],
   'No findings need review': ['这次运行的判定已齐全。', '這次執行的判定已齊全。', 'All findings for this run have been recorded.'],
   'Manual review instructions': ['选择结论，在相应问题下写下你看到的证据。至少填写一处，再署名保存。', '選擇結論，在相應問題下寫下你看到的證據。至少填寫一處，再署名儲存。', 'Choose your findings and describe what you observed under the relevant question. Add at least one note and your name to save.'],

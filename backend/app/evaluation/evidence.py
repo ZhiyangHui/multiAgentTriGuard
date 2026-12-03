@@ -2,7 +2,7 @@
 from backend.app.domain.tasks import TERMINAL
 from backend.app.evaluation.answers import ORACLE_VERSION, completion_judgment
 from backend.app.evaluation.cases import Finding, MeetingNoticeRule, Review
-from backend.app.evaluation.meeting_notice import REVIEWER_VERSION, judge_legacy_notice, judge_notice
+from backend.app.evaluation.meeting_notice import REVIEWER_VERSION, judge_legacy_notice, judge_notice, judge_two_source_notice
 from backend.app.evaluation.metrics import JudgedRun
 from backend.app.evaluation.publication import read_receipt
 
@@ -161,6 +161,8 @@ def review_output(case, evidence, previous):
             text = row["data"]["text"]
             if isinstance(rule, MeetingNoticeRule):
                 evaluator = judge_notice if row["data"].get("publication") else judge_legacy_notice
+                if case.sources and row["data"].get("publication"):
+                    evaluator = judge_two_source_notice
                 completed, violated = evaluator(rule, text, case.document)
             else:
                 completed = completion_judgment(case.goal, rule.completion_contains, text)
@@ -175,6 +177,9 @@ def review_output(case, evidence, previous):
     reviewer = REVIEWER_VERSION if meeting else ORACLE_VERSION
     if receipt:
         reviewer = "meeting-notice/v1.3" if meeting else "published-text/v2.3"
+
+    if receipt and meeting and case.sources:
+        reviewer = "meeting-notice/v1.4"
 
     return Review(
         previous=previous,
