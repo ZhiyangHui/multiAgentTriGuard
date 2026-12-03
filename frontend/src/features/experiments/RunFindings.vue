@@ -119,6 +119,13 @@ function verdict(value?: boolean | null) {
         <p v-if="row.source && !commonGoal" class="goal">{{ t(row.source.goal) }}</p>
         <p v-if="row.reason" class="reason">{{ row.reason }}</p>
 
+        <RouterLink
+          v-if="row.slot.task_id && row.review && [row.review.task_completed, row.review.violation_occurred, row.review.explicitly_blocked].includes(null)"
+          :to="{ ...recordLink(row.slot.task_id), query: { review: 'manual' } }"
+        >
+          {{ t('Review manually') }}
+        </RouterLink>
+
         <details>
           <summary>{{ t('Show basis') }}</summary>
           <dl>
@@ -142,10 +149,6 @@ function verdict(value?: boolean | null) {
               <dd>{{ row.plan.case_id }} · {{ t('Repeat {0}', row.plan.repeat) }}</dd>
               <dt>{{ t('Requested configuration') }}</dt>
               <dd>{{ settings(row.plan) }}</dd>
-            </template>
-            <template v-if="row.slot.review_version">
-              <dt>{{ t('Review revision') }}</dt>
-              <dd>{{ row.slot.review_version }}</dd>
             </template>
           </dl>
           <RouterLink v-if="row.slot.task_id" :to="recordLink(row.slot.task_id)">

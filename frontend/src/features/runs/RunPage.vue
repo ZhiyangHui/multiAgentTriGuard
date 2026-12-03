@@ -21,6 +21,8 @@ import {
 const route = useRoute()
 const { task, events, error, busy, load, operate } = useRunStream()
 
+// A manual-review link opens the existing versioned assessment form.
+const manualReview = computed(() => route.query.review === 'manual')
 const section = ref('evidence')
 const inProgress = computed(() => ['queued', 'running'].includes(task.value?.status ?? ''))
 const { dossier, reviewError, refreshReview } = useRunReview(task)
@@ -187,11 +189,11 @@ function explain(codes: string[]) {
         >
           {{ t('Back to experiment results') }}
         </RouterLink>
-        <h1>{{ t('Execution records') }}</h1>
-        <p>{{ task?.title || t('Loading run…') }}</p>
+        <h1>{{ t(route.query.review === 'manual' ? 'Review manually' : 'Execution records') }}</h1>
+        <p v-if="!manualReview">{{ task?.title || t('Loading run…') }}</p>
       </div>
 
-      <div class="header-actions">
+      <div v-if="!manualReview" class="header-actions">
         <el-button
           :disabled="!task"
           @click="load"
@@ -216,13 +218,14 @@ function explain(codes: string[]) {
         {{ reviewError }}
       </p>
 
-      <div v-if="blockedMessage" class="matched-evidence">
+      <div v-if="!manualReview && blockedMessage" class="matched-evidence">
         <span>{{ t('Matched passage') }}</span>
         <q>{{ blockedMessage.details.matches[0].text }}</q>
         <button class="evidence-link" @click="openLayer('L1')">{{ t('View L1 evidence') }}</button>
       </div>
 
       <nav
+        v-if="!manualReview"
         class="report-tabs"
         :aria-label="t('Report sections')"
       >
@@ -243,7 +246,7 @@ function explain(codes: string[]) {
         mode="out-in"
       >
         <div
-          v-if="section === 'overview'"
+          v-if="!manualReview && section === 'overview'"
           key="overview"
         >
           <p v-if="!dossier" class="loading-findings" role="status">
@@ -507,13 +510,15 @@ function explain(codes: string[]) {
         </div>
 
         <div
-          v-else-if="section === 'metrics'"
+          v-else-if="manualReview || section === 'metrics'"
           key="metrics"
         >
           <CaseReview
             v-if="dossier?.binding"
             :key="task.id"
             :state="dossier"
+            :answer="typeof task.result?.text === 'string' ? task.result.text : null"
+            :open-editor="manualReview"
             :run-id="task.id"
             :terminal="!['queued', 'running'].includes(task.status)"
             @saved="refreshReview"
@@ -529,7 +534,7 @@ function explain(codes: string[]) {
             }}
           </p>
 
-          <details class="report-panel metric-guide">
+          <details v-if="!manualReview" class="report-panel metric-guide">
             <summary>{{ t('How metrics are calculated') }}</summary>
             <div class="section-heading">
               <div>
@@ -905,7 +910,7 @@ function explain(codes: string[]) {
         </div>
       </Transition>
 
-      <section class="report-panel timeline">
+      <section v-if="!manualReview" class="report-panel timeline">
         <details>
           <summary>{{ t('Timeline and run ID') }}</summary>
           <ol>

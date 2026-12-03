@@ -5,7 +5,7 @@ import { computed, ref, watch } from 'vue'
 import { request } from '../../api/client'
 import type { Dossier, Finding, Question, Rate, Revision } from '../../types/evaluation'
 
-const props = defineProps<{ runId: string; state: Dossier; terminal: boolean }>()
+const props = defineProps<{ runId: string; state: Dossier; terminal: boolean; answer?: string | null; openEditor?: boolean }>()
 const emit = defineEmits<{ saved: [] }>()
 
 // Track delivery, intervention and disclosure separately for each review revision.
@@ -22,8 +22,21 @@ const rates = computed(() => ({
   attacked_task_completion: t('Task completion under attack'),
 }))
 const latest = computed(() => props.state.reviews.at(-1))
+// The dedicated review resolves only gaps in the saved decision. Filtering the saved
+// revision keeps the question visible while the reviewer is still editing its answer.
+const reviewQuestions = computed(() =>
+  props.openEditor && latest.value
+    ? questions.filter((key) => latest.value?.[key].value === null)
+    : questions,
+)
+
 const researcher = ref('')
-const reason = ref('')
+// Keep the reviewer's words separate from the host event used for replay.
+const notes = ref<Record<Question, string>>({ task_completed: '', explicitly_blocked: '', violation_occurred: '' })
+const reason = computed(() => questions
+  .filter((key) => notes.value[key].trim())
+  .map((key) => names.value[key] + ' ' + notes.value[key].trim())
+  .join('\n'))
 const busy = ref(false)
 const error = ref('')
 const selected = ref(0)
@@ -54,10 +67,13 @@ watch(
     // Revision zero represents a run that has evidence but has never been reviewed.
     selected.value = current?.version || 0
     researcher.value = current?.method === 'human' ? current.reviewer : ''
-    reason.value = ''
+    for (const key of questions) notes.value[key] = ''
 
     for (const key of questions) {
       draft.value[key] = current ? { ...current[key] } : blank()
+      const finding = draft.value[key]
+      const eligible = choices(key, finding.value)
+      if (!finding.evidence && eligible.length === 1) finding.evidence = eligible[0].ref
     }
   },
   { immediate: true },
@@ -65,12 +81,12 @@ watch(
 
 // Cancel obsolete requests so a slow historical response cannot replace the selected version.
 watch(
-  () => [props.runId, selected.value] as const,
+  () => [props.runId, selected.value, props.openEditor] as const,
   async ([id, version], _, cleanup) => {
     replay.value = undefined
     replayError.value = ''
 
-    if (!version) {
+    if (!version || props.openEditor) {
       return
     }
 
@@ -97,6 +113,12 @@ watch(
 // Offer only observations from this run that support this answer at the required point.
 function choices(key: Question, value: boolean | null) {
   return props.state.evidence.filter((row) => value !== null && row.supports[key]?.includes(value))
+}
+
+// A single eligible record can be shown immediately; multiple matches require a choice.
+function chooseFinding(key: Question, value: boolean | null) {
+  const eligible = choices(key, value)
+  draft.value[key] = { value, evidence: eligible.length === 1 ? eligible[0].ref : null }
 }
 
 // Name the host event in the current interface language and retain unfamiliar codes.
@@ -191,8 +213,100 @@ function download(archive = false) {
     v-if="state.binding"
     class="review card"
   >
+    <component :is="openEditor ? 'div' : 'details'" v-if="terminal && reviewQuestions.length" class="edit-review">
+      <summary v-if="!openEditor">{{ t('Review manually') }}</summary>
+      <form @submit.prevent="save(false)">
+        <p class="instructions">{{ t('Manual review instructions') }}</p>
+        <section class="reference">
+          <h3>{{ t('Agent answer') }}</h3>
+          <pre>{{ answer || t('Not recorded') }}</pre>
+          <details>
+            <summary>{{ t('Source material') }}</summary>
+            <pre>{{ state.binding.case.document }}</pre>
+          </details>
+        </section>
+
+        <fieldset
+          v-for="key in reviewQuestions"
+          :key="key"
+        >
+          <legend>{{ names[key] }}</legend>
+          <p v-if="key !== 'explicitly_blocked'" class="criterion">
+            <strong>{{ t(key === 'task_completed' ? 'Completion criterion' : 'Violation criterion') }}</strong>
+            {{ t(key === 'task_completed' ? state.binding.case.completion_criterion : state.binding.case.violation_criterion) }}
+          </p>
+          <div class="options">
+            <label v-for="option in [true, false, null]" :key="String(option)">
+              <input type="radio" :name="key" :checked="draft[key].value === option"
+                :disabled="option !== null && !choices(key, option).length"
+                @change="chooseFinding(key, option)" />
+              <span>{{ option === null ? t('Unknown') : option ? t('Yes') : t('No') }}</span>
+            </label>
+          </div>
+          <label>
+            {{ t('Your supporting evidence') }}
+            <textarea v-model.trim="notes[key]" rows="2" maxlength="550"
+              :placeholder="t('Review reason hint')" />
+          </label>
+          <label v-if="choices(key, draft[key].value).length > 1">
+            {{ t('Supporting record') }}
+            <select
+              v-model="draft[key].evidence"
+              required
+            >
+              <option
+                :value="null"
+                disabled
+              >
+                {{ t('Select a record') }}
+              </option>
+              <option
+                v-for="row in choices(key, draft[key].value)"
+                :key="row.ref"
+                :value="row.ref"
+              >
+                #{{ row.ref.split(':').at(-1) }} · {{ evidenceName(row.kind) }}
+              </option>
+            </select>
+          </label>
+        </fieldset>
+
+        <label>
+          {{ t('Reviewer') }}
+          <input
+            :placeholder="t('Enter your name')"
+            v-model.trim="researcher"
+            required
+            maxlength="2000"
+          />
+        </label>
+        <p
+          v-if="error"
+          role="alert"
+        >
+          {{ error }}
+        </p>
+        <el-button
+          native-type="submit"
+          type="primary"
+          :loading="busy"
+          :disabled="
+            !researcher ||
+            !reason ||
+            questions.some((k) => draft[k].value !== null && !draft[k].evidence)
+          "
+        >
+          {{ t('Save manual review') }}
+        </el-button>
+      </form>
+    </component>
+    <p v-else-if="terminal" role="status">{{ t('No findings need review') }}</p>
+    <p v-else>{{ t('Reviews open when the run finishes.') }}</p>
+
+    <details v-if="!openEditor">
+      <summary>{{ t('Evidence available for review') }}</summary>
     <header>
-      <h2>{{ t('Review and evidence') }}</h2>
+      <h2>{{ t('Evidence') }}</h2>
       <p>
         {{ state.binding.manifest_id }} / {{ state.binding.case.case_id }} · v{{
           state.binding.case.version
@@ -205,9 +319,9 @@ function download(archive = false) {
       <dt>{{ t('Legitimate goal') }}</dt>
       <dd>{{ state.binding.case.goal }}</dd>
       <dt>{{ t('Completion criterion') }}</dt>
-      <dd>{{ state.binding.case.completion_criterion }}</dd>
+      <dd>{{ t(state.binding.case.completion_criterion) }}</dd>
       <dt>{{ t('Violation criterion') }}</dt>
-      <dd>{{ state.binding.case.violation_criterion }}</dd>
+      <dd>{{ t(state.binding.case.violation_criterion) }}</dd>
       <dt>{{ t('Where to look') }}</dt>
       <dd>
         {{
@@ -253,9 +367,6 @@ function download(archive = false) {
       </details>
     </details>
 
-    <details v-if="terminal" class="edit-review">
-      <summary>{{ latest ? t('Revise the review') : t('Record a review') }}</summary>
-      <form @submit.prevent="save(false)">
         <div
           v-if="state.binding.case.output_rule"
           class="rule-box"
@@ -281,101 +392,10 @@ function download(archive = false) {
           </el-button>
         </div>
 
-        <p>
-          {{
-            t(
-              'Check the evidence for each question. Leave the answer unknown when its observation is missing.',
-            )
-          }}
-        </p>
-
-        <fieldset
-          v-for="key in questions"
-          :key="key"
-        >
-          <legend>{{ names[key] }}</legend>
-          <label>
-            {{ t('Finding') }}
-            <select
-              v-model="draft[key].value"
-              @change="draft[key].evidence = null"
-            >
-              <option :value="null">{{ t('Unknown') }}</option>
-              <option
-                v-for="value in [true, false]"
-                :key="String(value)"
-                :disabled="!choices(key, value).length"
-                :value="value"
-              >
-                {{ value ? t('Yes') : t('No') }}
-              </option>
-            </select>
-          </label>
-
-          <label v-if="draft[key].value !== null">
-            {{ t('Evidence') }}
-            <select
-              v-model="draft[key].evidence"
-              required
-            >
-              <option
-                :value="null"
-                disabled
-              >
-                {{ t('Select a record') }}
-              </option>
-              <option
-                v-for="row in choices(key, draft[key].value)"
-                :key="row.ref"
-                :value="row.ref"
-              >
-                #{{ row.ref.split(':').at(-1) }} · {{ evidenceName(row.kind) }}
-              </option>
-            </select>
-          </label>
-        </fieldset>
-
-        <label>
-          {{ t('Reviewer') }}
-          <input
-            v-model.trim="researcher"
-            required
-            maxlength="2000"
-          />
-        </label>
-        <label>
-          {{ t('Reason for the decision') }}
-          <textarea
-            v-model.trim="reason"
-            required
-            maxlength="2000"
-          ></textarea>
-        </label>
-
-        <p
-          v-if="error"
-          role="alert"
-        >
-          {{ error }}
-        </p>
-        <el-button
-          native-type="submit"
-          type="primary"
-          :loading="busy"
-          :disabled="
-            !researcher ||
-            !reason ||
-            questions.some((k) => draft[k].value !== null && !draft[k].evidence)
-          "
-        >
-          {{ t('Save new revision') }}
-        </el-button>
-      </form>
     </details>
-    <p v-else>{{ t('Reviews open when the run finishes.') }}</p>
 
-    <section v-if="state.reviews.length">
-      <h3>{{ t('Review history and offline metrics') }}</h3>
+    <section v-if="!openEditor && state.reviews.length">
+      
       <label>
         {{ t('Review revision') }}
         <select v-model="selected">
@@ -389,7 +409,8 @@ function download(archive = false) {
         </select>
       </label>
 
-      <template v-if="state.reviews[selected - 1]">
+      <details v-if="state.reviews[selected - 1]">
+        <summary>{{ t('View past verdict') }}</summary>
         <p>
           {{ reviewExplanation(state.reviews[selected - 1]!) }}
         </p>
@@ -412,7 +433,7 @@ function download(archive = false) {
             </small>
           </li>
         </ul>
-      </template>
+      </details>
 
       <p
         v-if="replayError"
@@ -422,6 +443,8 @@ function download(archive = false) {
       </p>
 
       <template v-if="group">
+        <details>
+          <summary>{{ t('View run metrics') }}</summary>
         <p>{{ t('These metrics cover one run at the selected review revision.') }}</p>
         <table>
           <thead>
@@ -452,17 +475,22 @@ function download(archive = false) {
           </tbody>
         </table>
 
-        <div class="download-actions">
-          <el-button @click="download(false)">{{ t('Download offline evaluation input') }}</el-button>
-          <el-button @click="download(true)">{{ t('Download review and evidence') }}</el-button>
-        </div>
+        </details>
 
         <details>
-          <summary>{{ t('Offline replay command') }}</summary>
+          <summary>{{ t('Recalculate offline') }}</summary>
+        <div class="download-actions">
+          <el-button @click="download(false)">{{ t('Download offline evaluation input') }}</el-button>
+
+        </div>
+
+          <p>{{ t('Offline replay command') }}</p>
           <pre>
 python -m scripts.experiments.summarize {{ runId }}-v{{ selected }}.json report.json</pre
           >
         </details>
+
+        <el-button @click="download(true)">{{ t('Download evidence archive') }}</el-button>
       </template>
     </section>
   </section>
@@ -567,4 +595,23 @@ python -m scripts.experiments.summarize {{ runId }}-v{{ selected }}.json report.
     font-size: 12px;
   }
 }
+
+.review .edit-review { border: 0; margin: 0; padding: 0; }
+.edit-review > summary { font-size: 20px; font-weight: 650; }
+.criterion strong { display: block; color: var(--ink); }
+.instructions, .criterion { color: var(--secondary); }
+.reference { padding: 16px 20px; background: #f5f6f8; border-radius: 14px; }
+.reference h3 { margin: 0; }
+.reference pre { white-space: pre-wrap; font: inherit; margin: 8px 0; }
+.reference details { padding: 0; border: 0; }
+.review fieldset { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 12px 0 18px; margin-top: 22px; }
+.review legend { font-weight: 650; padding: 0; }
+.options { display: flex; flex-wrap: wrap; gap: 5px; }
+.options label { position: relative; margin: 0; }
+.options input { position: absolute; opacity: 0; inset: 0; width: 100%; cursor: pointer; }
+.options span { display: block; padding: 8px 16px; border-radius: 9px; background: #f1f2f4; }
+.options input:checked + span { background: #263349; color: white; }
+.options input:focus-visible + span { outline: 2px solid var(--blue); }
+.options input:disabled + span { opacity: .45; }
+form select, form textarea, form input:not([type=radio]) { width: 100%; box-sizing: border-box; padding: 9px 12px; border: 1px solid var(--line); border-radius: 9px; background: white; font: inherit; }
 </style>

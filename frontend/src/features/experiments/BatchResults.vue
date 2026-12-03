@@ -454,7 +454,6 @@ onBeforeUnmount(() => {
       :name="name"
       :model="model"
       :extra-records="extraRecords"
-      :title="report.manifest?.cases.length === 1 ? report.manifest.cases[0].goal : undefined"
       :groups="outcomes"
     >
       <template #overview>
