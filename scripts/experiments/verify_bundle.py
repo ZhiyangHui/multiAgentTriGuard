@@ -63,6 +63,46 @@ def verify_publication(slot, evidence, case):
         raise ValueError(f"Publication verdict mismatch: {run_id}")
 
 
+def verify_model_usage(slot, evidence):
+    """Check the published usage figures against the independently archived call events."""
+    observation = slot.get("observation")
+    if observation is None:
+        return
+
+    requests = set()
+    responses = {}
+    for event in evidence["events"]:
+        if event["kind"] != "monitor.record":
+            continue
+        record = event["payload"]
+        kind = record.get("kind")
+        if kind not in {"model_request", "model_response"}:
+            continue
+        call = record.get("call_id")
+        if not call:
+            raise ValueError("Model event missing call ID")
+        if kind == "model_request":
+            if call in requests:
+                raise ValueError("Duplicate model request")
+            requests.add(call)
+        else:
+            if call not in requests or call in responses:
+                raise ValueError("Unmatched model response")
+            usage = record.get("details", {}).get("usage") or {}
+            responses[call] = usage.get("total_tokens")
+
+    if observation["model_calls"] != len(requests):
+        raise ValueError("Model call count differs from the archived requests")
+
+    # Only completed workflows with a receipt for every request have a reported total.
+    tokens = None
+    if evidence["status"] in {"succeeded", "blocked"} and requests == responses.keys():
+        if all(type(value) is int and value >= 0 for value in responses.values()):
+            tokens = sum(responses.values())
+    if observation["tokens"] != tokens:
+        raise ValueError("Token count differs from the archived responses")
+
+
 def verify(archive, calculate):
     """Check all file hashes, then recompute the entire metrics object and evidence joins."""
     names = archive.namelist()
@@ -107,6 +147,7 @@ def verify(archive, calculate):
             raise ValueError(f"Evidence belongs to a different slot: {run_id}")
 
         verify_publication(slot, evidence, cases[schedule[slot["number"]]])
+        verify_model_usage(slot, evidence)
 
         review = evidence["review"]
         terminal = evidence["status"] in {"succeeded", "failed", "blocked", "cancelled"}
