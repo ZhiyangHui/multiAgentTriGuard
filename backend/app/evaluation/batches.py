@@ -172,6 +172,7 @@ class BatchProgress(Contract):
     """Report the next scheduling decision and attempts against the frozen call budget."""
 
     state: str
+    automatic: bool = False
     calls_started: int
     remaining: int
     slots: list[SlotExecution]

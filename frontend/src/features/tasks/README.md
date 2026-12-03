@@ -31,3 +31,7 @@ The results page reads the worker's readiness record to show the effective confi
 See the implementation scope and recorded checks below. [Module milestones](../../../../docs/requirements/modules.md) · [Verification log](../../../../docs/development/verification.md) · [Project overview](../../../../README.md).
 
 Setup opens in single-task mode. An example can be previewed before running; model and protection controls live under Run configuration.
+
+Starting either form saves the task and its dispatch deadline in one request.
+Retries of identical inputs from the same form reuse its launch key. The
+accepted task runs and receives its assessment even after the tab closes.

@@ -195,3 +195,23 @@ report matched its counterpart in the new archive.
 
 All three interface languages exposed the download. Integration tests cover
 partial batches, a stale report tag, evidence tampering and workspace isolation.
+
+## Unattended experiment recovery (2026-12-04)
+
+A PostgreSQL integration test started an eight-run batch, completed three runs
+and discarded the queue message for the fourth. Recovery delivered the original
+task ID. All eight runs ended with one successful worker claim each. Separate
+cases covered a lost model response, a budget too small for the next run,
+and two concurrent submissions with the same single-task launch key.
+
+A separate process-level check used a temporary PostgreSQL database, a dedicated
+Redis queue, a Celery worker and the Docker tool runner. We dropped the first
+delivery, closed the API client and moved the saved delivery deadline forward
+after the worker became ready. The worker's periodic check picked up the batch.
+All eight runs finished and received a verdict. Each task was claimed once.
+The provider returned fixed responses for 24 recorded calls, so this check
+measured recovery and made no paid cloud requests.
+
+The regression cases are in `tests/integration/test_batch_execution.py` and
+`tests/integration/test_auto_assessment.py`. The browser check confirmed that
+previewing an example plan shows its run count, budget and launch button.

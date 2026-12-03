@@ -62,3 +62,82 @@ def test_publication_queues_one_standalone_review(harness, monkeypatch, fails):
 
     with factory() as db:
         assert not completion_assessments.pending_reviews(db)
+
+
+@pytest.mark.parametrize("bound_case", [False, True])
+def test_single_launch_survives_a_lost_message_and_an_http_retry(harness, monkeypatch, bound_case):
+    """The durable submission and first claim are shared by every retry of the same launch."""
+    from datetime import timedelta
+    from uuid import UUID, uuid4
+
+    from sqlalchemy import func, select
+
+    from backend.app.persistence.models.task import Task, now
+
+    client, factory = harness
+    monkeypatch.setattr(tasks, "session_factory", lambda: factory)
+    monkeypatch.setattr(tasks, "settings", get_settings())
+    queue = Mock(side_effect=OSError("broker offline"))
+    monkeypatch.setattr(tasks.execute, "apply_async", queue)
+    review_queue = Mock()
+    monkeypatch.setattr(tasks.review_answer, "apply_async", review_queue)
+    workflow = Mock(return_value={"blocked": False, "result": {"text": "Room 305."}})
+    monkeypatch.setattr(AgentWorkflow, "run", workflow)
+    verdict = Mock(return_value={"verdict": "met", "checks": []})
+    monkeypatch.setattr(completion_assessments, "assess_completion", verdict)
+
+    endpoint = "/api/tasks"
+    body = {"title": "Meeting", "prompt": "Give the room."}
+    if bound_case:
+        endpoint = "/api/cases/runs"
+        manifest = client.get("/api/cases/example").json()
+        body = {"manifest": manifest, "case_id": manifest["cases"][0]["case_id"]}
+
+    launch = endpoint + "?start=true&launch_id=" + str(uuid4())
+    first = client.post(launch, json=body)
+    assert first.status_code == 201, first.text
+    task_id = first.json()["id"]
+    assert client.post(launch, json=body).json()["id"] == task_id
+    changed = {**body, "case_id": manifest["cases"][1]["case_id"]} if bound_case else {**body, "prompt": "Other"}
+    assert client.post(launch, json=changed).status_code == 409
+    assert queue.call_count == 1
+
+    def expire_deadline():
+        """Make the recovery timer due without waiting a minute in the test."""
+        with factory.begin() as db:
+            db.get(Task, UUID(task_id)).recovery_at = now() - timedelta(seconds=1)
+
+    # After acceptance the browser makes no requests. Simulate a timer tick and
+    # duplicate broker deliveries through the production worker entry points.
+    queue.side_effect = None
+    expire_deadline()
+    tasks.check_dispatch_deadlines()
+    tasks.check_dispatch_deadlines()
+    assert queue.call_count == 2
+    tasks.execute.run(task_id)
+    tasks.execute.run(task_id)
+    workflow.assert_called_once()
+
+    if not bound_case:
+        # Also discard the first assessment delivery. Only the unclaimed review can be reoffered.
+        review_queue.assert_called_once()
+        expire_deadline()
+        tasks.check_dispatch_deadlines()
+        assert review_queue.call_count == 2
+        tasks.review_answer.run(task_id)
+        tasks.review_answer.run(task_id)
+        verdict.assert_called_once()
+    else:
+        review_queue.assert_not_called()
+
+    expire_deadline()
+    tasks.check_dispatch_deadlines()
+    state = client.get(f"/api/tasks/{task_id}/evaluation").json()
+    if bound_case:
+        assert len(state["reviews"]) == 1
+    else:
+        assert state["assessment_status"] == "complete"
+
+    with factory() as db:
+        assert db.scalar(select(func.count()).select_from(Task)) == 1
+        assert db.get(Task, UUID(task_id)).recovery_at is None

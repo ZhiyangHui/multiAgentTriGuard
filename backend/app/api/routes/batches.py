@@ -1,4 +1,5 @@
-# Preview and freeze batch plans without creating tasks or contacting the broker.
+# Preview frozen batch plans and admit work only on explicit start.
+import logging
 from functools import partial
 from tempfile import TemporaryFile
 from uuid import UUID
@@ -35,6 +36,8 @@ from backend.app.services.batch_execution import (
 )
 from backend.app.services.batch_report import build_report
 from backend.app.services.reproduction import snapshot_tag, write_bundle
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/batches", tags=["batch plans"], route_class=CaseRoute)
 
@@ -109,7 +112,9 @@ def get_plan(plan_id: UUID, identity=Depends(owner), db=Depends(session)):
 
 
 @router.put("/{plan_id}", response_model=SavedPlan)
-def freeze_plan(plan_id: UUID, body: Confirmation, identity=Depends(owner), db=Depends(session)):
+def freeze_plan(
+    plan_id: UUID, body: Confirmation, identity=Depends(owner), db=Depends(session), start: bool = False,
+):
     """Commit all revision bindings and the plan atomically; repeated saves reuse the same ID."""
     existing = db.get(BatchPlan, plan_id)
 
@@ -143,7 +148,16 @@ def freeze_plan(plan_id: UUID, body: Confirmation, identity=Depends(owner), db=D
     if not (same_preview and same_inputs):
         raise HTTPException(409, "Batch plan ID already used")
 
-    db.commit()
+    if start:
+        # Freeze the plan and reserve its first task in the same transaction. By the
+        # time broker I/O begins, recovery owns the run even if the browser disconnects.
+        try:
+            dispatch_next(db, plan_id, identity, first_only=True)
+        except ConnectionError:
+            logger.warning("First delivery deferred for batch %s", plan_id)
+    else:
+        db.commit()
+
     return result
 
 

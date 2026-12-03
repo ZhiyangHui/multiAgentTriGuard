@@ -1,4 +1,4 @@
-<!-- Preview slot assignments before saving a reusable, read-only batch plan. -->
+<!-- Preview a batch before launching its frozen schedule in the background. -->
 <script setup lang="ts">
 import { computed, ref, watch, onBeforeUnmount, toRef } from 'vue'
 import { resultLocation, useRecordLink } from '../../app/experimentRoutes'
@@ -176,7 +176,7 @@ watch(
   { immediate: true },
 )
 
-// Confirm using the server fingerprint. Keep the retry key if a save response is lost.
+// Confirm the preview and start once, even if the browser loses the first response.
 async function submitPlan() {
   if (busy.value || !canPreview.value || !props.manifest) {
     return
@@ -189,7 +189,7 @@ async function submitPlan() {
   try {
     // The server checks the fingerprint before binding case revisions to this plan ID.
     if (previewResponse.value) {
-      await request('/batches/' + planIdForSave, {
+      await request('/batches/' + planIdForSave + '?start=true', {
         method: 'PUT',
         body: JSON.stringify({ plan: input.value, fingerprint: previewResponse.value.fingerprint }),
       })
@@ -239,7 +239,7 @@ function refreshPreview() {
       v-if="!planId"
       class="muted"
     >
-      {{ t('Compare all cases across the selected policies. Saving a plan makes no model calls.') }}
+      {{ t('Preview the schedule before starting the batch.') }}
     </p>
 
     <form
@@ -247,7 +247,7 @@ function refreshPreview() {
       @submit.prevent="submitPlan"
     >
       <fieldset :disabled="busy">
-        <legend>{{ t('Saved batch plan') }}</legend>
+        <legend>{{ t('Batch settings') }}</legend>
         <label>
           <input
             v-model="compareLayers"
@@ -313,7 +313,7 @@ function refreshPreview() {
         class="primary-action"
         :disabled="!canPreview || busy"
       >
-        {{ t(previewResponse ? 'Save this plan' : 'Preview batch') }}
+        {{ t(previewResponse ? 'Start batch' : 'Preview batch') }}
       </button>
       <button
         v-if="previewResponse"
@@ -389,16 +389,15 @@ function refreshPreview() {
               · {{ slot.recovery_reason ? t(slot.recovery_reason) : t('Needs evidence review') }}
             </li>
           </ul>
-          <p v-if="progress.state === 'needs_review'">{{ t('Interrupted run recovery hint') }}</p>
 
           <p v-if="progress.state === 'budget_paused'">
             {{ t('Paused: the remaining budget cannot cover the next run.') }}
           </p>
           <p
-            v-else-if="progress.state === 'running'"
+            v-else-if="progress.automatic || progress.state === 'running'"
             role="status"
           >
-            {{ t('A run is active. The worker will continue with the next case.') }}
+            {{ t('The batch runs in the background. You can close this page.') }}
           </p>
           <button
             v-else-if="progress.state !== 'finished'"

@@ -81,9 +81,9 @@ Bookmark the resulting batch URL to reopen the same snapshot after a restart.
 A repeated save with the same ID and fingerprint is idempotent. Settings or input
 changes require a fresh preview.
 
-On the saved page, select **Start batch** to admit the first slot. Each worker
+After preview, select **Start batch** to freeze the plan and admit the first slot. Each worker
 completion admits the next slot that fits the remaining budget. Open a slot's
-status to see its task, original inputs and evidence. **Resume batch** reuses an
+status to see its task, original inputs and evidence. The worker reuses the
 unclaimed task after an interrupted delivery. A terminal slot with an unanswered
 model request remains available for review and is never submitted again.
 

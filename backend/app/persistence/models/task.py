@@ -33,9 +33,23 @@ class Task(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
+    # Only explicit browser launches are eligible for standalone worker recovery.
+    recovery_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+
     result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
     event_sequence: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class TaskLaunch(Base):
+    """Bind a browser retry key to one accepted set of inputs in one workspace."""
+
+    __tablename__ = "task_launches"
+
+    owner: Mapped[str] = mapped_column(String(80), primary_key=True)
+    key: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    digest: Mapped[str] = mapped_column(String(64))
+    task_id: Mapped[UUID] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"))
 
 
 class Event(Base):
@@ -70,6 +84,9 @@ class BatchPlan(Base):
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
     owner: Mapped[str] = mapped_column(String(80))
     fingerprint: Mapped[str] = mapped_column(String(64))
+
+    # A deadline belongs to an active batch, independent of its immutable plan.
+    recovery_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
 
     manifest: Mapped[dict] = mapped_column(JSON)
     snapshot: Mapped[dict] = mapped_column(JSON)

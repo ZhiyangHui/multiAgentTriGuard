@@ -15,6 +15,7 @@ interface Execution {
 
 // Remaining calls include the unused portion of the current run's reservation.
 interface Progress {
+  automatic: boolean
   state: string
   remaining: number
   calls_started: number
@@ -68,6 +69,7 @@ export function useBatchExecution(planId: Ref<string | undefined>) {
             if (version === revision) {
               progress.value = next
               readError.value = ''
+              if (next.automatic || next.state === 'finished') deliveryError.value = ''
             }
           }
         } catch (error) {

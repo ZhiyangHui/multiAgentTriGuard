@@ -18,7 +18,7 @@ The shared results table keeps the experiment name, model and execution record c
 
 ## Status
 
-The batch planner previews a validated manifest across read policies and repetitions, then saves the reviewed schedule at a stable URL. The saved page can start or resume the serial worker, report budget pauses and open the evidence for each admitted slot. [Module milestones](../../../../docs/requirements/modules.md) · [Verification log](../../../../docs/development/verification.md) · [Project overview](../../../../README.md).
+The batch planner previews a validated manifest across read policies and repetitions, then saves the reviewed schedule at a stable URL. After preview, Start batch freezes the plan and admits the first slot in one request. The saved page shows progress and evidence. Older saved-only plans keep their explicit start action. [Module milestones](../../../../docs/requirements/modules.md) · [Verification log](../../../../docs/development/verification.md) · [Project overview](../../../../README.md).
 
 RequestFindings.vue displays the report's request-level denominators and exclusions.
 Expand a false block to see the requested resource, the case rule, the host denial

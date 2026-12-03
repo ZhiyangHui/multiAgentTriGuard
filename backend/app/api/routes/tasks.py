@@ -1,4 +1,4 @@
-# Expose task lifecycle operations and keep queue delivery separate from task creation.
+# Expose task lifecycle operations and accept durable experiment starts.
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -10,6 +10,7 @@ from backend.app.evaluation.profiles import requested_config
 from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.schemas.tasks import ExperimentTask, TaskCreate, TaskDetail, TaskView
 from backend.app.services.case_reviews import finish_task
+from backend.app.services.dispatch_recovery import LaunchConflict, start_task
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -24,8 +25,11 @@ def owned(repo, task_id, identity):
 
 
 @router.post("", response_model=TaskView, status_code=201)
-def create(data: ExperimentTask, identity=Depends(owner), db=Depends(session)):
-    """Persist the task and its initial event; dispatch is a separate user action."""
+def create(
+    data: ExperimentTask, identity=Depends(owner), db=Depends(session),
+    start: bool = False, launch_id: UUID | None = None,
+):
+    """Save task inputs and, when requested, take responsibility for dispatch."""
     try:
         config = requested_config(get_settings(), data.profile, data.layers, data.model)
     except ValueError as exc:
@@ -35,6 +39,13 @@ def create(data: ExperimentTask, identity=Depends(owner), db=Depends(session)):
     inputs = TaskCreate(**data.model_dump(exclude={"profile", "layers", "model", "assessment_language"}))
     task = repo.create(identity, inputs, assessment_language=data.assessment_language)
     repo.add_event(task, "run.configured", config)
+
+    if start:
+        try:
+            return start_task(db, task, launch_id, data)
+        except LaunchConflict as error:
+            raise HTTPException(409, str(error)) from error
+
     db.commit()
     return task
 

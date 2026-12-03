@@ -17,3 +17,6 @@ Review upgrades and rollback behavior. Avoid changing migration history already 
 ## Status
 
 See the implementation scope and recorded checks below. [Module milestones](../../docs/requirements/modules.md) · [Verification log](../../docs/development/verification.md) · [Project overview](../../README.md).
+
+Revision 0007 introduces nullable dispatch deadlines for tasks and batches,
+and workspace-scoped launch keys. Existing rows receive no deadline.

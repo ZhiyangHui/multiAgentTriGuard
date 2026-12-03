@@ -16,3 +16,9 @@ Return a traceable task ID for long runs and release the request handler.
 ## Status
 
 See the implementation scope and recorded checks below. [Module milestones](../../../../docs/requirements/modules.md) · [Verification log](../../../../docs/development/verification.md) · [Project overview](../../../../README.md).
+
+The task, case-run and batch-save endpoints accept an optional `start=true`.
+The default keeps save-only callers compatible. A start commits the execution
+intent before queue I/O. Task and case-run clients may pass a UUID `launch_id`
+on retries. Reusing it with different inputs returns HTTP 409. Batches use
+their plan ID and confirmed fingerprint as the retry key.

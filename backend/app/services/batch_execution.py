@@ -11,18 +11,23 @@ from backend.app.services.case_runs import bind_case
 
 # The worker has a 270-second hard time limit. Leave a margin for final persistence.
 STALE_AFTER = timedelta(minutes=5)
+# Allow a healthy broker to deliver first. A retry reuses the database task ID.
+DELIVERY_GRACE = timedelta(minutes=1)
 
 
 class PlanNotFound(LookupError):
     """The caller cannot access a frozen plan with the supplied identifier."""
 
 
-def owned_plan(db, plan_id, identity, *, lock=False):
+def owned_plan(db, plan_id, identity, *, lock=False, due_only=False):
     """Serialize admission on the plan row, including the first run of an older plan."""
     query = select(BatchPlan).where(BatchPlan.id == plan_id, BatchPlan.owner == identity)
 
+    if due_only:
+        # PostgreSQL rechecks the deadline when a competing writer releases the plan.
+        query = query.where(BatchPlan.recovery_at <= now())
     if lock:
-        query = query.with_for_update()
+        query = query.with_for_update().execution_options(populate_existing=True)
 
     return db.scalar(query)
 
@@ -94,6 +99,7 @@ def progress(plan, rows):
 
     return {
         "state": state,
+        "automatic": plan.recovery_at is not None,
         "calls_started": calls_started,
         "remaining": remaining,
         "slots": recorded,
@@ -117,6 +123,7 @@ def admission_state(plan, rows, remaining):
 
 def reserve_next(db, plan):
     """Reuse the unclaimed task or bind one new slot while holding the plan lock."""
+    plan.recovery_at = now() + DELIVERY_GRACE
     rows = execution_rows(db, plan)
     if rows:
         last = rows[-1]
@@ -140,6 +147,8 @@ def reserve_next(db, plan):
 
     remaining = plan.snapshot["call_budget"] - sum(row.calls_started for row in rows)
     if admission_state(plan, rows, remaining) != "ready":
+        # Finished and budget-paused batches have no further automatic work.
+        plan.recovery_at = None
         return None
 
     slot = plan.snapshot["slots"][len(rows)]
@@ -152,11 +161,18 @@ def reserve_next(db, plan):
     return task.id
 
 
-def dispatch_next(db, plan_id, identity):
+def dispatch_next(db, plan_id, identity, *, due_only=False, first_only=False):
     """Commit the reservation before broker I/O so a lost acknowledgement remains recoverable."""
-    plan = owned_plan(db, plan_id, identity, lock=True)
+    plan = owned_plan(db, plan_id, identity, lock=True, due_only=due_only)
+    if due_only and plan is None:
+        return
     if plan is None:
         raise PlanNotFound("Batch plan not found")
+
+    if first_only and db.scalar(select(BatchSlot.number).where(BatchSlot.plan_id == plan_id).limit(1)):
+        # A retry of the launch request must not send a second copy or advance a later slot.
+        db.commit()
+        return
 
     task_id = reserve_next(db, plan)
     db.commit()

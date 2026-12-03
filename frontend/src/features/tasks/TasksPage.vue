@@ -8,11 +8,12 @@ import RunAction from '../../components/RunAction.vue'
 import FileImport from '../../components/FileImport.vue'
 import CaseImport from './CaseImport.vue'
 import { request } from '../../api/client'
+import { createTaskLauncher } from '../../api/startExperiment'
 import ExperimentHistory from '../experiments/BatchLibrary.vue'
-import type { Task } from '../../types/tasks'
 import { parseTask, type ImportedTask } from './importTask'
 
 const router = useRouter()
+const startTask = createTaskLauncher('/tasks')
 const task = ref<ImportedTask | null>(null)
 const error = ref('')
 const busy = ref(false)
@@ -180,7 +181,7 @@ function choose(files: File[]) {
   error.value = t('Import one task at a time')
 }
 
-// Save then dispatch; retain a retryable run if dispatch fails.
+// The host owns execution once it has accepted this start request.
 async function execute() {
   if (!task.value || busy.value || unavailable.value) {
     return
@@ -190,24 +191,13 @@ async function execute() {
   error.value = ''
 
   try {
-    // Keep the saved ID even if queue delivery fails so the user can retry the same task.
-    const saved = await request<Task>('/tasks', {
-      method: 'POST',
-      body: JSON.stringify({
-        ...task.value,
-        assessment_language: locale.value,
-        model: selectedModel.value,
-        layers: selectedLayers.value,
-        profile: profile.value,
-      }),
+    const saved = await startTask({
+      ...task.value,
+      assessment_language: locale.value,
+      model: selectedModel.value,
+      layers: selectedLayers.value,
+      profile: profile.value,
     })
-
-    try {
-      await request(`/tasks/${saved.id}/dispatch`, { method: 'POST' })
-    } catch {
-      await router.push({ ...resultLocation('single', saved.id), query: { dispatch: 'failed' } })
-      return
-    }
 
     await router.push(resultLocation('single', saved.id))
   } catch (e) {

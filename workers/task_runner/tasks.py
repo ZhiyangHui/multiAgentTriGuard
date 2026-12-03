@@ -19,6 +19,7 @@ from backend.app.services.case_reviews import (
     recover_short_answers,
 )
 from backend.app.services.completion_assessments import QUEUED, pending_reviews, perform_assessment
+from backend.app.services.dispatch_recovery import recover_due
 from workers.task_runner.app import celery_app, settings
 
 logger = logging.getLogger(__name__)
@@ -31,6 +32,21 @@ def review_answer(task_id: str):
         task = db.scalar(select(Task).where(Task.id == UUID(task_id)).with_for_update())
         if task:
             perform_assessment(db, task, settings)
+
+
+def check_dispatch_deadlines():
+    """Keep the worker timer alive across temporary database outages."""
+    try:
+        recover_due(session_factory())
+    except Exception:
+        logger.exception("Could not read experiment dispatch deadlines")
+
+
+@worker_ready.connect
+def schedule_dispatch_checks(sender, **kwargs):
+    """Run recovery on the worker timer, including when the UI and API are closed."""
+    sender.timer.call_repeatedly(15, check_dispatch_deadlines)
+    check_dispatch_deadlines()
 
 
 @worker_ready.connect
@@ -51,7 +67,7 @@ def recover_reviews(**kwargs):
 
 @celery_app.task(name="triguard.execute")
 def execute(task_id: str):
-    """Claim and run a task without overwriting cancellation; hard-exit recovery is not yet implemented."""
+    """Claim once, persist the result, and let the host recover an expired claim."""
     identity = UUID(task_id)
     factory = session_factory()
 
@@ -284,4 +300,4 @@ def execute(task_id: str):
             with factory() as session:
                 dispatch_next(session, batch_id, owner)
         except ConnectionError:
-            logger.warning("Batch %s awaits queue delivery; resume from the plan page", batch_id)
+            logger.warning("Batch %s awaits automatic queue redelivery", batch_id)

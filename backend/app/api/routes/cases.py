@@ -27,6 +27,7 @@ from backend.app.schemas.tasks import TaskView
 from backend.app.services.case_reviews import append_review, dossier, ensure_initial_review
 from backend.app.services.case_runs import bind_case
 from backend.app.services.completion_assessments import DONE, AssessmentBusy, perform_assessment
+from backend.app.services.dispatch_recovery import LaunchConflict, start_task
 
 
 class CaseRoute(APIRoute):
@@ -111,8 +112,11 @@ def validate(manifest: Manifest, db=Depends(session)):
 
 
 @router.post("/cases/runs", response_model=TaskView, status_code=201)
-def create_run(data: Start, identity=Depends(owner), db=Depends(session)):
-    """Commit the case snapshot and queued task together before explicit dispatch."""
+def create_run(
+    data: Start, identity=Depends(owner), db=Depends(session),
+    start: bool = False, launch_id: UUID | None = None,
+):
+    """Freeze the case and optional start request in the same transaction."""
     manifest = data.manifest
     case = next((item for item in manifest.cases if item.case_id == data.case_id), None)
     if case is None:
@@ -128,6 +132,13 @@ def create_run(data: Start, identity=Depends(owner), db=Depends(session)):
 
     check_versions(db, manifest, register=True)
     task = bind_case(db, identity, manifest, case, config)
+
+    if start:
+        try:
+            return start_task(db, task, launch_id, data)
+        except LaunchConflict as error:
+            raise HTTPException(409, str(error)) from error
+
     db.commit()
     return task
 

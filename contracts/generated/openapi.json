@@ -134,6 +134,16 @@
               "format": "uuid",
               "title": "Plan Id"
             }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Start"
+            }
           }
         ],
         "requestBody": {
@@ -490,17 +500,46 @@
           "case evaluation"
         ],
         "summary": "Create Run",
-        "description": "Commit the case snapshot and queued task together before explicit dispatch.",
+        "description": "Freeze the case and optional start request in the same transaction.",
         "operationId": "create_run_api_cases_runs_post",
+        "parameters": [
+          {
+            "name": "start",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Start"
+            }
+          },
+          {
+            "name": "launch_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Launch Id"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/Start"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -867,46 +906,51 @@
       }
     },
     "/api/tasks": {
-      "get": {
-        "tags": [
-          "tasks"
-        ],
-        "summary": "Listing",
-        "description": "List recent tasks belonging to the authenticated identity.",
-        "operationId": "listing_api_tasks_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/TaskView"
-                  },
-                  "type": "array",
-                  "title": "Response Listing Api Tasks Get"
-                }
-              }
-            }
-          }
-        }
-      },
       "post": {
         "tags": [
           "tasks"
         ],
         "summary": "Create",
-        "description": "Persist the task and its initial event; dispatch is a separate user action.",
+        "description": "Save task inputs and, when requested, take responsibility for dispatch.",
         "operationId": "create_api_tasks_post",
+        "parameters": [
+          {
+            "name": "start",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Start"
+            }
+          },
+          {
+            "name": "launch_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Launch Id"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ExperimentTask"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -925,6 +969,30 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Listing",
+        "description": "List recent tasks belonging to the authenticated identity.",
+        "operationId": "listing_api_tasks_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TaskView"
+                  },
+                  "title": "Response Listing Api Tasks Get"
                 }
               }
             }
@@ -1238,6 +1306,11 @@
           "state": {
             "type": "string",
             "title": "State"
+          },
+          "automatic": {
+            "type": "boolean",
+            "title": "Automatic",
+            "default": false
           },
           "calls_started": {
             "type": "integer",

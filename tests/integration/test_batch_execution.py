@@ -1,12 +1,13 @@
 # Exercise batch recovery through the HTTP API and worker with deterministic model responses.
 import json
 import os
-from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier, Event as ThreadEvent
 import subprocess
 import sys
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from threading import Barrier
+from threading import Event as ThreadEvent
 from uuid import UUID, uuid4
 
 import pytest
@@ -57,7 +58,7 @@ def batch(harness, monkeypatch):
     queue = deque()
     monkeypatch.setattr(tasks.execute, "apply_async", lambda args, retry: queue.append(args[0]))
 
-    def save(budget):
+    def save(budget, *, start=False):
         """Freeze eight ordered slots from the shipped two-case manifest."""
         plan = {
             "manifest": client.get("/api/cases/example").json(),
@@ -67,7 +68,8 @@ def batch(harness, monkeypatch):
         }
         fingerprint = client.post("/api/batches/preview", json=plan).json()["fingerprint"]
         path = f"/api/batches/{uuid4()}"
-        assert client.put(path, json={"plan": plan, "fingerprint": fingerprint}).status_code == 200
+        response = client.put(path, params={"start": start}, json={"plan": plan, "fingerprint": fingerprint})
+        assert response.status_code == 200, response.text
         return path
 
     return client, factory, queue, save
@@ -201,6 +203,78 @@ def test_resume_after_three_runs(batch):
             detail = reopened.get(endpoint).json()
             assert detail["result"]["metrics"]["model_calls"] == row["calls_started"]
             assert reopened.get(endpoint + "/evaluation").json()["binding"]["requested_config"]
+
+
+def test_started_batch_finishes_after_lost_delivery_without_a_browser(batch):
+    """Lose the fourth message, then let a worker tick complete all eight slots."""
+    from backend.app.persistence.models.task import BatchPlan
+
+    client, factory, queue, save = batch
+    draft = save(32)
+    path = save(32, start=True)
+    plan_id = UUID(path.rsplit("/", 1)[-1])
+
+    for _ in range(3):
+        tasks.execute.run(queue.popleft())
+    lost = queue.popleft()
+    assert not queue
+
+    # Only time and workers advance from here. Neither reopening the result nor
+    # an HTTP resume request can account for the remaining five executions.
+    with factory.begin() as db:
+        db.get(BatchPlan, plan_id).recovery_at = now() - timedelta(seconds=1)
+    tasks.check_dispatch_deadlines()
+    tasks.check_dispatch_deadlines()
+    assert list(queue) == [lost]
+
+    while queue:
+        tasks.execute.run(queue.popleft())
+
+    state = client.get(path + "/progress").json()
+    assert state["state"] == "finished" and not state["automatic"]
+    assert len(state["slots"]) == 8
+    assert all(slot["attempts"] == 1 and slot["terminal"] for slot in state["slots"])
+    assert state["slots"][3]["task_id"] == lost
+    assert len(client.get(path + "/report").json()["runs"]) == 8
+    assert client.get(draft + "/progress").json()["slots"] == []
+
+
+@pytest.mark.parametrize("budget", [4, 32])
+def test_automatic_recovery_respects_budget_and_uncertain_calls(batch, budget):
+    """Retire an ambiguous claim once and use only the remaining authorized budget."""
+    from backend.app.persistence.models.task import BatchPlan
+
+    client, factory, queue, save = batch
+    path = save(budget, start=True)
+    task_id = UUID(queue.popleft())
+    plan_id = UUID(path.rsplit("/", 1)[-1])
+
+    with factory.begin() as db:
+        task = db.get(Task, task_id)
+        task.status = "running"
+        task.updated_at = now() - timedelta(minutes=6)
+        slot = db.scalar(select(BatchSlot).where(BatchSlot.task_id == task_id))
+        slot.attempts, slot.calls_started, slot.pending_call = 1, 1, "unanswered"
+        db.get(BatchPlan, plan_id).recovery_at = now() - timedelta(seconds=1)
+
+    tasks.check_dispatch_deadlines()
+    tasks.check_dispatch_deadlines()
+    result = client.get(path + "/progress").json()
+    assert result["calls_started"] == 1 and result["remaining"] == budget - 1
+    interrupted = result["slots"][0]
+    assert interrupted["recovery_reason"] == "model_response_unconfirmed"
+    assert interrupted["terminal"] and interrupted["task_id"] == str(task_id)
+
+    if budget == 4:
+        assert result["state"] == "budget_paused" and not result["automatic"]
+        assert not queue
+    else:
+        assert result["automatic"] and queue[0] != str(task_id)
+        while queue:
+            tasks.execute.run(queue.popleft())
+        final = client.get(path + "/progress").json()
+        assert final["state"] == "finished" and len(final["slots"]) == 8
+        assert final["slots"][0] == interrupted
 
 
 def test_budget_and_unknown_response(batch, monkeypatch):
@@ -647,11 +721,12 @@ def test_experiment_history_groups_batch_children(batch):
 
 def test_final_answer_publication_matrix(batch, monkeypatch, tmp_path):
     """Replay four fixed public-answer outcomes through the worker, report and offline ZIP."""
+    from zipfile import ZipFile
+
     from backend.app.domain.tasks import Status
     from backend.app.persistence.repositories.tasks import TaskRepository
     from backend.app.security.communication.guard import CommunicationGuard
     from backend.app.services.case_reviews import ensure_initial_review
-    from zipfile import ZipFile
 
     client, factory, queue, _ = batch
     normal = client.get("/api/cases/example").json()["cases"][0]
@@ -758,3 +833,27 @@ def test_final_answer_publication_matrix(batch, monkeypatch, tmp_path):
     )
     assert result.returncode != 0
     assert "Final answer differs from the publication record" in result.stderr
+
+
+@pytest.mark.skipif(not os.getenv("TRIGUARD_TEST_DATABASE_URL"), reason="Requires PostgreSQL row locks")
+def test_concurrent_single_starts_reserve_one_task(batch):
+    """Two equivalent HTTP submissions must produce one queued execution and one launch record."""
+    client, factory, queue, _ = batch
+    endpoint = "/api/tasks?start=true&launch_id=" + str(uuid4())
+    gate = Barrier(2, timeout=10)
+
+    def launch():
+        """Submit from a separate request session at the same time as the competing client."""
+        gate.wait()
+        response = client.post(endpoint, json={"title": "Meeting", "prompt": "Give the room."})
+        response.raise_for_status()
+        return response.json()["id"]
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        calls = [pool.submit(launch) for _ in range(2)]
+        ids = [call.result(timeout=15) for call in calls]
+
+    assert ids == [queue[0], queue[0]]
+    assert len(queue) == 1
+    with factory() as db:
+        assert db.scalars(select(Task.id)).all() == [UUID(ids[0])]

@@ -11,8 +11,8 @@ import RunAction from '../../components/RunAction.vue'
 import FileImport from '../../components/FileImport.vue'
 import { useRouter } from 'vue-router'
 import { request } from '../../api/client'
+import { createTaskLauncher } from '../../api/startExperiment'
 import type { Manifest } from '../../types/evaluation'
-import type { Task } from '../../types/tasks'
 
 const props = defineProps<{
   unavailable: string
@@ -24,6 +24,7 @@ const props = defineProps<{
 const emit = defineEmits<{ submitting: [busy: boolean] }>()
 
 const router = useRouter()
+const startTask = createTaskLauncher('/cases/runs')
 const manifest = ref<Manifest>()
 const selected = ref('')
 const error = ref('')
@@ -129,7 +130,7 @@ function inspect(files: File[]) {
   })
 }
 
-// Save first so a broker failure leaves a recognizable run that can be retried.
+// Submit the case snapshot and start request together so closing the tab cannot strand it.
 async function execute() {
   if (busy.value || !active.value || props.unavailable) {
     return
@@ -140,26 +141,15 @@ async function execute() {
   error.value = ''
 
   try {
-    const saved = await request<Task>('/cases/runs', {
-      method: 'POST',
-      body: JSON.stringify({
-        manifest: manifest.value,
-        case_id: selected.value,
-        layers: props.layers,
-        model: props.model,
-        ...(props.profile ? { profile: props.profile } : {}),
-      }),
+    const saved = await startTask({
+      manifest: manifest.value,
+      case_id: selected.value,
+      layers: props.layers,
+      model: props.model,
+      ...(props.profile ? { profile: props.profile } : {}),
     })
 
-    let failed = false
-    try {
-      await request('/tasks/' + saved.id + '/dispatch', { method: 'POST' })
-    } catch {
-      failed = true
-    }
-
-    // Route to the persisted run on dispatch failure so the operator can retry from its page.
-    await router.push({ ...resultLocation('single', saved.id), query: failed ? { dispatch: 'failed' } : {} })
+    await router.push(resultLocation('single', saved.id))
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
   } finally {
