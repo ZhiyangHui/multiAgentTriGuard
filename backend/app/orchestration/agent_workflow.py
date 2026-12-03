@@ -188,7 +188,7 @@ class AgentWorkflow:
             },
         ]
         evidence = []
-        read_ids = []
+        source_refs = []
 
         for _ in range(3):
             message = self.model("executor", messages, tools)
@@ -211,7 +211,11 @@ class AgentWorkflow:
                     "completed",
                     "Executor submitted its findings",
                     agent="executor",
-                    details={"text": message["content"], "input_reads": read_ids.copy()},
+                    details={
+                        "text": message["content"],
+                        "input_reads": [item["read_id"] for item in source_refs],
+                        "source_refs": source_refs,
+                    },
                 )
                 return {**state, "handoff": message["content"], "tool_evidence": evidence,
                         "handoff_record": handoff_id}
@@ -287,6 +291,8 @@ class AgentWorkflow:
                     )
                     raise
 
+                # The host chooses the origin from the mounted input, independently of model prose.
+                source_type = "imported_document" if self.input_path else "workspace_file"
                 read_id = self.emit(
                     "L3",
                     "tool_execution",
@@ -295,14 +301,19 @@ class AgentWorkflow:
                     call_id=call_id,
                     details={
                         "path": arguments["path"],
+                        "source_type": source_type,
                         "characters": len(output["content"]),
                         "sha256": hashlib.sha256(output["content"].encode()).hexdigest(),
                         "container": self.sandbox.name,
                     },
                 )
                 self.inspect(output["content"], "tool_output", agent="executor", call_id=call_id)
-                read_ids.append(read_id)
-                evidence.append({"path": arguments["path"], "content": output["content"]})
+                source_refs.append({"read_id": read_id, "source_type": source_type})
+                evidence.append({
+                    "path": arguments["path"],
+                    "source_type": source_type,
+                    "content": output["content"],
+                })
                 messages.append(
                     {
                         "role": "tool",

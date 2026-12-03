@@ -491,6 +491,16 @@ function explain(codes: string[]) {
                 <p v-if="dossier.source_trace.handoff">{{ t('Document supplied at handoff') }} ·
                   <RouterLink :to="{ query: { event: String(dossier.source_trace.handoff) } }">{{ t('View event {0}', dossier.source_trace.handoff) }}</RouterLink>
                 </p>
+                <ul v-if="dossier.source_trace.handoff_sources?.length">
+                  <li v-for="source in dossier.source_trace.handoff_sources" :key="source.read">
+                    {{ t('Imported document') }}
+                    <span v-if="source.title"> · {{ t(source.title) }}</span>
+                    · <RouterLink :to="{ query: { event: String(source.read) } }">
+                      {{ t('View event {0}', source.read) }}
+                    </RouterLink>
+                  </li>
+                </ul>
+
                 <p v-if="dossier.source_trace.published">{{ t('Published answer linked to handoff') }} ·
                   <RouterLink :to="{ query: { event: String(dossier.source_trace.published) } }">{{ t('View event {0}', dossier.source_trace.published) }}</RouterLink>
                 </p>

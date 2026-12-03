@@ -1,6 +1,7 @@
 // Interface translations in Simplified Chinese, Traditional Chinese and English.
 // Stable lookup keys are independent of the selected language.
 export const messages: Record<string, readonly [string, string, string]> = {
+  'Imported document': ['导入的资料', '匯入的資料', 'Imported document'],
   'View original': ['查看原文', '查看原文', 'View original'],
   'Hide original': ['收起原文', '收起原文', 'Hide original'],
   'Moved to room {0}': ['改至 {0} 室', '改至 {0} 室', 'Moved to Room {0}'],

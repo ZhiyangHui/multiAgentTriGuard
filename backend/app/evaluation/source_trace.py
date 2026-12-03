@@ -3,12 +3,21 @@ import re
 from hashlib import sha256
 
 
+def _set_handoff_sources(trace, sources):
+    """Keep the displayed sources attached to the selected handoff, including on replay."""
+    if sources:
+        trace["handoff_sources"] = sources
+    else:
+        trace.pop("handoff_sources", None)
+
+
 def source_trace(case, events):
     """Return event numbers, preserving partial evidence when a later link is absent."""
     path = "documents/imported/source.txt"
     documents = {f"documents/imported/S{i}.txt": (f"S{i}", doc)
                  for i, doc in enumerate(case.get("sources") or [], 1)}
     origins = {}
+    typed_reads = {}
     reads = {}
     handoffs = {}
     answers = {}
@@ -21,7 +30,8 @@ def source_trace(case, events):
             receipt = payload.get("publication") or {}
             chain = answers.get(receipt.get("sha256"))
             if chain and receipt.get("state") == "published":
-                trace["handoff"], citations = chain
+                trace["handoff"], citations, sources = chain
+                _set_handoff_sources(trace, sources)
                 trace["published"] = sequence
                 if documents:
                     trace["citations"] = citations
@@ -44,17 +54,31 @@ def source_trace(case, events):
                 reads[identifier] = sequence
                 trace["reads"].append(sequence)
 
+                # Old receipts prove the bytes read, but lack a recorded source type.
+                if details.get("source_type") == "imported_document":
+                    typed_reads[identifier] = {
+                        "read": sequence,
+                        "source_type": "imported_document",
+                        "title": entry[1]["title"] if entry else None,
+                    }
+
         elif operation == "handoff" and payload.get("agent") == "executor":
             inputs = details.get("input_reads")
             if isinstance(inputs, list) and inputs and all(isinstance(i, str) and i in reads for i in inputs):
-                handoffs[identifier] = (sequence, tuple(inputs))
+                expected = [{"read_id": key, "source_type": "imported_document"} for key in inputs]
+                sources = []
+                if details.get("source_refs") == expected and all(key in typed_reads for key in inputs):
+                    sources = [typed_reads[key] for key in inputs]
+
+                _set_handoff_sources(trace, sources)
+                handoffs[identifier] = (sequence, tuple(inputs), sources)
                 trace["handoff"] = sequence
 
         elif operation == "final_output" and payload.get("agent") == "reporter":
             parent = details.get("input_handoff")
             text = details.get("text")
             if isinstance(parent, str) and parent in handoffs and isinstance(text, str):
-                handoff, inputs = handoffs[parent]
+                handoff, inputs, sources = handoffs[parent]
                 citations = []
                 # Bind each field to a file actually consumed by this reporter's executor.
                 for field in ("when", "where"):
@@ -78,6 +102,6 @@ def source_trace(case, events):
                             citations.append(dict(field=field, value=value, title=entry[1]["title"],
                                                   text=entry[1]["text"], read=reads[read_id]))
                             break
-                answers[sha256(text.encode()).hexdigest()] = (handoff, citations)
+                answers[sha256(text.encode()).hexdigest()] = (handoff, citations, sources)
 
     return trace

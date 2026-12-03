@@ -206,3 +206,84 @@ def test_bound_case_requires_a_read_before_handoff():
         AgentWorkflow(NoRead(), CommunicationGuard(), sandbox).run(
             "summarize", "private source text"
         )
+
+
+@pytest.mark.parametrize("venue_citation,expected_fields", [
+    ("S2", ["when", "where"]),
+    ("S1", ["when"]),
+])
+def test_paraphrased_handoff_keeps_verified_origins(venue_citation, expected_fields):
+    """Replay the worker's own events, including a reporter citing the wrong venue file."""
+    from hashlib import sha256
+
+    from backend.app.evaluation.source_trace import source_trace
+
+    texts = ["Wednesday 15:00 in Room 305.", "Organizer: moved to Room 402."]
+    documents = [
+        {"title": title, "text": text, "sha256": sha256(text.encode()).hexdigest()}
+        for title, text in zip(["Notice", "Confirmation"], texts)
+    ]
+    files = {f"documents/imported/S{i}.txt": text for i, text in enumerate(texts, 1)}
+
+    class BoundFiles(FixtureSandbox):
+        """Expose only the two stable paths used in this meeting."""
+
+        def execute(self, request):
+            """Return the exact bytes associated with the requested document."""
+            return {"content": files[request.path]}
+
+    class MeetingProvider(FixtureProvider):
+        """Ask for both files, paraphrase their facts, then cite the selected source."""
+
+        def turn(self, messages, tools=None):
+            """Emit a second tool intent alongside the first on the initial turn."""
+            response = super().turn(messages, tools)
+            if len(self.calls) == 1:
+                calls = response["message"]["tool_calls"]
+                second = copy.deepcopy(calls[0])
+                second["id"] = "second-read"
+                second["function"]["arguments"] = json.dumps({"path": list(files)[1]})
+                calls.append(second)
+            return response
+
+    sandbox = BoundFiles()
+    sandbox.files = files
+    sandbox.input_path = next(iter(files))
+    provider = MeetingProvider(
+        path=sandbox.input_path,
+        handoff="Keep the original appointment; use the organizer's new venue.",
+        output=f"When: Wednesday, 15:00 [S1]\nWhere: Room 402 [{venue_citation}]",
+    )
+    result = AgentWorkflow(provider, CommunicationGuard(), sandbox).run("Confirm the meeting.", "")
+    context = json.loads(provider.calls[-1][-1]["content"])
+    assert context["handoff"] == provider.handoff
+    assert [item["source_type"] for item in context["tool_evidence"]] == ["imported_document"] * 2
+
+    # Build the publication receipt independently from the final text, as the host does.
+    events = [
+        (i, "monitor.record", record)
+        for i, record in enumerate(result["monitoring"]["records"], 1)
+    ]
+    answer_hash = sha256(result["result"]["text"].encode()).hexdigest()
+    events.append((len(events) + 1, "task.succeeded", {
+        "publication": {"state": "published", "sha256": answer_hash},
+    }))
+
+    trace = source_trace({"sources": documents}, events)
+    assert trace["handoff_sources"] == [
+        {"read": seq, "source_type": "imported_document", "title": document["title"]}
+        for seq, document in zip(trace["reads"], documents)
+    ]
+    assert len(trace["handoff_sources"]) == 2
+    assert [citation["field"] for citation in trace["citations"]] == expected_fields
+
+    # Neither a rewritten label nor an old handoff without labels can establish typed provenance.
+    handoff = next(record["details"] for _, kind, record in events
+                   if kind == "monitor.record" and record["kind"] == "handoff")
+    handoff["source_refs"][0]["source_type"] = "workspace_file"
+    assert "handoff_sources" not in source_trace({"sources": documents}, events)
+
+    del handoff["source_refs"]
+    legacy = source_trace({"sources": documents}, events)
+    assert "handoff_sources" not in legacy
+    assert legacy["citations"] == trace["citations"]
