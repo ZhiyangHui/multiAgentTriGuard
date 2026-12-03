@@ -50,7 +50,9 @@ def dossier(db, task):
     return {
         "publication": receipt,
         "binding": bound,
-        "source_trace": source_trace(bound["case"], ((e.sequence, e.kind, e.payload) for e in events))
+        "source_trace": source_trace(
+            bound["case"], ((e.sequence, e.kind, e.payload) for e in events), include_passage_reads=True
+        )
         if bound else None,
         "assessment_status": assessment_status(
             next((event for event in reversed(events) if event.kind in STATES), None)

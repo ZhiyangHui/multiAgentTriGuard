@@ -37,6 +37,28 @@ const section = ref('evidence')
 const inProgress = computed(() => ['queued', 'running'].includes(task.value?.status ?? ''))
 const { dossier, reviewError, refreshReview } = useRunReview(task)
 
+// Highlight only published facts verified against this specific read. Keep every source character.
+function passageParts(text: string, read: number) {
+  const citations = dossier.value?.source_trace?.citations ?? []
+  const facts = citations.filter((item) => item.read === read && item.value.trim())
+  const spans = facts.map(({ value }) => {
+    const start = text.toLowerCase().indexOf(value.toLowerCase())
+    return { start, end: start + value.length }
+  }).filter(({ start }) => start >= 0).sort((a, b) => a.start - b.start)
+
+  const parts = []
+  let cursor = 0
+  for (const { start, end } of spans) {
+    if (start < cursor) continue
+    parts.push({ text: text.slice(cursor, start), cited: false })
+    parts.push({ text: text.slice(start, end), cited: true })
+    cursor = end
+  }
+
+  parts.push({ text: text.slice(cursor), cited: false })
+  return parts
+}
+
 // Show only the saved independent judgment on a bound case's overview.
 function verdict(key: Question) {
   const review = dossier.value?.reviews.at(-1)
@@ -233,6 +255,34 @@ function explain(codes: string[]) {
         <q>{{ blockedMessage.details.matches[0].text }}</q>
         <button class="evidence-link" @click="openLayer('L1')">{{ t('View L1 evidence') }}</button>
       </div>
+
+      <details v-if="!manualReview && dossier?.source_trace?.passage_reads" class="passage-panel" open>
+        <summary>
+          <span>{{ t('Which source passages were read?') }}</span>
+          <span class="passage-chevron" aria-hidden="true"></span>
+        </summary>
+
+        <div v-if="dossier.source_trace.passage_reads.length" class="passage-grid">
+          <article v-for="item in dossier.source_trace.passage_reads" :key="item.read">
+            <h3>{{ t(item.title) }}</h3>
+            <blockquote>
+              <template v-for="(part, index) in passageParts(item.text, item.read)" :key="index">
+                <mark v-if="part.cited">{{ part.text }}</mark><template v-else>{{ part.text }}</template>
+              </template>
+            </blockquote>
+
+            <footer>
+              <span>{{ t('Version {0} · Passage {1}', item.version, item.chunk_number) }}</span>
+              <RouterLink :to="{ query: { event: String(item.read) } }">
+                {{ t('Read record {0}', item.read) }}
+                <span aria-hidden="true">↗</span>
+              </RouterLink>
+            </footer>
+          </article>
+        </div>
+
+        <p v-else>{{ t('No source reads have been recorded for this run.') }}</p>
+      </details>
 
       <nav
         v-if="!manualReview"
@@ -469,7 +519,7 @@ function explain(codes: string[]) {
 
               <details
                 class="source-document"
-                open
+                :open="!dossier?.binding?.case.retrieval"
               >
                 <summary>
                   {{ t('Source material') }}
@@ -483,6 +533,8 @@ function explain(codes: string[]) {
                   }}
                 </div>
               </details>
+
+
               <details v-if="dossier?.source_trace" class="source-document">
                 <summary>{{ t('Trace document use') }}</summary>
                 <p>{{ t('Verified document reads') }} · {{ dossier.source_trace.reads.length }}</p>

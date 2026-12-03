@@ -17,6 +17,13 @@ resume requests, simultaneous duplicate deliveries, lost broker acknowledgements
 and call-budget accounting. The batch suite replaces the model and broker with local fixtures.
 The PostgreSQL concurrency test is skipped on SQLite because it depends on row locking.
 
+With a migrated test database and the local tool image, enable
+`TRIGUARD_TEST_DATABASE_URL` and `TRIGUARD_TEST_DOCKER=1` to run
+`pytest tests/integration/test_retrieval.py`. The scope test records executor
+and reporter requests at the provider boundary. It indexes a competing case and
+an older revision, then checks that their unique text and the current case's
+unselected lines are absent from every request. No cloud call is made.
+
 ## Related modules
 
 - [`database/`](../../database/README.md)

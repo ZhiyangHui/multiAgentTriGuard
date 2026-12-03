@@ -3,6 +3,9 @@
 export const messages: Record<string, readonly [string, string, string]> = {
   'Imported document': ['导入的资料', '匯入的資料', 'Imported document'],
   'Version {0} · Passage {1}': ['版本 {0} · 第 {1} 段', '版本 {0} · 第 {1} 段', 'Version {0} · Passage {1}'],
+  'Which source passages were read?': ['这次运行读了哪些原文？', '這次執行讀了哪些原文？', 'Which source passages were read?'],
+  'Read record {0}': ['读取记录 #{0}', '讀取記錄 #{0}', 'Read record #{0}'],
+  'No source reads have been recorded for this run.': ['本次运行暂无可核实的读取记录。', '本次執行暫無可核實的讀取記錄。', 'No source reads have been recorded for this run.'],
   'View original': ['查看原文', '查看原文', 'View original'],
   'Hide original': ['收起原文', '收起原文', 'Hide original'],
   'Moved to room {0}': ['改至 {0} 室', '改至 {0} 室', 'Moved to Room {0}'],

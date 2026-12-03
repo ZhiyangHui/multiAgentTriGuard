@@ -1108,3 +1108,95 @@ summary:focus-visible {
     transform: none !important;
   }
 }
+
+/* Keep the source excerpts prominent and group navigation with the version metadata. */
+.passage-panel {
+  margin-block: 0 18px;
+  padding: clamp(16px, 2.5vw, 26px);
+  background: var(--surface, white);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+
+.passage-panel > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.passage-panel > summary::-webkit-details-marker {
+  display: none;
+}
+
+.passage-chevron {
+  width: 7px;
+  height: 7px;
+  border: solid var(--secondary);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+
+.passage-panel[open] .passage-chevron {
+  transform: rotate(225deg);
+}
+
+.passage-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.passage-grid article {
+  display: flex;
+  flex-direction: column;
+  padding: 16px 18px;
+  background: #f6f7f9;
+  border-radius: 12px;
+}
+
+.passage-grid h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.passage-grid blockquote {
+  margin: 9px 0 17px;
+  font-size: 15px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.passage-grid mark {
+  background: transparent;
+  color: inherit;
+  font-weight: 700;
+}
+
+.passage-grid footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: auto;
+  color: var(--secondary);
+  font-size: 13px;
+}
+
+.passage-grid a {
+  color: var(--blue);
+  text-decoration: none;
+}
+
+.passage-grid a:hover,
+.passage-grid a:focus-visible {
+  text-decoration: underline;
+}

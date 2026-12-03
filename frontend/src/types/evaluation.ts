@@ -115,6 +115,7 @@ export interface Dossier {
     handoff: number | null
     published: number | null
     // Older handoffs can have read links without the original source labels.
+    passage_reads?: { read: number; title: string; text: string; chunk_number: number; version: string }[]
     handoff_sources?: { read: number; source_type: 'imported_document'; title: string | null }[]
     citations?: { field: string; value: string; title: string; text: string; read: number; passage?: {version: string; chunk_number: number} }[]
   } | null

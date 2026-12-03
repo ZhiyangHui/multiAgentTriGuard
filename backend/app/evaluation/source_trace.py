@@ -39,7 +39,7 @@ def _set_handoff_sources(trace, sources):
         trace.pop("handoff_sources", None)
 
 
-def source_trace(case, events):
+def source_trace(case, events, *, include_passage_reads=False):
     """Return event numbers, preserving partial evidence when a later link is absent."""
     path = "documents/imported/source.txt"
     documents = {f"documents/imported/S{i}.txt": (f"S{i}", doc)
@@ -51,6 +51,11 @@ def source_trace(case, events):
     handoffs = {}
     answers = {}
     trace = {"reads": [], "handoff": None, "published": None}
+
+    # Run details can display verified reads even if publication or handoff never follows.
+    # Keep the archive projection stable for previously exported bundles.
+    if include_passage_reads and case.get("retrieval"):
+        trace["passage_reads"] = []
 
     # Inspect only the current task's ordered ledger. An arbitrary path in model prose
     # cannot establish a read, and a generated draft alone cannot establish publication.
@@ -83,6 +88,14 @@ def source_trace(case, events):
                 entry = (entry[0], resolved) if entry and resolved else None
                 if entry and details.get("sha256") == resolved["sha256"]:
                     passage_refs[identifier] = ref
+                    if include_passage_reads:
+                        trace["passage_reads"].append({
+                            "read": sequence,
+                            "title": resolved["title"],
+                            "text": resolved["text"],
+                            "chunk_number": ref["chunk_number"],
+                            "version": ref["version"],
+                        })
 
             if entry and details.get("sha256") == entry[1]["sha256"]:
                 origins[identifier] = entry
