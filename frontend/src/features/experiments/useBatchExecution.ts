@@ -7,6 +7,8 @@ interface Execution {
   number: number
   task_id: string
   status: string
+  terminal?: boolean
+  recovery_reason?: string | null
   attempts: number
   calls_started: number
 }
@@ -26,13 +28,13 @@ export function useBatchExecution(planId: Ref<string | undefined>) {
   const readError = ref('')
   const deliveryError = ref('')
   const byNumber = computed(() => new Map(progress.value?.slots.map((slot) => [slot.number, slot])))
-  const reviewCount = computed(
-    () => progress.value?.slots.filter((slot) => slot.status === 'needs_review').length ?? 0,
+  const interruptedSlots = computed(
+    () => progress.value?.slots.filter((slot) => slot.status === 'needs_review') ?? [],
   )
   const terminalCount = computed(
-    () =>
-      progress.value?.slots.filter((slot) => !['queued', 'running'].includes(slot.status)).length ??
-      0,
+    () => progress.value?.slots.filter((slot) =>
+      slot.terminal ?? ['succeeded', 'blocked', 'failed', 'cancelled'].includes(slot.status),
+    ).length ?? 0,
   )
 
   let revision = 0
@@ -127,7 +129,7 @@ export function useBatchExecution(planId: Ref<string | undefined>) {
     readError,
     deliveryError,
     byNumber,
-    reviewCount,
+    interruptedSlots,
     terminalCount,
     resume,
   }

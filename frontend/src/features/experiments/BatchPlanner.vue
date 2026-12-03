@@ -54,10 +54,16 @@ const {
   readError,
   deliveryError,
   byNumber,
-  reviewCount,
+  interruptedSlots,
   terminalCount,
   resume,
 } = useBatchExecution(toRef(props, 'planId'))
+
+// Refresh evidence only when a slot changes state, including the transition from
+// interrupted to terminal. Model-call counter updates alone do not need a new report.
+const progressKey = computed(() => JSON.stringify(progress.value?.slots.map(
+  (slot) => [slot.number, slot.status, slot.terminal],
+)) ?? '')
 
 // Use translation keys for batch-only states and the shared labels for task statuses.
 function executionLabel(status?: string) {
@@ -364,7 +370,7 @@ function refreshPreview() {
 
       <section
         v-if="
-          planId && (readError || deliveryError || reviewCount || progress?.state !== 'finished')
+          planId && (readError || deliveryError || interruptedSlots.length || progress?.state !== 'finished')
         "
         class="batch-progress"
       >
@@ -377,7 +383,13 @@ function refreshPreview() {
           {{ deliveryError || readError }}
         </p>
         <template v-if="progress">
-          <p v-if="reviewCount">{{ t('{0} runs need evidence review.', reviewCount) }}</p>
+          <ul v-if="interruptedSlots.length" class="interrupted-slots">
+            <li v-for="slot in interruptedSlots" :key="slot.number">
+              <RouterLink :to="recordLink(slot.task_id)">{{ t('Run number {0}', slot.number) }}</RouterLink>
+              · {{ slot.recovery_reason ? t(slot.recovery_reason) : t('Needs evidence review') }}
+            </li>
+          </ul>
+          <p v-if="progress.state === 'needs_review'">{{ t('Interrupted run recovery hint') }}</p>
 
           <p v-if="progress.state === 'budget_paused'">
             {{ t('Paused: the remaining budget cannot cover the next run.') }}
@@ -394,7 +406,7 @@ function refreshPreview() {
             :disabled="submitting"
             @click="resume"
           >
-            {{ t(progress.slots.length ? 'Resume batch' : 'Start batch') }}
+            {{ t(progress.state === 'needs_review' ? 'Continue remaining runs' : progress.slots.length ? 'Resume batch' : 'Start batch') }}
           </button>
         </template>
       </section>
@@ -403,7 +415,7 @@ function refreshPreview() {
         v-if="planId && progress"
         :key="planId"
         :plan-id="planId"
-        :ended="terminalCount"
+        :progress-key="progressKey"
         :name="previewResponse.plan.manifest_id + ' · v' + previewResponse.plan.manifest_version"
         :model="Object.values(previewResponse.plan.configs)[0]?.model"
       >
@@ -504,7 +516,7 @@ function refreshPreview() {
                     v-if="slot.execution"
                     :to="recordLink(slot.execution.task_id)"
                   >
-                    {{ executionLabel(slot.execution.status) }} ·
+                    {{ slot.execution.recovery_reason ? t(slot.execution.recovery_reason) : executionLabel(slot.execution.status) }} ·
                     {{ slot.execution.attempts }}
                   </RouterLink>
                   <span v-else>{{ progress ? t('Not submitted') + ' · 0' : '—' }}</span>

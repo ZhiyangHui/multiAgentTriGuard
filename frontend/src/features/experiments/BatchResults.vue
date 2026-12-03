@@ -87,7 +87,7 @@ interface Report {
 }
 
 const recordLink = useRecordLink()
-const props = defineProps<{ planId: string; ended: number; name: string; model?: string }>()
+const props = defineProps<{ planId: string; progressKey: string; name: string; model?: string }>()
 const report = ref<Report>()
 // A legacy report may lack paired observations or request-level metrics.
 const sections = computed(() => {
@@ -428,7 +428,7 @@ const showRequestRow = computed(() => {
   )
 })
 watch(
-  () => props.ended,
+  () => props.progressKey,
   () => {
     if (!scoring.value) void refresh()
   },

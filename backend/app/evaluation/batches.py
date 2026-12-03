@@ -162,6 +162,8 @@ class SlotExecution(Contract):
     number: int
     task_id: UUID
     status: str
+    terminal: bool
+    recovery_reason: Literal["model_response_unconfirmed", "worker_interrupted"] | None = None
     attempts: int
     calls_started: int
 

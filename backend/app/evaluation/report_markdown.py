@@ -82,7 +82,14 @@ def paired_usage(report):
         observations = []
         for item in planned:
             slot = slots.get(item["number"])
-            if slot and slot["status"] in {"succeeded", "blocked", "failed", "cancelled"} and slot["observation"]:
+            if not slot:
+                continue
+
+            # An interrupted request can have a committed call marker but no token receipt.
+            terminal = slot.get("terminal")
+            if terminal is None:
+                terminal = slot["status"] in {"succeeded", "blocked", "failed", "cancelled"}
+            if terminal and slot["observation"]:
                 observations.append(slot["observation"])
 
         complete = len(observations) == len(planned)

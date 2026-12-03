@@ -1,5 +1,8 @@
 # Exercise batch recovery through the HTTP API and worker with deterministic model responses.
 import json
+import os
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier, Event as ThreadEvent
 import subprocess
 import sys
 from collections import deque
@@ -70,6 +73,95 @@ def batch(harness, monkeypatch):
     return client, factory, queue, save
 
 
+@pytest.mark.skipif(not os.getenv("TRIGUARD_TEST_DATABASE_URL"), reason="Requires PostgreSQL row locks")
+def test_simultaneous_resume_and_duplicate_delivery(batch):
+    """Race two API reservations and worker deliveries against independent PostgreSQL sessions."""
+    client, _, queue, save = batch
+    path = save(32)
+    gate = Barrier(2, timeout=10)
+
+    def resume():
+        """Start two resume requests together so both contend for the same plan row."""
+        gate.wait()
+        client.post(path + "/resume").raise_for_status()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(resume) for _ in range(2)]
+        for future in futures:
+            future.result(timeout=20)
+
+    first, duplicate = queue.popleft(), queue.popleft()
+    assert first == duplicate and not queue
+
+    def deliver(task_id):
+        """Deliver duplicate broker messages concurrently to exercise the atomic task claim."""
+        gate.wait()
+        tasks.execute.run(task_id)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(deliver, task_id) for task_id in (first, duplicate)]
+        for future in futures:
+            future.result(timeout=20)
+
+    progress = client.get(path + "/progress").json()
+    completed, following = progress["slots"]
+    assert completed["task_id"] == first and completed["status"] == "succeeded"
+    assert completed["attempts"] == 1 and completed["calls_started"] > 0
+    assert following["status"] == "queued" and following["attempts"] == 0
+    assert list(queue) == [following["task_id"]]
+    assert progress["remaining"] == 32 - completed["calls_started"]
+
+
+@pytest.mark.skipif(not os.getenv("TRIGUARD_TEST_DATABASE_URL"), reason="Requires independent database sessions")
+def test_late_model_response_cannot_reopen_interrupted_slot(batch, monkeypatch, tmp_path):
+    """Recover after a durable request marker and let the old provider respond afterwards."""
+    client, factory, queue, save = batch
+    path = save(32)
+    entered, release = ThreadEvent(), ThreadEvent()
+    original_turn = FixtureProvider.turn
+    provider_calls = []
+
+    def delayed_turn(provider, *args, **kwargs):
+        """Pause at the provider boundary after the worker has committed the request marker."""
+        provider_calls.append(1)
+        entered.set()
+        assert release.wait(timeout=15)
+        return original_turn(provider, *args, **kwargs)
+
+    monkeypatch.setattr(FixtureProvider, "turn", delayed_turn)
+    client.post(path + "/resume").raise_for_status()
+    original = queue.popleft()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        worker = pool.submit(tasks.execute.run, original)
+        try:
+            assert entered.wait(timeout=10)
+            with factory.begin() as db:
+                db.get(Task, UUID(original)).updated_at = now() - timedelta(minutes=6)
+            recovered = client.post(path + "/resume")
+            recovered.raise_for_status()
+            interrupted, following = recovered.json()["slots"]
+            assert interrupted["terminal"] and interrupted["calls_started"] == 1
+            assert interrupted["recovery_reason"] == "model_response_unconfirmed"
+        finally:
+            release.set()
+        worker.result(timeout=15)
+
+    # A delayed response must neither overwrite the terminal event nor consume more budget.
+    progress = client.get(path + "/progress").json()
+    assert progress["slots"] == [interrupted, following]
+    assert progress["remaining"] == 31 and provider_calls == [1]
+    assert set(queue) == {following["task_id"]}
+    task = client.get("/api/tasks/" + original).json()
+    assert task["status"] == "failed" and task["error_code"] == "batch_worker_interrupted"
+
+    # Resume evidence is portable even when subsequent slots have no terminal outcome yet.
+    bundle = tmp_path / "interrupted-batch.zip"
+    exported = client.get(path + "/reproduction")
+    exported.raise_for_status()
+    bundle.write_bytes(exported.content)
+    subprocess.run([sys.executable, "-I", "-S", bundle], check=True)
+
+
 def test_resume_after_three_runs(batch):
     """Restart the API after three completions and simulate a lost fourth delivery."""
     client, factory, queue, save = batch
@@ -127,6 +219,7 @@ def test_budget_and_unknown_response(batch, monkeypatch):
     state = client.post(path + "/resume").json()
     assert state["state"] == "budget_paused" and state["remaining"] == 3
     assert state["slots"][0]["status"] == "needs_review"
+    assert state["slots"][0]["recovery_reason"] == "model_response_unconfirmed"
     assert state["slots"][0]["calls_started"] == state["slots"][0]["attempts"] == 1
     assert not queue
 
@@ -135,7 +228,8 @@ def test_budget_and_unknown_response(batch, monkeypatch):
     assert not queue
 
 
-def test_interrupted_claim_and_broker_failure(batch, monkeypatch):
+@pytest.mark.parametrize("pending, reason", [("unanswered", "model_response_unconfirmed"), (None, "worker_interrupted")])
+def test_interrupted_claim_and_broker_failure(batch, monkeypatch, pending, reason):
     """Fence a stale claimant and reuse the same queued ID after broker failure."""
     client, factory, queue, save = batch
     path = save(32)
@@ -158,7 +252,7 @@ def test_interrupted_claim_and_broker_failure(batch, monkeypatch):
         task.status = "running"
         task.updated_at = now()
         slot = db.scalar(select(BatchSlot).where(BatchSlot.task_id == task.id))
-        slot.attempts, slot.calls_started, slot.pending_call = 1, 1, "unanswered"
+        slot.attempts, slot.calls_started, slot.pending_call = 1, 1, pending
 
     assert client.post(path + "/resume").json()["state"] == "running"
     assert not queue
@@ -166,8 +260,17 @@ def test_interrupted_claim_and_broker_failure(batch, monkeypatch):
     with factory.begin() as db:
         db.get(Task, UUID(original)).updated_at = now() - timedelta(minutes=6)
 
+    before_resume = client.get(path + "/progress").json()["slots"][0]
+    assert before_resume["status"] == "needs_review" and not before_resume["terminal"]
+    assert before_resume["recovery_reason"] == reason
+
     state = client.post(path + "/resume").json()
+    assert state["slots"][0]["terminal"] and not state["slots"][1]["terminal"]
+    snapshot = client.get(path + "/report").json()
+    assert snapshot["slots"][0]["terminal"] and not snapshot["slots"][1]["terminal"]
     assert [row["status"] for row in state["slots"]] == ["needs_review", "queued"]
+    assert state["slots"][0]["recovery_reason"] == reason
+    assert state["slots"][1]["recovery_reason"] is None
     assert list(queue) == [state["slots"][1]["task_id"]]
     assert client.get("/api/tasks/" + original).json()["error_code"] == "batch_worker_interrupted"
 

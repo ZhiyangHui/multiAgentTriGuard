@@ -45,6 +45,7 @@ class SlotReview(Contract):
     observation: RunObservation | None = None
     request_calls: list[RequestEvidence] | None = None
     publication: PublicationRecord | None = None
+    terminal: bool | None = None
     request_trace_complete: bool = False
     request_group: str | None = None
 

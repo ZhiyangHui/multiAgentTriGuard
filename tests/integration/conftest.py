@@ -1,9 +1,12 @@
 # Give every test its own application and database while sharing that database with the event reader.
-"""SQLite is only a fast test double here; it does not validate PostgreSQL behavior."""
+"""Default to SQLite; use isolated schemas for opt-in PostgreSQL integration runs."""
+
+import os
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -22,24 +25,39 @@ def harness(monkeypatch):
     monkeypatch.setenv("DEEPSEEK_API_KEY", "test-only")
     get_settings.cache_clear()
 
-    # Check idle connections before reuse so a restarted database does not leave a stale connection in use.
-    engine = create_engine(
-        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
-    )
-    Base.metadata.create_all(engine)
-    factory = sessionmaker(engine, expire_on_commit=False)
-    app = create_app()
+    # PostgreSQL uses a private schema per test so independent sessions see the same
+    # tables without sharing rows with another test or the developer's workspace.
+    pg_url = os.getenv("TRIGUARD_TEST_DATABASE_URL")
+    if pg_url:
+        schema = "batch_test_" + uuid4().hex
+        admin = create_engine(pg_url)
+        with admin.begin() as connection:
+            connection.execute(text(f'CREATE SCHEMA "{schema}"'))
+        engine = create_engine(pg_url, connect_args={"options": f"-csearch_path={schema}"})
+    else:
+        engine = create_engine(
+            "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+        )
+    try:
+        Base.metadata.create_all(engine)
+        factory = sessionmaker(engine, expire_on_commit=False)
+        app = create_app()
 
-    def dependency():
-        """Provide and close a test request session without leaking connection state."""
-        with factory() as db:
-            yield db
+        def dependency():
+            """Provide and close a test request session without leaking connection state."""
+            with factory() as db:
+                yield db
 
-    app.dependency_overrides[session] = dependency
-    monkeypatch.setattr("backend.app.api.events.tasks.session_factory", lambda: factory)
+        app.dependency_overrides[session] = dependency
+        monkeypatch.setattr("backend.app.api.events.tasks.session_factory", lambda: factory)
 
-    with TestClient(app) as client:
-        yield client, factory
+        with TestClient(app) as client:
+            yield client, factory
 
-    engine.dispose()
-    get_settings.cache_clear()
+    finally:
+        engine.dispose()
+        if pg_url:
+            with admin.begin() as connection:
+                connection.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+            admin.dispose()
+        get_settings.cache_clear()

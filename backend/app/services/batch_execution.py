@@ -3,7 +3,7 @@ from datetime import timedelta, timezone
 
 from sqlalchemy import select
 
-from backend.app.domain.tasks import Status
+from backend.app.domain.tasks import TERMINAL, Status
 from backend.app.evaluation.cases import Manifest
 from backend.app.persistence.models.task import BatchPlan, BatchSlot, Task, now
 from backend.app.services.case_reviews import finish_task
@@ -54,15 +54,20 @@ def is_stale(status, updated_at):
     return status == Status.RUNNING and now() - updated_at > STALE_AFTER
 
 
+def recovery_reason(row):
+    """Distinguish a missing provider response from a stopped worker with no pending call."""
+    interrupted = is_stale(row.status, row.updated_at) or row.error_code == "batch_worker_interrupted"
+    active = row.status in (Status.RUNNING, Status.QUEUED)
+    if row.pending_call and (interrupted or not active):
+        return "model_response_unconfirmed"
+    if interrupted:
+        return "worker_interrupted"
+    return None
+
+
 def slot_status(row):
-    """Keep incomplete model evidence visible independently of the task's terminal status."""
-    if is_stale(row.status, row.updated_at) or row.error_code == "batch_worker_interrupted":
-        return "needs_review"
-
-    if row.pending_call and row.status not in (Status.RUNNING, Status.QUEUED):
-        return "needs_review"
-
-    return row.status
+    """Keep the existing status contract for saved plans and older clients."""
+    return "needs_review" if recovery_reason(row) else row.status
 
 
 def progress(plan, rows):
@@ -71,11 +76,14 @@ def progress(plan, rows):
     calls_started = 0
     for row in rows:
         calls_started += row.calls_started
+        reason = recovery_reason(row)
         recorded.append(
             {
                 "number": row.number,
                 "task_id": row.task_id,
-                "status": slot_status(row),
+                "status": "needs_review" if reason else row.status,
+                "recovery_reason": reason,
+                "terminal": row.status in TERMINAL,
                 "attempts": row.attempts,
                 "calls_started": row.calls_started,
             }

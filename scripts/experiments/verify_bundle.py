@@ -110,6 +110,9 @@ def verify(archive, calculate):
 
         review = evidence["review"]
         terminal = evidence["status"] in {"succeeded", "failed", "blocked", "cancelled"}
+        # Older bundles did not distinguish a stale worker from a committed terminal state.
+        if slot.get("terminal") is not None and slot["terminal"] != terminal:
+            raise ValueError(f"Terminal state differs from the archived task: {run_id}")
         expected_exclusion = None if review else ("not_reviewed" if terminal else "not_terminal")
         if slot["exclusion"] != expected_exclusion:
             raise ValueError(f"Slot exclusion mismatch: {run_id}")

@@ -163,7 +163,9 @@ def build_report(db, plan) -> BatchReport:
         if row.effective:
             effective_configs[row.effective["group"]] = row.effective
 
-        selection = SlotReview(number=number, task_id=row.task_id, status=slot_status(row))
+        selection = SlotReview(
+            number=number, task_id=row.task_id, status=slot_status(row), terminal=row.status in TERMINAL
+        )
         if row.status in TERMINAL:
             receipt = read_receipt(
                 row.terminal_payload, row.status, (row.result or {}).get("text"),
