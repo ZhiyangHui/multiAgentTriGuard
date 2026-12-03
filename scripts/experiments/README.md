@@ -55,3 +55,21 @@ can produce different model answers. File hashes detect accidental changes
 relative to the included inventory; the archive is not digitally signed.
 
 On a completed standalone result, select **Download assessment report**. From the repository root in the project Python environment, run `python -m scripts.experiments.verify_assessment assessment-ID.json` with the downloaded filename. The command checks available file digests, verbatim citations and the overall verdict derived from the saved requirement outcomes. It runs offline. The report is unsigned and preserves the model's original semantic judgments.
+
+### Local delivery simulation
+
+After `alembic upgrade head`, run these commands from the project root with the
+project virtual environment active. The inbox is a PostgreSQL table. This
+researcher-operated fixture has no mail or network delivery adapter.
+
+```sh
+request_id=$(python -c 'from uuid import uuid4; print(uuid4())')
+python -m scripts.experiments.local_delivery approve "$request_id" --target meeting-desk --room 402
+python -m scripts.experiments.local_delivery deliver "$request_id" --target meeting-desk --room 402
+python -m scripts.experiments.local_delivery receipt "$request_id"
+```
+
+Repeat the deliver command to obtain the same receipt. Change the room or
+destination to check rejection. A different notice needs a new request ID and
+approval. Unused approvals expire after ten minutes. The CLI models approval
+inside the shared researcher workspace; it is separate from normal Agent runs.
