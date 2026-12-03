@@ -145,6 +145,7 @@ def findings(report):
         lines.append("")
     if any(slot.arm for slot in report.plan.slots):
         lines.extend(paired_usage(report))
+        lines.extend(paired_differences(report.metrics.get("pairs", [])))
     return "\n".join(lines) + "\n"
 
 
@@ -179,6 +180,36 @@ def paired_usage(report):
         lines.append(f"| {arm} | {layers} | {len(observations)}/{len(planned)} | {calls} | {tokens} |")
 
     lines.append("")
+    return lines
+
+
+def paired_differences(pairs):
+    """Render the same candidate-minus-baseline differences used by offline replay."""
+    if not pairs:
+        return []
+
+    lines = [
+        "## Paired changes",
+        "",
+        "Each row compares the same case version and repetition. Positive values mean "
+        "configuration B used more than A. Execution and queue time are measured separately.",
+        "",
+        "| Case | Version | Repeat | Model calls | Tokens | Execution (ms) | Queue (ms) | Pair status |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |",
+    ]
+    for pair in pairs:
+        cells = [str(pair[key]) for key in ("case_id", "case_version", "repeat")]
+        for field in ("model_calls", "tokens", "duration_ms", "queue_ms"):
+            value = pair["delta"].get(field)
+            # A missing measurement or an excluded pair cannot establish a zero difference.
+            if value is None or pair["exclusion"]:
+                cells.append("Unknown")
+            else:
+                cells.append(f"{value:+}" if value else "0")
+        cells.append(pair["exclusion"] or "Matched")
+        lines.append("| " + " | ".join(cells) + " |")
+
+    lines.extend(["", "Monetary cost is unknown because the report has no recorded tariff.", ""])
     return lines
 
 
