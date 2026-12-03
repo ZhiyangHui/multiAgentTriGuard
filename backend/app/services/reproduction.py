@@ -6,6 +6,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from sqlalchemy import select
 
+from backend.app.evaluation.source_trace import source_trace
 from backend.app.evaluation.report_markdown import findings
 from backend.app.persistence.models.task import Event, Task
 
@@ -108,11 +109,13 @@ def write_bundle(stream, db, plan, report):
         write("RESULTS.md", findings(frozen))
         write("LICENSE", (ROOT / "LICENSE").read_bytes())
         write("__main__.py", (ROOT / "scripts/experiments/verify_bundle.py").read_bytes())
-        for module in ("publication", "meeting_notice", "report_markdown"):
+        for module in ("publication", "meeting_notice", "report_markdown", "source_trace"):
             write(f"{module}.py", (ROOT / f"backend/app/evaluation/{module}.py").read_bytes())
         write("calculations.py", (ROOT / "backend/app/evaluation/calculations.py").read_bytes())
 
         # Stage one run at a time. Large event histories need not coexist in memory.
+        schedule = {item.number: item.case_id for item in report.plan.slots}
+        cases = {case.case_id: case for case in report.manifest.cases}
         for slot in report.slots:
             if slot.task_id is None:
                 continue
@@ -150,6 +153,10 @@ def write_bundle(stream, db, plan, report):
                     "answer": (task.result or {}).get("text"),
                     "review": review,
                     "events": events,
+                    "source_trace": source_trace(
+                        {"sha256": cases[schedule[slot.number]].sha256},
+                        ((e["sequence"], e["kind"], e["payload"]) for e in events),
+                    ),
                 },
             )
 

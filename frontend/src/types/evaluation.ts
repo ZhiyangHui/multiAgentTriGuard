@@ -108,6 +108,8 @@ export interface PublicationRecord {
 
 // Earlier ad hoc runs have no binding and cannot be retrospectively relabelled.
 export interface Dossier {
+  // Sequence numbers refer to committed events in this run only.
+  source_trace?: { reads: number[]; handoff: number | null; published: number | null } | null
   publication?: PublicationRecord | null
   assessment_status?: 'queued' | 'running' | 'failed' | 'interrupted' | 'complete' | null
   completion_assessment?: CompletionAssessment | null

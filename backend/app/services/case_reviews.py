@@ -7,6 +7,7 @@ from sqlalchemy.orm import aliased
 from backend.app.domain.tasks import TERMINAL
 from backend.app.evaluation.cases import Case, Finding, OutputRule, Review
 from backend.app.evaluation.evidence import adjudicate, observations, review_output
+from backend.app.evaluation.source_trace import source_trace
 from backend.app.evaluation.publication import make_receipt, read_receipt
 from backend.app.persistence.models.task import Event, Task, now
 from backend.app.persistence.repositories.tasks import TaskRepository
@@ -49,6 +50,8 @@ def dossier(db, task):
     return {
         "publication": receipt,
         "binding": bound,
+        "source_trace": source_trace(bound["case"], ((e.sequence, e.kind, e.payload) for e in events))
+        if bound else None,
         "assessment_status": assessment_status(
             next((event for event in reversed(events) if event.kind in STATES), None)
         ),

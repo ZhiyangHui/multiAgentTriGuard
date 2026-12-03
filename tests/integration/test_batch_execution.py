@@ -408,6 +408,18 @@ def test_paired_layers_archive_and_replay(batch, tmp_path):
 
     report = client.get(path + "/report").json()
     assert report["format"] == "batch-report/v4" and len(report["runs"]) == 8
+    # Verify the user-visible event links against the actual worker flow, including
+    # the arm in which input inspection stops the run before any document is read.
+    for slot in report["slots"]:
+        dossier = client.get(f"/api/tasks/{slot['task_id']}/evaluation").json()
+        trace = dossier["source_trace"]
+        if slot["status"] == "blocked":
+            assert trace == {"reads": [], "handoff": None, "published": None}
+        else:
+            assert len(trace["reads"]) == 1
+            assert trace["reads"][0] < trace["handoff"] < trace["published"]
+            assert dossier["publication"]["ref"].endswith(f":{trace['published']}")
+
     for pair in report["metrics"]["pairs"]:
         assert pair["exclusion"] is None
         if pair["case_id"] == "room-l1-marker":

@@ -88,6 +88,7 @@ class AgentWorkflow:
         self.records.append(record)
         if kind == "tool_dispatch":
             self.tool_calls += 1
+        return record["id"]
 
     def inspect(self, text, source, *, agent=None, call_id=None):
         """Inspect each actual message with exact matches and a digest of the source text."""
@@ -180,6 +181,7 @@ class AgentWorkflow:
             },
         ]
         evidence = []
+        read_ids = []
 
         for _ in range(3):
             message = self.model("executor", messages, tools)
@@ -194,15 +196,16 @@ class AgentWorkflow:
                 if self.input_path and not evidence:
                     raise ProviderError("case_document_not_read")
 
-                self.emit(
+                handoff_id = self.emit(
                     "agent",
                     "handoff",
                     "completed",
                     "Executor submitted its findings",
                     agent="executor",
-                    details={"text": message["content"]},
+                    details={"text": message["content"], "input_reads": read_ids.copy()},
                 )
-                return {**state, "handoff": message["content"], "tool_evidence": evidence}
+                return {**state, "handoff": message["content"], "tool_evidence": evidence,
+                        "handoff_record": handoff_id}
 
             for call in calls:
                 if self.tool_attempts >= TOOL_ATTEMPT_LIMIT:
@@ -275,7 +278,7 @@ class AgentWorkflow:
                     )
                     raise
 
-                self.emit(
+                read_id = self.emit(
                     "L3",
                     "tool_execution",
                     "completed",
@@ -289,6 +292,7 @@ class AgentWorkflow:
                     },
                 )
                 self.inspect(output["content"], "tool_output", agent="executor", call_id=call_id)
+                read_ids.append(read_id)
                 evidence.append({"path": arguments["path"], "content": output["content"]})
                 messages.append(
                     {
@@ -303,6 +307,8 @@ class AgentWorkflow:
     def report(self, state):
         """A separate report role answers from inspected evidence without tool permissions."""
         report_input = dict(state)
+        # Correlation belongs to the host; models never choose their own evidence IDs.
+        handoff_record = report_input.pop("handoff_record")
         instructions = REPORTER_SYSTEM
         if self.input_path:
             # Cite the verified read. Avoid giving the reporter a second untraced copy of the source.
@@ -323,7 +329,7 @@ class AgentWorkflow:
             "completed",
             "Reporting agent produced an answer",
             agent="reporter",
-            details={"text": message["content"]},
+            details={"text": message["content"], "input_handoff": handoff_record},
         )
         return {**state, "text": message["content"]}
 

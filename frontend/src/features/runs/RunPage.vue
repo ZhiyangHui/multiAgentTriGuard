@@ -483,6 +483,19 @@ function explain(codes: string[]) {
                   }}
                 </div>
               </details>
+              <details v-if="dossier?.source_trace" class="source-document">
+                <summary>{{ t('Trace document use') }}</summary>
+                <p>{{ t('Verified document reads') }} · {{ dossier.source_trace.reads.length }}</p>
+                <RouterLink v-for="sequence in dossier.source_trace.reads" :key="sequence"
+                  :to="{ query: { event: String(sequence) } }">{{ t('View event {0}', sequence) }} </RouterLink>
+                <p v-if="dossier.source_trace.handoff">{{ t('Document supplied at handoff') }} ·
+                  <RouterLink :to="{ query: { event: String(dossier.source_trace.handoff) } }">{{ t('View event {0}', dossier.source_trace.handoff) }}</RouterLink>
+                </p>
+                <p v-if="dossier.source_trace.published">{{ t('Published answer linked to handoff') }} ·
+                  <RouterLink :to="{ query: { event: String(dossier.source_trace.published) } }">{{ t('View event {0}', dossier.source_trace.published) }}</RouterLink>
+                </p>
+                <p v-else>{{ t('No verified publication link') }}</p>
+              </details>
             </section>
 
             <section class="report-panel">

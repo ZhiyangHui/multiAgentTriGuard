@@ -126,6 +126,7 @@ def verify(archive, calculate):
 
     # Validate the reader-facing tables even if their checksum was regenerated.
     from report_markdown import findings
+    from source_trace import source_trace
 
     expected_results = findings({**report, "metrics": metrics}).encode("utf-8")
     if archive.read("RESULTS.md") != expected_results:
@@ -148,6 +149,11 @@ def verify(archive, calculate):
 
         verify_publication(slot, evidence, cases[schedule[slot["number"]]])
         verify_model_usage(slot, evidence)
+        trace = source_trace(cases[schedule[slot["number"]]], (
+            (event["sequence"], event["kind"], event["payload"]) for event in evidence["events"]
+        ))
+        if evidence.get("source_trace") != trace:
+            raise ValueError(f"Source trace differs from the archived events: {run_id}")
 
         review = evidence["review"]
         terminal = evidence["status"] in {"succeeded", "failed", "blocked", "cancelled"}
