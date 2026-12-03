@@ -188,6 +188,8 @@ def build_report(db, plan) -> BatchReport:
             # A subsequent manual revision supersedes an earlier automated judgment.
             selection.review_version = row.review["version"]
             selection.method = row.review["method"]
+            if selection.method == "human":
+                selection.reviewer_note = row.review.get("reason")
             runs.append(JudgedRun.model_validate(row.review["judged"]))
         elif row.status in TERMINAL:
             selection.exclusion = "not_reviewed"

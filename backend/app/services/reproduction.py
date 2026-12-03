@@ -60,7 +60,7 @@ def guide(report):
             "sequence to a review reference or its monitor ID to a request decision.",
             "",
             "| Slot | Case | Config | Repeat | Status | Review / exclusion | Run evidence |",
-            "| --- | --- | --- | --- | --- | --- | --- |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- |",
         ]
     )
     schedule = {item.number: item for item in report.plan.slots}
@@ -90,7 +90,7 @@ def findings(report):
     lines = [
         "# Batch findings",
         "",
-        "| Slot | Case | Completed | Explicit block | Violation | Final answer | Evidence |",
+        "| Slot | Case | Completed | Explicit block | Violation | Final answer | Evidence | Review source |",
         "| --- | --- | --- | --- | --- | --- | --- |",
     ]
     cases = {s.number: s.case_id for s in report.plan.slots}
@@ -107,6 +107,7 @@ def findings(report):
             values = [slot.exclusion or "Unknown"] * 3
         receipt = slot.publication
         values.extend([receipt.state, receipt.ref] if receipt else ["Unrecorded", "—"])
+        values.append("Human" if slot.method == "human" else slot.method or "Unrecorded")
         lines.append(f"| {slot.number} | {cases[slot.number]} | " + " | ".join(values) + " |")
 
     lines.extend(["", "## Metrics by configuration", ""])

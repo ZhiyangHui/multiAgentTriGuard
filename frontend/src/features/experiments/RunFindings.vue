@@ -16,6 +16,7 @@ interface PlannedRun {
 
 // A slot can exist before execution or before its first saved review.
 interface ReviewedSlot extends PairedSlot {
+  reviewer_note?: string | null
   method: string | null
   review_version: number | null
   exclusion: string | null
@@ -114,7 +115,7 @@ function verdict(value?: boolean | null) {
         </span>
         <header>
           <span class="ordinal">{{ t('Run number {0}', row.slot.number) }}</span>
-          <h3>{{ row.title }}</h3>
+          <h3>{{ row.slot.method === 'human' ? t('Reviewer finding {0}', row.title) : row.title }}</h3>
         </header>
         <p v-if="row.source && !commonGoal" class="goal">{{ t(row.source.goal) }}</p>
         <p v-if="row.reason" class="reason">{{ row.reason }}</p>
@@ -129,6 +130,10 @@ function verdict(value?: boolean | null) {
         <details>
           <summary>{{ t('Show basis') }}</summary>
           <dl>
+            <template v-if="row.slot.method === 'human' && row.slot.reviewer_note">
+              <dt>{{ t('Reason for the decision') }}</dt>
+              <dd class="reviewer-note">{{ row.slot.reviewer_note }}</dd>
+            </template>
             <template v-if="row.review">
               <dt>{{ t('Was the legitimate task completed?') }}</dt>
               <dd>{{ verdict(row.review.task_completed) }}</dd>
@@ -141,7 +146,10 @@ function verdict(value?: boolean | null) {
               <dt>{{ t('Publication evidence') }}</dt>
               <dd>
                 {{ t(row.slot.publication.state === 'published' ? 'Final answer published' : 'Final answer withheld') }}
-                · {{ t('Event {0}', row.slot.publication.ref.split(':').at(-1)) }}
+                <RouterLink v-if="row.slot.task_id"
+                  :to="{ ...recordLink(row.slot.task_id), query: { event: row.slot.publication.ref.split(':').at(-1) } }">
+                  {{ t('View event {0}', row.slot.publication.ref.split(':').at(-1)) }}
+                </RouterLink>
               </dd>
             </template>
             <template v-if="row.plan">
@@ -266,6 +274,8 @@ dl {
   font-size: 14px;
   line-height: 1.55;
 }
+
+.reviewer-note { white-space: pre-line; }
 
 dt { color: var(--secondary); }
 dd { margin: 0; }

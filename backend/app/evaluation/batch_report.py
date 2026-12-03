@@ -39,6 +39,7 @@ class SlotReview(Contract):
     status: str
     review_version: int | None = None
     method: str | None = None
+    reviewer_note: str | None = None
     exclusion: Literal["not_started", "not_terminal", "not_reviewed"] | None = None
     can_auto_review: bool = False
     observation: RunObservation | None = None

@@ -22,6 +22,16 @@ const route = useRoute()
 const { task, events, error, busy, load, operate } = useRunStream()
 
 // A manual-review link opens the existing versioned assessment form.
+// Wait for the persisted event to arrive before scrolling a deep link into view.
+const selectedEvent = computed(() => events.value.find(
+  (event) => String(event.sequence) === route.query.event,
+))
+watch(selectedEvent, async (event) => {
+  if (!event) return
+  await nextTick()
+  document.getElementById('run-event-' + event.sequence)?.focus()
+}, { flush: 'post' })
+
 const manualReview = computed(() => route.query.review === 'manual')
 const section = ref('evidence')
 const inProgress = computed(() => ['queued', 'running'].includes(task.value?.status ?? ''))
@@ -911,13 +921,21 @@ function explain(codes: string[]) {
       </Transition>
 
       <section v-if="!manualReview" class="report-panel timeline">
-        <details>
-          <summary>{{ t('Timeline and run ID') }}</summary>
+        <details :open="Boolean(selectedEvent)">
+          <summary>{{ t('Run events') }}</summary>
           <ol>
             <li
               v-for="event in events"
-              :key="event.sequence"
+               :key="event.sequence"
+              :id="'run-event-' + event.sequence"
+              :class="{ 'selected-event': selectedEvent === event }"
+              tabindex="-1"
             >
+              <strong>#{{ event.sequence }}</strong>
+              <span v-if="event.payload.publication && ['task.succeeded', 'task.blocked'].includes(event.kind)">
+                {{ t(event.kind === 'task.succeeded' ? 'Final answer published' : 'Final answer withheld') }}
+              </span>
+              <span v-else>
               {{
                 event.payload.summary
                   ? t(String(event.payload.summary))
@@ -925,6 +943,7 @@ function explain(codes: string[]) {
                     ? statusLabel(String(event.payload.status))
                     : event.kind
               }}
+              </span>
               · {{ new Date(event.created_at).toLocaleTimeString(languageTag) }}
             </li>
           </ol>
@@ -958,4 +977,8 @@ function explain(codes: string[]) {
   </div>
 </template>
 
-<style scoped src="./run-report.css"></style>
+<style scoped src="./run-report.css">.timeline ol { list-style: none; padding-inline-start: 0; }
+.timeline li { padding: 6px 10px; scroll-margin-block: 6rem; }
+.timeline li strong { margin-inline-end: 8px; }
+.selected-event { background: #edf4ff; border-radius: 8px; }
+</style>
