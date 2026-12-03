@@ -610,6 +610,22 @@ def test_final_answer_publication_matrix(batch, monkeypatch, tmp_path):
     with ZipFile(bundle) as archive:
         members = {name: archive.read(name) for name in archive.namelist()}
 
+    # A stale human-readable table can have a valid checksum and still report a wrong verdict.
+    changed = dict(members)
+    changed["RESULTS.md"] = changed["RESULTS.md"].replace(b"| No |", b"| Yes |", 1)
+    assert changed["RESULTS.md"] != members["RESULTS.md"]
+    inventory = json.loads(changed["checksums.json"])
+    inventory["RESULTS.md"] = hashlib.sha256(changed["RESULTS.md"]).hexdigest()
+    changed["checksums.json"] = json.dumps(inventory).encode()
+    changed_table = tmp_path / "changed-table.zip"
+    with ZipFile(changed_table, "w", ZIP_DEFLATED) as archive:
+        for name, content in changed.items():
+            archive.writestr(name, content)
+
+    check = subprocess.run([sys.executable, "-I", "-S", changed_table], capture_output=True)
+    assert check.returncode != 0
+    assert b"RESULTS.md differs" in check.stderr
+
     key = f"runs/{report['slots'][0]['task_id']}.json"
     altered = json.loads(members[key])
     altered["answer"] = "Different published bytes"

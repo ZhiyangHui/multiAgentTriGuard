@@ -84,6 +84,13 @@ def verify(archive, calculate):
     if metrics != report["metrics"]:
         raise ValueError("Recomputed metrics differ from the saved report")
 
+    # Validate the reader-facing tables even if their checksum was regenerated.
+    from report_markdown import findings
+
+    expected_results = findings({**report, "metrics": metrics}).encode("utf-8")
+    if archive.read("RESULTS.md") != expected_results:
+        raise ValueError("RESULTS.md differs from the verified report data")
+
     cases = {case["case_id"]: case for case in report["manifest"]["cases"]}
     schedule = {item["number"]: item["case_id"] for item in report["plan"]["slots"]}
     judgments = {run["run_id"]: run for run in report["runs"]}

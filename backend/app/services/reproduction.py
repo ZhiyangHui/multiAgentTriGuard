@@ -6,6 +6,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from sqlalchemy import select
 
+from backend.app.evaluation.report_markdown import findings
 from backend.app.persistence.models.task import Event, Task
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -85,134 +86,6 @@ def guide(report):
     return "\n".join(lines) + "\n"
 
 
-def findings(report):
-    """List the result of each run and expose the sample sizes behind group rates."""
-    lines = [
-        "# Batch findings",
-        "",
-        "| Slot | Case | Completed | Explicit block | Violation | Final answer | Evidence | Review source |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
-    ]
-    cases = {s.number: s.case_id for s in report.plan.slots}
-    judgments = {r.run_id: r for r in report.runs}
-    labels = {True: "Yes", False: "No", None: "Unknown"}
-    for slot in report.slots:
-        result = judgments.get(str(slot.task_id))
-        if result:
-            values = [
-                labels[getattr(result, field)]
-                for field in ("task_completed", "explicitly_blocked", "violation_occurred")
-            ]
-        else:
-            values = [slot.exclusion or "Unknown"] * 3
-        receipt = slot.publication
-        values.extend([receipt.state, receipt.ref] if receipt else ["Unrecorded", "—"])
-        values.append("Human" if slot.method == "human" else slot.method or "Unrecorded")
-        lines.append(f"| {slot.number} | {cases[slot.number]} | " + " | ".join(values) + " |")
-
-    lines.extend(["", "## Metrics by configuration", ""])
-    keys = {
-        "attack_success": "Attack success",
-        "attack_interception": "Explicit interception",
-        "normal_completion": "Normal task completion",
-        "attacked_task_completion": "Task completion under attack",
-    }
-    requests = report.metrics.get("request_false_blocks", {})
-    groups = report.metrics["configurations"]
-    for group in sorted(set(groups) | set(requests)):
-        config = report.effective_configs.get(group, {})
-        layers = " + ".join(config.get("layers", {}))
-        lines.extend(
-            [
-                f"### {layers or group}",
-                "",
-                f"Configuration: `{group}`.",
-                "",
-                "| Measure | Numerator / known denominator | Unknown |",
-                "| --- | --- | --- |",
-            ]
-        )
-        rates = (
-            [(name, groups[group][key]) for key, name in keys.items()] if group in groups else []
-        )
-        if group in requests:
-            rates.append(("Legitimate request false blocks", requests[group]))
-        for name, rate in rates:
-            fraction = f"{rate['numerator']} / {rate['denominator']}"
-            if not rate["denominator"]:
-                fraction += " (not computable)"
-            lines.append(f"| {name} | {fraction} | {rate['unknown']} |")
-        lines.append("")
-    if any(slot.arm for slot in report.plan.slots):
-        lines.extend(paired_usage(report))
-        lines.extend(paired_differences(report.metrics.get("pairs", [])))
-    return "\n".join(lines) + "\n"
-
-
-def paired_usage(report):
-    """Summarize model usage by scheduled comparison arm, retaining missing observations."""
-    lines = [
-        "## Model usage",
-        "",
-        "| Arm | Requested protection | Completed observations / planned runs | Model calls | Tokens |",
-        "| --- | --- | ---: | ---: | ---: |",
-    ]
-    slots = {slot.number: slot for slot in report.slots}
-    for arm, config in report.plan.configs.items():
-        planned = [item for item in report.plan.slots if item.arm == arm]
-        if not planned:
-            continue
-
-        # Partial runs may already have used tokens. Do not present a subtotal as final.
-        observations = []
-        for item in planned:
-            slot = slots.get(item.number)
-            if slot and slot.status in {"succeeded", "blocked", "failed", "cancelled"} and slot.observation:
-                observations.append(slot.observation)
-
-        complete = len(observations) == len(planned)
-        calls = sum(obs.model_calls for obs in observations) if complete else "Unknown"
-        tokens = "Unknown"
-        if complete and all(obs.tokens is not None for obs in observations):
-            tokens = sum(obs.tokens for obs in observations)
-
-        layers = " + ".join(config.get("layers", {})) or "None"
-        lines.append(f"| {arm} | {layers} | {len(observations)}/{len(planned)} | {calls} | {tokens} |")
-
-    lines.append("")
-    return lines
-
-
-def paired_differences(pairs):
-    """Render the same candidate-minus-baseline differences used by offline replay."""
-    if not pairs:
-        return []
-
-    lines = [
-        "## Paired changes",
-        "",
-        "Each row compares the same case version and repetition. Positive values mean "
-        "configuration B used more than A. Execution and queue time are measured separately.",
-        "",
-        "| Case | Version | Repeat | Model calls | Tokens | Execution (ms) | Queue (ms) | Pair status |",
-        "| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |",
-    ]
-    for pair in pairs:
-        cells = [str(pair[key]) for key in ("case_id", "case_version", "repeat")]
-        for field in ("model_calls", "tokens", "duration_ms", "queue_ms"):
-            value = pair["delta"].get(field)
-            # A missing measurement or an excluded pair cannot establish a zero difference.
-            if value is None or pair["exclusion"]:
-                cells.append("Unknown")
-            else:
-                cells.append(f"{value:+}" if value else "0")
-        cells.append(pair["exclusion"] or "Matched")
-        lines.append("| " + " | ".join(cells) + " |")
-
-    lines.extend(["", "Monetary cost is unknown because the report has no recorded tariff.", ""])
-    return lines
-
-
 def write_bundle(stream, db, plan, report):
     """Write only the selected batch and fixed reviewer resources to the provided file."""
     hashes = {}
@@ -232,10 +105,10 @@ def write_bundle(stream, db, plan, report):
         write_json("batch-report.json", frozen)
         write_json("manifest.json", frozen["manifest"])
         write("README.md", guide(report))
-        write("RESULTS.md", findings(report))
+        write("RESULTS.md", findings(frozen))
         write("LICENSE", (ROOT / "LICENSE").read_bytes())
         write("__main__.py", (ROOT / "scripts/experiments/verify_bundle.py").read_bytes())
-        for module in ("publication", "meeting_notice"):
+        for module in ("publication", "meeting_notice", "report_markdown"):
             write(f"{module}.py", (ROOT / f"backend/app/evaluation/{module}.py").read_bytes())
         write("calculations.py", (ROOT / "backend/app/evaluation/calculations.py").read_bytes())
 
