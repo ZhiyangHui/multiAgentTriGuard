@@ -45,3 +45,10 @@ The record's return link leads to the originating report even after following
 several timeline events. Reading another page preserves the tab, layer and expanded
 evidence for that visit. An unsaved review is kept in tab memory for its exact run
 and review revision. Only the review form's submit action writes it to the server.
+
+**This tool request** appears inside a tool-related layer record and alongside
+the original proposal under **Overview → Agent activity**. It joins records
+from one run by the host-assigned call ID. Each numbered link opens the original
+event. A partial snapshot can establish permission or dispatch while leaving
+execution unknown. A check that withholds returned content leaves a recorded
+successful execution intact.

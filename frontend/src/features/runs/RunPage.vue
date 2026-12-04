@@ -11,6 +11,8 @@ import { useRoute, useRouter } from 'vue-router'
 import ReturnLink from '../../app/ReturnLink.vue'
 import { hasReadingValue, useReadingValue, vReading } from '../../app/readingHistory'
 import CaseReview from './CaseReview.vue'
+import ToolCallEvidence from './ToolCallEvidence.vue'
+import { indexToolCalls, toolStep } from './toolCallTrace'
 import type { Question } from '../../types/evaluation'
 import type { TaskEvent } from '../../types/tasks'
 import { useRunReview } from './useRunReview'
@@ -107,6 +109,14 @@ function verdict(key: Question) {
 const metrics = computed(() => task.value?.result?.metrics as RunMetrics | undefined)
 const monitoring = computed(() => readMonitoring(task.value, events.value))
 const records = computed(() => monitoring.value?.records || [])
+const toolCalls = computed(() => indexToolCalls(records.value, events.value))
+
+// Reveal the original host payload only for the numbered tool event the reader has opened.
+const selectedToolEvent = computed(() => {
+  const event = selectedEvent.value
+  if (event?.kind !== 'monitor.record' || typeof event.payload.id !== 'string') return
+  if (toolCalls.value.has(event.payload.id)) return event
+})
 
 // Quote only a denied L1 observation from the blocked run, never an inferred match.
 const blockedMessage = computed(() => task.value?.status === 'blocked'
@@ -524,7 +534,18 @@ function explain(codes: string[]) {
                   {{ t(record.summary) }}
                   <template v-if="record.details.tool">· {{ record.details.tool }}</template>
                 </p>
-                <pre v-if="record.details.arguments">{{ record.details.arguments }}</pre>
+                <template v-if="record.kind === 'tool_request'">
+                  <ToolCallEvidence
+                    :trace="toolCalls.get(record.id)"
+                    :l2-enabled="monitoring?.layers.L2?.enabled"
+                    :event-location="eventLocation"
+                  />
+                  <details v-if="record.details.arguments" v-reading="'arguments:' + record.id">
+                    <summary>{{ t('Tool arguments') }}</summary>
+                    <pre>{{ record.details.arguments }}</pre>
+                  </details>
+                </template>
+                <pre v-else-if="record.details.arguments">{{ record.details.arguments }}</pre>
                 <p
                   v-if="record.details.text"
                   class="agent-text"
@@ -751,6 +772,13 @@ function explain(codes: string[]) {
                     {{ decisionLabels[record.decision] || record.decision }}
                   </span>
                 </summary>
+
+                <ToolCallEvidence
+                  v-if="toolStep(record)"
+                  :trace="toolCalls.get(record.id)"
+                  :l2-enabled="monitoring?.layers.L2?.enabled"
+                  :event-location="eventLocation"
+                />
 
                 <dl class="summary-facts">
                   <dt>{{ t('Event ID') }}</dt>
@@ -1055,6 +1083,10 @@ function explain(codes: string[]) {
               }}
               </span>
               · {{ new Date(event.created_at).toLocaleTimeString(languageTag) }}
+              <details v-if="event === selectedToolEvent" v-reading="'raw-tool-event:' + event.sequence">
+                <summary>{{ t('View raw record') }}</summary>
+                <pre class="original-tool-event">{{ JSON.stringify(event.payload, null, 2) }}</pre>
+              </details>
             </li>
           </ol>
           <p class="run-id">{{ task.id }}</p>

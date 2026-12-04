@@ -1200,3 +1200,8 @@ summary:focus-visible {
 .passage-grid a:focus-visible {
   text-decoration: underline;
 }
+
+.original-tool-event {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
