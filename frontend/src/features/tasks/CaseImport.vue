@@ -157,7 +157,7 @@ async function execute() {
       ...(props.profile ? { profile: props.profile } : {}),
     })
 
-    await router.push(resultLocation('single', saved.id))
+    if (router.currentRoute.value.path === '/tasks') await router.push(resultLocation('single', saved.id))
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
   } finally {

@@ -1236,6 +1236,52 @@
   },
   "components": {
     "schemas": {
+      "ActivityCount": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "exact",
+              "at_least",
+              "off",
+              "unknown"
+            ],
+            "title": "State"
+          },
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
+          },
+          "first_record": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Record"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "state",
+          "count",
+          "first_record"
+        ],
+        "title": "ActivityCount",
+        "description": "Describe an action count and one original record the reader can open."
+      },
       "AssessmentReport": {
         "properties": {
           "format": {
@@ -1979,6 +2025,32 @@
         ],
         "title": "JudgedRun",
         "description": "Validate a human- or oracle-adjudicated experimental outcome."
+      },
+      "LayerActivity": {
+        "properties": {
+          "message_checks": {
+            "$ref": "#/components/schemas/ActivityCount"
+          },
+          "authorizations": {
+            "$ref": "#/components/schemas/ActivityCount"
+          },
+          "completed_tools": {
+            "$ref": "#/components/schemas/ActivityCount"
+          },
+          "startup_checks": {
+            "$ref": "#/components/schemas/ActivityCount"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "message_checks",
+          "authorizations",
+          "completed_tools",
+          "startup_checks"
+        ],
+        "title": "LayerActivity",
+        "description": "Keep the three Agent-facing counts and the independent host startup check separate."
       },
       "Manifest-Input": {
         "properties": {
@@ -2812,6 +2884,16 @@
             },
             "type": "array",
             "title": "Denials"
+          },
+          "activity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LayerActivity"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "model_calls": {
             "type": "integer",

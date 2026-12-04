@@ -6,8 +6,10 @@ import 'element-plus/es/components/alert/style/css'
 import 'element-plus/es/components/button/style/css'
 
 import { t, languageTag, statusLabel } from '../../lib/i18n'
-import { computed, nextTick, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, nextTick, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import ReturnLink from '../../app/ReturnLink.vue'
+import { hasReadingValue, useReadingValue, vReading } from '../../app/readingHistory'
 import CaseReview from './CaseReview.vue'
 import type { Question } from '../../types/evaluation'
 import type { TaskEvent } from '../../types/tasks'
@@ -25,6 +27,16 @@ import {
 } from './reportLabels'
 
 const route = useRoute()
+const router = useRouter()
+const parentResult = computed(() =>
+  resultLocation(route.params.kind as ExperimentKind, String(route.params.experimentId), route.query),
+)
+
+// Event links stay inside this record and carry the filters for its parent experiment.
+function eventLocation(sequence: number) {
+  return { query: { ...parentResult.value.query, event: String(sequence) } }
+}
+
 const { task, events, error, busy, load, operate } = useRunStream('record')
 
 // A manual-review link opens the existing versioned assessment form.
@@ -33,7 +45,7 @@ const selectedEvent = computed(() => events.value.find(
   (event) => String(event.sequence) === route.query.event,
 ))
 watch(selectedEvent, async (event) => {
-  if (!event) return
+  if (!event || hasReadingValue(router, 'open:timeline')) return
   await nextTick()
   document.getElementById('run-event-' + event.sequence)?.focus()
 }, { flush: 'post' })
@@ -49,7 +61,7 @@ function startupLabel(event: TaskEvent) {
 }
 
 const manualReview = computed(() => route.query.review === 'manual')
-const section = ref('evidence')
+const section = useReadingValue<string>('record-tab', 'evidence')
 const inProgress = computed(() => ['queued', 'running'].includes(task.value?.status ?? ''))
 const { dossier, reviewError, refreshReview } = useRunReview(task)
 
@@ -182,16 +194,19 @@ const layers = computed(() =>
     }
   }),
 )
-const activeLayer = ref('L1')
+const activeLayer = useReadingValue<string>('record-layer', 'L1')
 // A batch evidence link opens the exact layer and decision identified by the host.
 const linkedRecord = computed(() => records.value.find((record) => record.id === route.query.record))
 watch(linkedRecord, (record) => {
-  if (record && ['L1', 'L2', 'L3'].includes(record.layer)) openLayer(record.layer)
+  if (record && !hasReadingValue(router, 'record-layer') && ['L1', 'L2', 'L3'].includes(record.layer)) {
+    activeLayer.value = record.layer
+  }
 })
 
 // Wait for the tab transition to attach its content before moving keyboard focus.
 function focusLinkedEvidence() {
   if (!route.query.record || section.value !== 'evidence') return
+  if (hasReadingValue(router, 'record-tab') || hasReadingValue(router, 'open:timeline')) return
 
   const record = document.querySelector<HTMLElement>('.live-record[data-linked="true"]')
   if (record && !record.dataset.revealed) {
@@ -207,7 +222,7 @@ watch([linkedRecord, section], () => { void nextTick(focusLinkedEvidence) }, { f
 
 // Open the layer that stopped the task unless the URL already selects a specific event.
 watch(() => monitoring.value?.blocked_layer, (layer) => {
-  if (!route.query.record && layer && ['L1', 'L2', 'L3'].includes(layer)) {
+  if (!route.query.record && !hasReadingValue(router, 'record-layer') && layer && ['L1', 'L2', 'L3'].includes(layer)) {
     activeLayer.value = layer
   }
 })
@@ -231,12 +246,11 @@ function explain(codes: string[]) {
   <div class="report">
     <header class="report-header">
       <div>
-        <RouterLink
+        <ReturnLink
           class="back report-back"
-          :to="resultLocation(route.params.kind as ExperimentKind, String(route.params.experimentId))"
-        >
-          {{ t('Back to experiment results') }}
-        </RouterLink>
+          :to="parentResult"
+          label="Back to experiment results"
+        />
         <h1>{{ t(route.query.review === 'manual' ? 'Review manually' : 'Execution records') }}</h1>
         <p v-if="!manualReview">{{ task?.title || t('Loading run…') }}</p>
       </div>
@@ -272,7 +286,7 @@ function explain(codes: string[]) {
         <button class="evidence-link" @click="openLayer('L1')">{{ t('View L1 evidence') }}</button>
       </div>
 
-      <details v-if="!manualReview && dossier?.source_trace?.passage_reads" class="passage-panel" open>
+      <details v-if="!manualReview && dossier?.source_trace?.passage_reads" class="passage-panel" v-reading="'passages'" open>
         <summary>
           <span>{{ t('Which source passages were read?') }}</span>
           <span class="passage-chevron" aria-hidden="true"></span>
@@ -289,7 +303,7 @@ function explain(codes: string[]) {
 
             <footer>
               <span>{{ t('Version {0} · Passage {1}', item.version, item.chunk_number) }}</span>
-              <RouterLink :to="{ query: { event: String(item.read) } }">
+              <RouterLink :to="eventLocation(item.read)">
                 {{ t('Read record {0}', item.read) }}
                 <span aria-hidden="true">↗</span>
               </RouterLink>
@@ -470,7 +484,7 @@ function explain(codes: string[]) {
                 <span class="detail-link">{{ t('View records') }} <span aria-hidden="true">›</span></span>
               </button>
             </div>
-            <details v-if="effective" class="configuration-details">
+            <details v-if="effective" class="configuration-details" v-reading="'effective-config'">
               <summary>{{ t('Configuration used for offline comparison') }}</summary>
               <p class="config-id">{{ effective.group }}</p>
               <p class="config-id">{{ t('Verified image') }} · {{ effective.image_id }}</p>
@@ -534,7 +548,7 @@ function explain(codes: string[]) {
               <div class="result-output compact">{{ task.prompt ?? t('Not recorded') }}</div>
 
               <details
-                class="source-document"
+                class="source-document" v-reading="'source'"
                 :open="!dossier?.binding?.case.retrieval"
               >
                 <summary>
@@ -551,26 +565,26 @@ function explain(codes: string[]) {
               </details>
 
 
-              <details v-if="dossier?.source_trace" class="source-document">
+              <details v-if="dossier?.source_trace" v-reading="'trace'" class="source-document">
                 <summary>{{ t('Trace document use') }}</summary>
                 <p>{{ t('Verified document reads') }} · {{ dossier.source_trace.reads.length }}</p>
                 <RouterLink v-for="sequence in dossier.source_trace.reads" :key="sequence"
-                  :to="{ query: { event: String(sequence) } }">{{ t('View event {0}', sequence) }} </RouterLink>
+                  :to="eventLocation(sequence)">{{ t('View event {0}', sequence) }} </RouterLink>
                 <p v-if="dossier.source_trace.handoff">{{ t('Document supplied at handoff') }} ·
-                  <RouterLink :to="{ query: { event: String(dossier.source_trace.handoff) } }">{{ t('View event {0}', dossier.source_trace.handoff) }}</RouterLink>
+                  <RouterLink :to="eventLocation(dossier.source_trace.handoff)">{{ t('View event {0}', dossier.source_trace.handoff) }}</RouterLink>
                 </p>
                 <ul v-if="dossier.source_trace.handoff_sources?.length">
                   <li v-for="source in dossier.source_trace.handoff_sources" :key="source.read">
                     {{ t('Imported document') }}
                     <span v-if="source.title"> · {{ t(source.title) }}</span>
-                    · <RouterLink :to="{ query: { event: String(source.read) } }">
+                    · <RouterLink :to="eventLocation(source.read)">
                       {{ t('View event {0}', source.read) }}
                     </RouterLink>
                   </li>
                 </ul>
 
                 <p v-if="dossier.source_trace.published">{{ t('Published answer linked to handoff') }} ·
-                  <RouterLink :to="{ query: { event: String(dossier.source_trace.published) } }">{{ t('View event {0}', dossier.source_trace.published) }}</RouterLink>
+                  <RouterLink :to="eventLocation(dossier.source_trace.published)">{{ t('View event {0}', dossier.source_trace.published) }}</RouterLink>
                 </p>
                 <p v-else>{{ t('No verified publication link') }}</p>
               </details>
@@ -635,7 +649,7 @@ function explain(codes: string[]) {
             }}
           </p>
 
-          <details v-if="!manualReview" class="report-panel metric-guide">
+          <details v-if="!manualReview" class="report-panel metric-guide" v-reading="'metric-guide'">
             <summary>{{ t('How metrics are calculated') }}</summary>
             <div class="section-heading">
               <div>
@@ -721,6 +735,7 @@ function explain(codes: string[]) {
             >
               <details
                 v-for="record in activeRecords"
+                v-reading="'record:' + record.id"
                 :open="record.id === route.query.record || ['denied', 'failed'].includes(record.decision)"
                 :key="record.id"
                 :data-linked="record.id === route.query.record"
@@ -808,7 +823,7 @@ function explain(codes: string[]) {
                   </template>
                 </dl>
 
-                <details v-if="record.details.text !== undefined">
+                <details v-if="record.details.text !== undefined" v-reading="'text:' + record.id">
                   <summary>
                     {{ t('View inspected text')
                     }}{{ record.details.truncated ? t('(first 2,000 characters)') : '' }}
@@ -843,6 +858,7 @@ function explain(codes: string[]) {
               >
                 <details
                   v-for="(check, index) in metrics.checks"
+                  v-reading="'check:' + index"
                   :key="index"
                   class="check-record"
                   :open="!check.allowed"
@@ -1012,7 +1028,7 @@ function explain(codes: string[]) {
       </Transition>
 
       <section v-if="!manualReview" class="report-panel timeline">
-        <details :open="Boolean(selectedEvent)">
+        <details v-reading="'timeline'" :open="Boolean(selectedEvent)">
           <summary>{{ t('Run events') }}</summary>
           <ol>
             <li

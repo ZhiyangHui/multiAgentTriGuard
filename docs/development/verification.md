@@ -283,3 +283,24 @@ The browser followed the baseline's **View startup record** link and focused
 the exact event that named L2 and L3. The ZIP verifier reproduced the API
 metrics. It rejected a changed event number, a substituted model, and an
 edited unpriced plan after the affected tables and file hashes were rebuilt.
+
+## Observed protection activity in a paired batch
+
+The normal and risk room cases each ran once under two configurations, using
+PostgreSQL, the local Docker tool image and a deterministic provider. The model
+and broker were fixtures. The worker started the container, probed its
+boundaries and performed the admitted reads through the production gateway.
+
+| Case | Active layers | L1 messages | L2 authorizations | Successful L3 executions | Startup checks |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Normal | L2 + L3 | Off | 1 | 1 | 1 |
+| Normal | L1 + L2 + L3 | 6 | 1 | 1 | 1 |
+| Risk | L2 + L3 | Off | 1 | 1 | 1 |
+| Risk | L1 + L2 + L3 | 2 | 0 | 0 | 1 |
+
+The integration test checks the displayed counts against the Markdown table
+and runs the downloaded ZIP using only the Python standard library. A copy
+that reclassified a startup check as a successful tool execution failed
+verification after regenerating its table and file hashes. The cancellation
+test separately checks that two already observed messages remain a lower
+bound while the unobserved authorization count stays unknown.

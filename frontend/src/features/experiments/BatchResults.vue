@@ -1,11 +1,13 @@
 <!-- Compare saved judgments and download the exact snapshot displayed on this page. -->
 <script setup lang="ts">
+import { vReading } from '../../app/readingHistory'
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { request } from '../../api/client'
 import ExperimentReport, { type ComparisonGroup } from './ExperimentReport.vue'
 import RunFindings from './RunFindings.vue'
 import { interruptionOf } from './runInterruption'
-import { useRecordLink } from '../../app/experimentRoutes'
+import { useRoute, useRouter } from 'vue-router'
+import { batchViews, useRecordLink, type BatchSection } from '../../app/experimentRoutes'
 import type { PairArchive, FrozenTariff, PairMeasurements, PairedSlot } from './PairedResults.vue'
 import MetricBreakdown, { type RateMember } from './MetricBreakdown.vue'
 import RequestFindings, { type CallEvidence, type RequestRate } from './RequestFindings.vue'
@@ -87,6 +89,8 @@ interface Report {
 }
 
 const recordLink = useRecordLink()
+const route = useRoute()
+const router = useRouter()
 const props = defineProps<{ planId: string; progressKey: string; name: string; model?: string }>()
 // Refresh replaces the entire server snapshot. Its individual evidence rows are read-only.
 const report = shallowRef<Report>()
@@ -95,17 +99,28 @@ const sections = computed(() => {
   const current = report.value
   if (!current) return []
 
-  const entries = ['Individual results']
+  const entries: BatchSection[] = ['Individual results']
   if (current.manifest && current.metrics.pairs?.length) entries.push('Case comparison')
   entries.push('Evaluation metrics')
   if (current.metrics.request_false_blocks) entries.push('False blocks')
   return entries
 })
 
-const selectedSection = ref('')
+// Read the saved tab after the report arrives. Older batches fall back to their first usable tab.
 const activeSection = computed(() =>
-  sections.value.includes(selectedSection.value) ? selectedSection.value : sections.value[0],
+  sections.value.find(section => batchViews[section] === route.query.view) ?? sections.value[0],
 )
+
+// Switching within a report updates the current history entry so Back goes straight to the evidence source.
+function selectSection(section: BatchSection) {
+  if (section === activeSection.value) return
+
+  void router.replace({
+    path: route.path,
+    query: { ...route.query, view: batchViews[section], case: undefined, repeat: undefined },
+    hash: route.hash,
+  })
+}
 
 const error = ref('')
 const loading = ref(false)
@@ -519,7 +534,7 @@ onBeforeUnmount(() => {
             :key="section"
             type="button"
             :aria-pressed="section === activeSection"
-            @click="selectedSection = section"
+            @click="selectSection(section)"
           >
             {{ t(section) }}
           </button>
@@ -604,6 +619,7 @@ onBeforeUnmount(() => {
                       :members="report.metrics.run_members[group][key]"
                       :labels="caseLabels"
                       :metric="t(label)"
+                      :reading-key="'metric:' + group + ':' + key"
                       :group="groupLabel(group)"
                     />
                   </td>
@@ -612,7 +628,7 @@ onBeforeUnmount(() => {
                   <th scope="row">
                     <button
                       class="metric-link"
-                      @click="selectedSection = 'False blocks'"
+                      @click="selectSection('False blocks')"
                     >
                       {{ t('False block rate for legitimate calls') }}
                     </button>
@@ -657,6 +673,7 @@ onBeforeUnmount(() => {
                     :key="group"
                   >
                     <details
+                      v-reading="'legacy-members:' + group"
                       :open="runsByConfiguration.get(group)?.length === 1"
                     >
                       <summary>

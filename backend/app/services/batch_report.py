@@ -12,7 +12,7 @@ from backend.app.evaluation.batch_report import (
     replay_metrics,
 )
 from backend.app.evaluation.calculations import billing_usage
-from backend.app.evaluation.comparison_evidence import defense_denials
+from backend.app.evaluation.comparison_evidence import defense_denials, layer_activity
 from backend.app.evaluation.metrics import JudgedRun
 from backend.app.evaluation.publication import read_receipt
 from backend.app.evaluation.request_metrics import capture_requests
@@ -21,7 +21,7 @@ from backend.app.persistence.models.task import BatchSlot, Event, Task
 from backend.app.services.batch_execution import slot_status
 
 
-def read_observation(row, intervention_records, *, priced=False):
+def read_observation(row, observed_records, *, priced=False):
     """Keep evidence from the worker snapshot; missing provider usage stays unknown."""
     result = row.result or {}
     metrics = result.get("metrics", {})
@@ -48,7 +48,11 @@ def read_observation(row, intervention_records, *, priced=False):
     duration_ms, source = execution_timing(row.terminal_payload, metrics.get("duration_ms"))
     return RunObservation(
         answer=result.get("text"),
-        denials=defense_denials(intervention_records),
+        denials=defense_denials(observed_records),
+        activity=layer_activity(
+            observed_records, row.effective,
+            complete=isinstance(final_records, list) and row.status in {"succeeded", "blocked"},
+        ),
         effective_group=row.effective["group"] if row.effective else None,
         readiness_event=row.readiness_sequence if row.effective else None,
         model_calls=row.calls_started,
@@ -143,7 +147,7 @@ def build_report(db, plan) -> BatchReport:
                 Event.kind == "monitor.record",
                 or_(
                     Event.payload["kind"].as_string().in_(
-                        ["tool_request", "message_check", "authorization", "tool_execution"]
+                        ["tool_request", "message_check", "authorization", "tool_execution", "boundary_probe"]
                     ),
                     Event.payload["decision"].as_string() == "denied",
                 ),

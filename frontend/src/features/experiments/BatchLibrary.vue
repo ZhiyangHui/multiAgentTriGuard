@@ -1,7 +1,9 @@
 <!-- Open the result of one experiment; its individual run records live on that result page. -->
 <script setup lang="ts">
-import { resultLocation } from '../../app/experimentRoutes'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { positivePosition, resultLocation } from '../../app/experimentRoutes'
+import ReturnLink from '../../app/ReturnLink.vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { request } from '../../api/client'
 import { languageTag, statusLabel, t } from '../../lib/i18n'
 
@@ -17,6 +19,8 @@ interface ExperimentSummary {
 }
 
 const props = defineProps<{ compact?: boolean }>()
+const route = useRoute()
+const router = useRouter()
 const pageSize = props.compact ? 4 : 20
 const page = ref(0)
 const entries = ref<ExperimentSummary[]>([])
@@ -24,32 +28,53 @@ const visible = computed(() => entries.value.slice(0, pageSize))
 const loading = ref(true)
 const error = ref('')
 const lifetime = new AbortController()
+let generation = 0
+let returning = false
 
 // Fetch one extra row so the interface only offers another page when it exists.
 async function load(next: number) {
+  const turn = ++generation
   loading.value = true
   error.value = ''
 
   try {
-    entries.value = await request<ExperimentSummary[]>(
+    const items = await request<ExperimentSummary[]>(
       `/experiments/history?limit=${pageSize + 1}&offset=${next * pageSize}`,
       { signal: lifetime.signal },
     )
-    page.value = next
+    if (turn === generation) {
+      entries.value = items
+      page.value = next
+    }
   } catch (cause) {
-    if (!lifetime.signal.aborted) error.value = String(cause)
+    if (turn === generation && !lifetime.signal.aborted) error.value = String(cause)
   } finally {
-    loading.value = false
+    if (turn === generation) loading.value = false
   }
 }
 
-onMounted(() => load(0))
+// Pagination belongs to the list visit so returning from an experiment can load the same rows.
+function changePage(index: number) {
+  void router.replace({ path: route.path, query: { ...route.query, page: index ? String(index + 1) : undefined } })
+}
+
+watch(() => props.compact ? 1 : positivePosition(route.query.page) ?? 1, number => {
+  if (props.compact || route.path === '/experiments') void load(number - 1)
+}, { immediate: true })
+
+// The compact list stays with the draft; refresh its server data when the operator comes back.
+onDeactivated(() => { returning = true })
+onActivated(() => {
+  if (returning && props.compact) void load(0)
+  returning = false
+})
 onBeforeUnmount(() => lifetime.abort())
 </script>
 
 <template>
   <section :class="{ history: compact }">
     <header :class="compact ? 'card-heading' : 'page-title'">
+      <ReturnLink v-if="!compact" class="report-back" to="/tasks" label="Back to experiment setup" />
       <h2 v-if="compact">{{ t('Recent runs') }}</h2>
       <h1 v-else>{{ t('Experiment history') }}</h1>
       <RouterLink v-if="compact && entries.length > pageSize" to="/experiments">
@@ -82,10 +107,10 @@ onBeforeUnmount(() => lifetime.abort())
     </ul>
 
     <nav v-if="!compact && (page || entries.length > pageSize)" class="history-pages">
-      <button class="text-action" :disabled="loading || !page" @click="load(page - 1)">
+      <button class="text-action" :disabled="loading || !page" @click="changePage(page - 1)">
         {{ t('Previous page') }}
       </button>
-      <button class="text-action" :disabled="loading || entries.length <= pageSize" @click="load(page + 1)">
+      <button class="text-action" :disabled="loading || entries.length <= pageSize" @click="changePage(page + 1)">
         {{ t('Next page') }}
       </button>
     </nav>

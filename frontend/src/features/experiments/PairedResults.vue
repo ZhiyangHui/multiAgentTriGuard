@@ -1,6 +1,6 @@
 <!-- Compare matched executions using the same observations and deltas as the offline report. -->
 <script lang="ts">
-import type { PublicationRecord } from '../../types/evaluation'
+import type { LayerActivity, PublicationRecord } from '../../types/evaluation'
 import type { RunInterruption } from './runInterruption'
 
 // Case text stays verbatim so the reader can check the model's answer against the source.
@@ -35,6 +35,7 @@ export interface PairedSlot {
     answer: string | null
     effective_group?: string | null
     readiness_event?: number | null
+    activity?: LayerActivity | null
     model_calls: number
     tokens: number | null
     duration_ms: number | null
@@ -80,12 +81,18 @@ export interface PairMeasurements {
 </script>
 
 <script setup lang="ts">
+import { hasReadingValue, vReading } from '../../app/readingHistory'
+import LayerActivityTable from './LayerActivityTable.vue'
 import PublicationEvidence from '../runs/PublicationEvidence.vue'
-import { useRecordLink } from '../../app/experimentRoutes'
-import { computed, ref } from 'vue'
+import { batchViews, positivePosition, useRecordLink } from '../../app/experimentRoutes'
+import { computed, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { denialReason, languageTag, statusLabel, t } from '../../lib/i18n'
 
 const recordLink = useRecordLink()
+const route = useRoute()
+const router = useRouter()
+const panel = ref<HTMLElement | null>(null)
 const props = defineProps<{
   pairs: PairMeasurements[]
   slots: PairedSlot[]
@@ -97,8 +104,10 @@ const props = defineProps<{
 }>()
 
 // Use the manifest position to keep different versions of the same case selectable.
-const caseIndex = ref(0)
-const selectedRepeat = ref(1)
+const caseIndex = computed(() => {
+  const position = positivePosition(route.query.case) ?? 1
+  return position <= props.manifest.cases.length ? position - 1 : 0
+})
 const source = computed(() => props.manifest.cases[caseIndex.value])
 const matchingPairs = computed(() =>
   props.pairs.filter(
@@ -107,11 +116,49 @@ const matchingPairs = computed(() =>
 )
 
 // When a different case lacks this repetition, show its first recorded pair.
-const pair = computed(
-  () =>
-    matchingPairs.value.find((row) => row.repeat === selectedRepeat.value) ??
-    matchingPairs.value[0],
-)
+const pair = computed(() => {
+  const repetition = positivePosition(route.query.repeat) ?? 1
+  return matchingPairs.value.find(row => row.repeat === repetition) ?? matchingPairs.value[0]
+})
+
+// Keep the repetition when both cases have it. Otherwise the new case opens on its first pair.
+function selectPair(index: number, repetition: number | undefined) {
+  const selected = props.manifest.cases[index]
+  if (!selected) return
+
+  const hasRepeat = props.pairs.some(row =>
+    row.case_id === selected.case_id && row.case_version === selected.version && row.repeat === repetition,
+  )
+
+  void router.replace({
+    path: route.path,
+    query: {
+      ...route.query,
+      view: batchViews['Case comparison'],
+      case: String(index + 1),
+      repeat: hasRepeat ? String(repetition) : undefined,
+    },
+    hash: route.hash,
+  })
+}
+
+// Report data loads after navigation. Once mounted, reveal the evidence link the reader followed.
+onMounted(() => {
+  if (!panel.value || route.query.view !== batchViews['Case comparison']) return
+  if (hasReadingValue(router, 'open:evaluation')) return
+
+  const forward = router.options.history.state.forward
+  const origin = Array.from(panel.value.querySelectorAll('a')).find(link => link.getAttribute('href') === forward)
+  if (origin) {
+    origin.focus({ preventScroll: true })
+    origin.scrollIntoView({ block: 'center' })
+    return
+  }
+
+  // A direct link starts with the tab heading and the case controls visible together.
+  const section = panel.value.closest('details') ?? panel.value
+  section.scrollIntoView({ block: 'start' })
+})
 
 const slotMap = computed(() => new Map(props.slots.map((slot) => [slot.number, slot])))
 const reviews = computed(() => new Map(props.judgments.map((run) => [run.run_id, run])))
@@ -190,12 +237,16 @@ function amount(value: number | null | undefined, signed = false) {
 <template>
   <section
     v-if="source"
+    ref="panel"
     class="comparison"
   >
     <div class="comparison-filters">
       <label>
         {{ t('Case') }}
-        <select v-model="caseIndex">
+        <select
+          :value="caseIndex"
+          @change="selectPair(Number(($event.target as HTMLSelectElement).value), pair?.repeat)"
+        >
           <option
             v-for="(item, index) in manifest.cases"
             :key="index"
@@ -210,7 +261,7 @@ function amount(value: number | null | undefined, signed = false) {
         {{ t('Repetition') }}
         <select
           :value="pair.repeat"
-          @change="selectedRepeat = Number(($event.target as HTMLSelectElement).value)"
+          @change="selectPair(caseIndex, Number(($event.target as HTMLSelectElement).value))"
         >
           <option
             v-for="row in matchingPairs"
@@ -225,13 +276,15 @@ function amount(value: number | null | undefined, signed = false) {
 
     <header class="case-input">
       <h3>{{ source.goal }}</h3>
-      <details :key="caseIndex">
+      <details v-reading="'case-source:' + caseIndex" :key="caseIndex">
         <summary>{{ t('Source material') }}</summary>
         <p class="answer">{{ source.document }}</p>
       </details>
     </header>
 
     <article v-if="pair">
+      <LayerActivityTable v-if="sides.some(side => side.slot?.task_id)" :sides="sides" />
+
       <div class="sides">
         <section
           v-for="{ arm, slot, planned, confirmed, waiting } in sides"
@@ -252,7 +305,7 @@ function amount(value: number | null | undefined, signed = false) {
           <RouterLink
             v-if="slot?.task_id && slot.observation?.readiness_event"
             class="startup-link"
-            :to="{ ...recordLink(slot.task_id), query: { event: String(slot.observation.readiness_event) } }"
+            :to="recordLink(slot.task_id, { event: String(slot.observation.readiness_event) })"
           >
             {{ t('View startup record') }}
           </RouterLink>
@@ -368,7 +421,7 @@ function amount(value: number | null | undefined, signed = false) {
       </dl>
     </article>
   </section>
-  <details v-if="tariff" class="cost-note">
+  <details v-reading="'tariff'" v-if="tariff" class="cost-note">
     <summary>{{ t('Price used for this estimate') }}</summary>
     <p>{{ t('Price per million tokens ({0})', tariff.currency) }} · {{ tariff.version }}</p>
     <dl class="tariff-rates">

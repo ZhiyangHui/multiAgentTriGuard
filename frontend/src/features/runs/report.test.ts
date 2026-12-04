@@ -131,3 +131,19 @@ it('distinguishes measured zero from incomplete or missing observations', () => 
   )
   expect(operationLabel('L2', run('running'), monitoring)).toBe('Operation count not recorded')
 })
+
+// The execution record and the paired result use the same definition of a successful tool call.
+it('keeps a blocked tool separate from a successful runtime self-check', () => {
+  const monitoring = {
+    version: 1, layers: { L3: { enabled: true, state: 'active' } },
+    records: [
+      { id: 'probe', kind: 'boundary_probe', decision: 'passed' },
+      { id: 'denial', kind: 'tool_execution', decision: 'denied' },
+    ].map(record => ({ ...record, at: '', layer: 'L3', summary: '', details: {} })),
+  }
+
+  expect(operationLabel('L3', run('blocked', { monitoring }), monitoring))
+    .toBe('Successful tool executions: 0 · Startup checks: 1')
+  expect(operationLabel('L3', run('cancelled'), monitoring))
+    .toBe('Successful tool executions: Not recorded · Startup checks: At least 1')
+})

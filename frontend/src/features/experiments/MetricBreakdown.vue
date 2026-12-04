@@ -9,11 +9,12 @@ export interface RateMember {
 </script>
 
 <script setup lang="ts">
+import { vReading } from '../../app/readingHistory'
 import { ref } from 'vue'
 import { useRecordLink } from '../../app/experimentRoutes'
 import { t } from '../../lib/i18n'
 
-defineProps<{ members: RateMember[]; labels: Map<string, string>; metric: string; group: string }>()
+defineProps<{ members: RateMember[]; labels: Map<string, string>; metric: string; group: string; readingKey: string }>()
 const recordLink = useRecordLink()
 const expanded = ref(false)
 
@@ -49,6 +50,7 @@ function toggle(event: Event) {
 <template>
   <details
     class="breakdown"
+    v-reading="readingKey"
     @toggle="toggle"
   >
     <summary :aria-label="[t('Calculation details'), metric, group].join(' · ')">

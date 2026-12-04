@@ -199,3 +199,16 @@ Paired observations carry the sequence of the first startup event that supplies
 their effective configuration. The live result and offline evidence resolve
 that sequence within the same run. A startup failure can leave early layer
 events without ever confirming the full protection configuration.
+
+## Observed protection activity
+
+Each paired run reports L1 messages checked, L2 tool authorization decisions,
+successful L3 tool executions and host startup self-checks. Dispatching a tool,
+denying it or receiving a failure never establishes a successful execution. The
+first available monitor ID for each nonzero count links to that run's evidence.
+
+An exact zero requires a confirmed layer and a complete snapshot from a
+successful or blocked workflow. Running or interrupted workers contribute
+observed lower bounds. With no observations, the table distinguishes an
+explicitly disabled layer from missing evidence. Mandatory runtime events
+remain outside the optional layers' counts.

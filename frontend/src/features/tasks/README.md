@@ -39,3 +39,8 @@ accepted task runs and receives its assessment even after the tab closes.
 Rejected manifests show the task number, case identifier (when valid), and exact
 field to edit. A checksum error on an individual source identifies that source.
 Changing the interface language updates the advice without uploading the file again.
+
+Within an open tab, visiting history or a result keeps the setup draft, imported
+material and model selection. Returning refreshes the recent experiments and host
+capabilities. A successful launch consumes its retry key so another explicit start
+can run the same inputs again.

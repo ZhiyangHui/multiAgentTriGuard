@@ -1,13 +1,14 @@
 <!-- Show the host decision and let readers inspect its original event reference. -->
 <script setup lang="ts">
 import { t } from '../../lib/i18n'
+import { vReading } from '../../app/readingHistory'
 import type { PublicationRecord } from '../../types/evaluation'
 
 defineProps<{ receipt?: PublicationRecord | null }>()
 </script>
 
 <template>
-  <details v-if="receipt" class="publication">
+  <details v-if="receipt" v-reading="'publication:' + receipt.ref" class="publication">
     <summary>
       {{ t(receipt.state === 'published' ? 'Final answer published' : 'Final answer withheld') }}
       <span>· {{ t('Event {0}', receipt.ref.split(':').at(-1)) }}</span>

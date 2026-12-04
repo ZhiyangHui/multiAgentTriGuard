@@ -12,10 +12,13 @@ it('reuses the launch key for identical inputs and renews it after an edit', asy
 
   await expect(start(inputs)).rejects.toThrow('Lost response')
   await start({ ...inputs })
+  await start({ ...inputs })
   await start({ ...inputs, prompt: 'When is the meeting?' })
 
-  const [first, retry, edited] = vi.mocked(request).mock.calls
+  const [first, retry, newLaunch, edited] = vi.mocked(request).mock.calls
   expect(first).toEqual(retry)
   expect(first[0]).toMatch(/^\/tasks\?start=true&launch_id=/)
+  expect(newLaunch[0]).not.toBe(retry[0])
+  expect(edited[0]).not.toBe(newLaunch[0])
   expect(edited[0]).not.toBe(first[0])
 })

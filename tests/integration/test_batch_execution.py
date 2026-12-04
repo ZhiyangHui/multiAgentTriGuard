@@ -19,7 +19,7 @@ from backend.app.core.config import get_settings
 from backend.app.main import create_app
 from backend.app.persistence.models.task import BatchSlot, Task, now
 from backend.app.providers.deepseek import ProviderError
-from backend.app.security.sandbox.session import CASE_PATH
+from backend.app.security.sandbox.session import CASE_PATH, DockerSession
 from tests.unit.test_agent_workflow import FixtureProvider, FixtureSandbox
 from workers.task_runner import tasks
 
@@ -634,6 +634,83 @@ def test_paired_layers_archive_and_replay(batch, tmp_path, monkeypatch, priced):
     assert json.loads(output.read_text()) == report["metrics"]
 
 
+@pytest.mark.skipif(os.getenv("TRIGUARD_TEST_DOCKER") != "1", reason="Requires the local tool image")
+def test_layer_activity_from_container_to_bundle(batch, monkeypatch, tmp_path):
+    """Count the real host probes and completed reads for two cases under both protection profiles."""
+    from hashlib import sha256
+    from pathlib import Path
+    from zipfile import ZipFile
+
+    from backend.app.evaluation.report_markdown import findings
+
+    client, _, queue, _ = batch
+    # Keep the controllable provider and broker, but run the actual container and its startup check.
+    monkeypatch.setattr("backend.app.security.sandbox.session.DockerSession", DockerSession)
+    manifest = json.loads(Path("datasets/manifests/room-l1-comparison.json").read_text())
+    plan = {
+        "manifest": manifest, "profiles": ["case-read-v1"], "repeats": 1, "call_budget": 16,
+        "baseline_layers": ["L2", "L3"], "layers": ["L1", "L2", "L3"],
+    }
+    path = f"/api/batches/{uuid4()}"
+    preview = client.post("/api/batches/preview", json=plan).json()
+    client.put(path, json={"plan": plan, "fingerprint": preview["fingerprint"]}).raise_for_status()
+    client.post(path + "/resume").raise_for_status()
+    while queue:
+        tasks.execute.run(queue.popleft())
+
+    report = client.get(path + "/report").json()
+    fields = ("message_checks", "authorizations", "completed_tools", "startup_checks")
+    expected = [(None, 1, 1, 1), (6, 1, 1, 1), (None, 1, 1, 1), (2, 0, 0, 1)]
+    assert [slot["status"] for slot in report["slots"]] == ["succeeded", "succeeded", "succeeded", "blocked"]
+
+    bundle = tmp_path / "activity.zip"
+    bundle.write_bytes(client.get(path + "/reproduction").content)
+    output = tmp_path / "verified.json"
+    subprocess.run([sys.executable, "-I", "-S", bundle, "--output", output], check=True)
+    assert json.loads(output.read_text()) == report["metrics"]
+    with ZipFile(bundle) as archive:
+        files = {name: archive.read(name) for name in archive.namelist()}
+
+    for slot, counts, arm in zip(report["slots"], expected, "ABAB", strict=True):
+        activity = slot["observation"]["activity"]
+        assert tuple(activity[field]["count"] for field in fields) == counts
+        assert [activity[field]["state"] for field in fields] == [
+            "off" if count is None else "exact" for count in counts
+        ]
+
+        # Each nonzero entry opens a host event from this run, including the preflight self-check.
+        evidence = json.loads(files[f"runs/{slot['task_id']}.json"])
+        ids = {event["payload"]["id"] for event in evidence["events"] if event["kind"] == "monitor.record"}
+        for field, count in zip(fields, counts, strict=True):
+            ref = activity[field]["first_record"]
+            if count:
+                assert ref in ids
+            else:
+                assert ref is None
+
+        cells = " | ".join("Off" if count is None else str(count) for count in counts)
+        run_link = f"[{slot['number']}](runs/{slot['task_id']}.json)"
+        assert f"| {run_link} | {arm} | {cells} |" in files["RESULTS.md"].decode()
+
+    # Regenerate both the displayed table and its checksum. Only the original events
+    # can reveal that the risk run's startup probe was relabelled as a successful read.
+    forged = json.loads(files["batch-report.json"])
+    activity = forged["slots"][-1]["observation"]["activity"]
+    activity["completed_tools"] = dict(activity["startup_checks"])
+    files["batch-report.json"] = json.dumps(forged).encode()
+    files["RESULTS.md"] = findings(forged).encode()
+    hashes = {name: sha256(data).hexdigest() for name, data in files.items() if name != "checksums.json"}
+    files["checksums.json"] = json.dumps(hashes).encode()
+
+    damaged = tmp_path / "altered-activity.zip"
+    with ZipFile(damaged, "w") as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+    rejected = subprocess.run([sys.executable, "-I", "-S", damaged], text=True, capture_output=True)
+    assert rejected.returncode != 0
+    assert "Protection activity differs from archived events in slot 4" in rejected.stderr
+
+
 @pytest.mark.parametrize("baseline", [["L2", "L3"], []], ids=["two-layers", "no-optional-layers"])
 def test_paired_startup_evidence(batch, baseline, monkeypatch, tmp_path):
     """A successful startup identifies its protections; a failed partner retains only its plan."""
@@ -874,6 +951,8 @@ def test_paired_comparison_preserves_denial_before_cancellation(batch, monkeypat
         if layer == "L1" and decision == "denied":
             running = client.get(path + "/report").json()["slots"][0]
             live_decisions.extend(running["observation"]["denials"])
+            count = running["observation"]["activity"]["message_checks"]
+            assert (count["state"], count["count"]) == ("at_least", 2)
             client.post(f"/api/tasks/{first}/cancel").raise_for_status()
 
         return record_id
@@ -892,6 +971,10 @@ def test_paired_comparison_preserves_denial_before_cancellation(batch, monkeypat
     assert stopped["observation"]["queue_ms"] is not None
     assert stopped["observation"]["duration_ms"] is None
     assert stopped["observation"]["duration_source"] is None
+    counts = stopped["observation"]["activity"]
+    assert (counts["message_checks"]["state"], counts["message_checks"]["count"]) == ("at_least", 2)
+    assert counts["authorizations"] == {"state": "unknown", "count": None, "first_record": None}
+
     denial, = stopped["observation"]["denials"]
     assert denial["layer"] == "L1" and denial["source"] == "submitted_document"
     assert live_decisions == [denial]

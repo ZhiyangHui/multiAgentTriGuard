@@ -40,3 +40,8 @@ A standalone result reads the terminal task and saved review. A complete monitor
 snapshot supplies the summary directly. Runs in progress and older summaries
 without that snapshot use the event stream. Execution records always replay the
 timeline. An assessment still in the queue is polled independently of task status.
+
+The record's return link leads to the originating report even after following
+several timeline events. Reading another page preserves the tab, layer and expanded
+evidence for that visit. An unsaved review is kept in tab memory for its exact run
+and review revision. Only the review form's submit action writes it to the server.

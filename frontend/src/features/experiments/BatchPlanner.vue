@@ -1,5 +1,6 @@
 <!-- Preview a batch before launching its frozen schedule in the background. -->
 <script setup lang="ts">
+import { useReadingValue, vReading } from '../../app/readingHistory'
 import { computed, defineAsyncComponent, ref, watch, onBeforeUnmount, toRef } from 'vue'
 import { resultLocation, useRecordLink } from '../../app/experimentRoutes'
 import { useRouter } from 'vue-router'
@@ -91,7 +92,7 @@ const sameLayers = computed(
 const previewResponse = ref<PlanView>()
 const busy = ref(false)
 const error = ref('')
-const page = ref(0)
+const page = props.planId ? useReadingValue<number>('schedule-page', 0) : ref(0)
 
 // Every edit or navigation invalidates responses belonging to the previous form.
 let requestVersion = 0
@@ -163,7 +164,6 @@ watch(
     const versionAtStart = ++requestVersion
     previewResponse.value = undefined
     error.value = ''
-    page.value = 0
 
     try {
       const saved = await request<PlanView>('/batches/' + encodeURIComponent(id))
@@ -199,7 +199,10 @@ async function submitPlan() {
       })
 
       if (requestVersion === versionAtStart) {
-        await router.push(resultLocation('batch', planIdForSave))
+        const startedPlan = planIdForSave
+        // A subsequent explicit launch of this retained preview is a new experiment.
+        planIdForSave = crypto.randomUUID()
+        if (router.currentRoute.value.path === '/tasks') await router.push(resultLocation('batch', startedPlan))
       }
       return
     }
@@ -470,7 +473,7 @@ function refreshPreview() {
       </BatchResults>
 
       <details
-        class="schedule"
+        class="schedule" v-reading="'schedule'"
         :open="!planId"
       >
         <summary>

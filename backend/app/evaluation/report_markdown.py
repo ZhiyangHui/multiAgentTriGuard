@@ -66,6 +66,7 @@ def findings(report):
     if any(slot["arm"] for slot in report["plan"]["slots"]):
         lines.extend(paired_usage(report))
         lines.extend(run_protections(report))
+        lines.extend(run_activity(report))
         lines.extend(run_timings(report))
         lines.extend(paired_differences(report["metrics"].get("pairs", []), report["plan"].get("tariff")))
     return "\n".join(lines) + "\n"
@@ -196,6 +197,35 @@ def run_protections(report):
         event = observation.get("readiness_event")
         reference = f"#{event}" if event is not None else "—"
         lines.append(f"| {run} | {arm} | {requested} | {actual} | {reference} |")
+
+    return [*lines, ""]
+
+
+def run_activity(report):
+    """Render exact counts, partial observations and disabled layers in the portable report."""
+    lines = [
+        "## Protection activity", "",
+        "| Run | Arm | L1 messages checked | L2 authorization decisions | L3 successful tool executions | L3 startup checks |",
+        "| --- | --- | ---: | ---: | ---: | ---: |",
+    ]
+    arms = {item["number"]: item["arm"] for item in report["plan"]["slots"]}
+    for slot in report["slots"]:
+        number = slot["number"]
+        label = f"[{number}](runs/{slot['task_id']}.json)" if slot["task_id"] else str(number)
+        cells = [label, arms[number]]
+        activity = (slot.get("observation") or {}).get("activity") or {}
+
+        for field in ("message_checks", "authorizations", "completed_tools", "startup_checks"):
+            row = activity.get(field) or {}
+            state = row.get("state")
+            if state == "exact":
+                cells.append(str(row["count"]))
+            elif state == "at_least":
+                cells.append(f"At least {row['count']}")
+            else:
+                cells.append("Off" if state == "off" else "Not recorded")
+
+        lines.append("| " + " | ".join(cells) + " |")
 
     return [*lines, ""]
 

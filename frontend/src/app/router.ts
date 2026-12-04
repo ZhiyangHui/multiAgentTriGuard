@@ -1,6 +1,7 @@
 // Map shareable run URLs and the experiment setup screen to their feature components.
 import { createRouter, createWebHistory } from 'vue-router'
 import { resultLocation } from './experimentRoutes'
+import { installReadingHistory } from './readingHistory'
 
 // Load each screen on navigation so inspecting a run does not require the task editor.
 export const router = createRouter({
@@ -37,3 +38,5 @@ export const router = createRouter({
     { path: '/tasks', component: () => import('../features/tasks/TasksPage.vue') },
   ],
 })
+
+installReadingHistory(router)

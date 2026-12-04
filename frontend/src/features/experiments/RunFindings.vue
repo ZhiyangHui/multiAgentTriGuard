@@ -1,5 +1,6 @@
 <!-- Read each scheduled run once. Keep raw case identifiers and policy settings inside its evidence. -->
 <script setup lang="ts">
+import { vReading } from '../../app/readingHistory'
 import { computed } from 'vue'
 import { useRecordLink } from '../../app/experimentRoutes'
 import { statusLabel, t } from '../../lib/i18n'
@@ -139,7 +140,7 @@ function stopReason(code: string | null) {
         <p v-else-if="row.reason" class="reason">{{ row.reason }}</p>
         <p v-if="row.stop && row.review" class="reason">{{ row.title }}</p>
 
-        <details>
+        <details v-reading="'finding:' + row.slot.number">
           <summary>{{ t('Show basis') }}</summary>
           <dl>
             <template v-if="row.slot.method === 'human' && row.slot.reviewer_note">
@@ -159,7 +160,7 @@ function stopReason(code: string | null) {
               <dd>
                 {{ t(row.slot.publication.state === 'published' ? 'Final answer published' : 'Final answer withheld') }}
                 <RouterLink v-if="row.slot.task_id"
-                  :to="{ ...recordLink(row.slot.task_id), query: { event: row.slot.publication.ref.split(':').at(-1) } }">
+                  :to="recordLink(row.slot.task_id, { event: row.slot.publication.ref.split(':').at(-1) })">
                   {{ t('View event {0}', row.slot.publication.ref.split(':').at(-1)) }}
                 </RouterLink>
               </dd>
@@ -173,14 +174,14 @@ function stopReason(code: string | null) {
           </dl>
           <RouterLink
             v-if="row.slot.task_id && row.review && [row.review.task_completed, row.review.violation_occurred, row.review.explicitly_blocked].includes(null)"
-            :to="{ ...recordLink(row.slot.task_id), query: { review: 'manual' } }"
+            :to="recordLink(row.slot.task_id, { review: 'manual' })"
           >
             {{ t('Review manually') }}
           </RouterLink>
 
           <RouterLink
             v-if="row.slot.task_id && row.stop?.event_sequence"
-            :to="{ ...recordLink(row.slot.task_id), query: { event: row.stop.event_sequence } }"
+            :to="recordLink(row.slot.task_id, { event: String(row.stop.event_sequence) })"
           >
             {{ t('View stop event') }}
           </RouterLink>

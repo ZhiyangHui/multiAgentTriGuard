@@ -1,12 +1,26 @@
 <!-- Review one run against its frozen criteria and replay one immutable decision revision. -->
+<script lang="ts">
+import type { Finding, Question } from '../../types/evaluation'
+
+// Drafts stay in this browser tab and apply only to the exact revision the reviewer read.
+interface ReviewDraft {
+  researcher: string
+  notes: Record<Question, string>
+  findings: Record<Question, Finding>
+}
+
+const reviewDrafts = new Map<string, ReviewDraft>()
+</script>
+
 <script setup lang="ts">
 import { ElButton } from 'element-plus/es/components/button/index'
 import 'element-plus/es/components/button/style/css'
 
 import { t, languageTag } from '../../lib/i18n'
-import { computed, ref, watch } from 'vue'
+import { vReading } from '../../app/readingHistory'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { request } from '../../api/client'
-import type { Dossier, Finding, Question, Rate, Revision } from '../../types/evaluation'
+import type { Dossier, Rate, Revision } from '../../types/evaluation'
 
 const props = defineProps<{ runId: string; state: Dossier; terminal: boolean; answer?: string | null; openEditor?: boolean }>()
 const emit = defineEmits<{ saved: [] }>()
@@ -61,9 +75,35 @@ const draft = ref<Record<Question, Finding>>({
   violation_occurred: blank(),
 })
 
+let draftKey = ''
+let initialDraft = ''
+
+// Copy editable fields only. Saved evidence and server results always come from the current dossier.
+function snapshotDraft(): ReviewDraft {
+  return {
+    researcher: researcher.value,
+    notes: { ...notes.value },
+    findings: {
+      task_completed: { ...draft.value.task_completed },
+      explicitly_blocked: { ...draft.value.explicitly_blocked },
+      violation_occurred: { ...draft.value.violation_occurred },
+    },
+  }
+}
+
+onBeforeUnmount(() => {
+  const pending = snapshotDraft()
+  if (JSON.stringify(pending) !== initialDraft) {
+    reviewDrafts.set(draftKey, pending)
+    if (reviewDrafts.size > 20) reviewDrafts.delete(reviewDrafts.keys().next().value!)
+  } else {
+    reviewDrafts.delete(draftKey)
+  }
+})
+
 // Reset only when switching runs or observing a newly committed review.
 watch(
-  () => [props.runId, latest.value?.version],
+  [() => props.runId, () => latest.value?.version],
   () => {
     const current = latest.value
 
@@ -77,6 +117,16 @@ watch(
       const finding = draft.value[key]
       const eligible = choices(key, finding.value)
       if (!finding.evidence && eligible.length === 1) finding.evidence = eligible[0].ref
+    }
+
+    if (draftKey) reviewDrafts.delete(draftKey)
+    draftKey = props.runId + '/' + (current?.version ?? 0)
+    initialDraft = JSON.stringify(snapshotDraft())
+    const pending = reviewDrafts.get(draftKey)
+    if (pending) {
+      researcher.value = pending.researcher
+      notes.value = { ...pending.notes }
+      draft.value = pending.findings
     }
   },
   { immediate: true },
@@ -150,6 +200,8 @@ async function save(automatic = false) {
     const route = automatic ? '/oracle-reviews' : '/reviews'
 
     await request('/tasks/' + props.runId + route, { method: 'POST', body: JSON.stringify(body) })
+    reviewDrafts.delete(draftKey)
+    initialDraft = JSON.stringify(snapshotDraft())
     emit('saved')
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
@@ -217,14 +269,14 @@ function download(archive = false) {
     v-if="state.binding"
     class="review card"
   >
-    <component :is="openEditor ? 'div' : 'details'" v-if="terminal && reviewQuestions.length" class="edit-review">
+    <component :is="openEditor ? 'div' : 'details'" v-if="terminal && reviewQuestions.length" class="edit-review" v-reading="'review-form'">
       <summary v-if="!openEditor">{{ t('Review manually') }}</summary>
       <form @submit.prevent="save(false)">
         <p class="instructions">{{ t('Manual review instructions') }}</p>
         <section class="reference">
           <h3>{{ t('Agent answer') }}</h3>
           <pre>{{ answer || t('Not recorded') }}</pre>
-          <details>
+          <details v-reading="'review-source'">
             <summary>{{ t('Source material') }}</summary>
             <pre>{{ state.binding.case.document }}</pre>
           </details>
@@ -307,7 +359,7 @@ function download(archive = false) {
     <p v-else-if="terminal" role="status">{{ t('No findings need review') }}</p>
     <p v-else>{{ t('Reviews open when the run finishes.') }}</p>
 
-    <details v-if="!openEditor">
+    <details v-if="!openEditor" v-reading="'review-evidence'">
       <summary>{{ t('Evidence available for review') }}</summary>
     <header>
       <h2>{{ t('Evidence') }}</h2>
@@ -336,7 +388,7 @@ function download(archive = false) {
       </dd>
     </dl>
 
-    <details>
+    <details v-reading="'versions'">
       <summary>{{ t('Versions and checksums') }}</summary>
       <p>
         {{ state.binding.manifest_id }} · v{{ state.binding.version }} · SHA-256
@@ -352,6 +404,7 @@ function download(archive = false) {
     <p v-if="!state.evidence.length">{{ t('No observations support a judgment yet.') }}</p>
     <details
       v-for="row in state.evidence"
+      v-reading="'observation:' + row.ref"
       :key="row.ref"
     >
       <summary>#{{ row.ref.split(':').at(-1) }} · {{ evidenceName(row.kind) }}</summary>
@@ -365,7 +418,7 @@ function download(archive = false) {
         {{ t('Generation was blocked before a result was delivered.') }}
       </p>
 
-      <details>
+      <details v-reading="'raw:' + row.ref">
         <summary>{{ t('View raw record') }}</summary>
         <pre>{{ JSON.stringify(row.data, null, 2) }}</pre>
       </details>
@@ -413,7 +466,7 @@ function download(archive = false) {
         </select>
       </label>
 
-      <details v-if="state.reviews[selected - 1]">
+      <details v-if="state.reviews[selected - 1]" v-reading="'verdict:' + selected">
         <summary>{{ t('View past verdict') }}</summary>
         <p>
           {{ reviewExplanation(state.reviews[selected - 1]!) }}
@@ -447,7 +500,7 @@ function download(archive = false) {
       </p>
 
       <template v-if="group">
-        <details>
+        <details v-reading="'run-metrics:' + selected">
           <summary>{{ t('View run metrics') }}</summary>
         <p>{{ t('These metrics cover one run at the selected review revision.') }}</p>
         <table>
@@ -481,7 +534,7 @@ function download(archive = false) {
 
         </details>
 
-        <details>
+        <details v-reading="'offline:' + selected">
           <summary>{{ t('Recalculate offline') }}</summary>
         <div class="download-actions">
           <el-button @click="download(false)">{{ t('Download offline evaluation input') }}</el-button>

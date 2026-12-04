@@ -34,6 +34,13 @@ import LanguagePicker from '../components/LanguagePicker.vue'
       </div>
     </header>
 
-    <main><RouterView /></main>
+    <main>
+      <RouterView v-slot="{ Component, route }">
+        <!-- Keep imported files and unfinished setup forms in this tab, while reports release their live connections. -->
+        <KeepAlive include="TasksPage">
+          <component :is="Component" :key="route.path" />
+        </KeepAlive>
+      </RouterView>
+    </main>
   </div>
 </template>

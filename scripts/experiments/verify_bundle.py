@@ -124,6 +124,20 @@ def verify_readiness(slot, evidence, configurations):
     return group
 
 
+def verify_layer_activity(slot, evidence, confirmed_config):
+    """Recount actions from archived host events, independently of the saved observation."""
+    from comparison_evidence import layer_activity
+
+    records = (event["payload"] for event in evidence["events"] if event["kind"] == "monitor.record")
+    complete = evidence["final_monitor_count"] is not None and evidence["status"] in {"succeeded", "blocked"}
+    expected = layer_activity(records, confirmed_config, complete=complete)
+
+    # JSON booleans and integers must remain distinct when verifying zero and one.
+    saved = slot["observation"].get("activity")
+    if json.dumps(expected, sort_keys=True) != json.dumps(saved, sort_keys=True):
+        raise ValueError(f"Protection activity differs from archived events in slot {slot['number']}")
+
+
 def verify_timing(slot, evidence):
     """Rebuild queue wait and execution time independently of the A/B report values."""
     from timing import execution_timing, queue_milliseconds
@@ -310,6 +324,7 @@ def verify(archive, calculate):
             group = verify_readiness(slot, evidence, report["effective_configs"])
             if group is not None:
                 recorded_groups.add(group)
+            verify_layer_activity(slot, evidence, report["effective_configs"].get(group))
             verify_timing(slot, evidence)
         if priced and slot.get("observation") is not None:
             from calculations import billing_usage

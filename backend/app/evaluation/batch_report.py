@@ -26,6 +26,23 @@ class BillingUsage(Contract):
         return self
 
 
+class ActivityCount(Contract):
+    """Describe an action count and one original record the reader can open."""
+
+    state: Literal["exact", "at_least", "off", "unknown"]
+    count: int | None = Field(ge=0)
+    first_record: str | None
+
+
+class LayerActivity(Contract):
+    """Keep the three Agent-facing counts and the independent host startup check separate."""
+
+    message_checks: ActivityCount
+    authorizations: ActivityCount
+    completed_tools: ActivityCount
+    startup_checks: ActivityCount
+
+
 class RunObservation(Contract):
     """Archive published output, measured costs and the actual intervention records."""
 
@@ -34,6 +51,7 @@ class RunObservation(Contract):
     # A batch link addresses the host event by its sequence within this run.
     readiness_event: int | None = Field(default=None, ge=1)
     denials: list[dict]
+    activity: LayerActivity | None = None
     model_calls: int
     tokens: int | None
     duration_ms: float | None

@@ -5,7 +5,7 @@ import 'element-plus/es/components/alert/style/css'
 
 import { resultLocation } from '../../app/experimentRoutes'
 import { locale, t } from '../../lib/i18n'
-import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onActivated, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import RunAction from '../../components/RunAction.vue'
 import FileImport from '../../components/FileImport.vue'
@@ -65,11 +65,16 @@ const comparingBatchReads = computed(
   () => mode.value === 'manifest' && selectedLayers.value.includes('L2') && compareLimits.value,
 )
 
-const batchProfiles = computed(() =>
-  comparingBatchReads.value
+const batchProfiles = computed<string[]>((previous) => {
+  const choices = comparingBatchReads.value
     ? profiles.value
-    : [selectedLayers.value.includes('L2') ? profile.value : 'case-read-v1'],
-)
+    : [selectedLayers.value.includes('L2') ? profile.value : 'case-read-v1']
+
+  // Refreshing capabilities after Back should only invalidate a batch preview if its policies changed.
+  return previous?.length === choices.length && previous.every((choice, index) => choice === choices[index])
+    ? previous
+    : choices
+})
 
 // Describe what the permission changes, retaining host labels for unfamiliar profiles.
 const readPolicyNames: Record<string, string> = {
@@ -86,6 +91,7 @@ const layerNames: Record<string, string> = {
 
 const setupError = ref('')
 const checking = ref(false)
+let capabilityRead = 0
 
 // The server owns the execution mode; a valid file can still be previewed while it is unavailable.
 const unavailable = computed(() => {
@@ -199,7 +205,7 @@ async function execute() {
       profile: profile.value,
     })
 
-    await router.push(resultLocation('single', saved.id))
+    if (router.currentRoute.value.path === '/tasks') await router.push(resultLocation('single', saved.id))
   } catch (e) {
     error.value = e instanceof Error ? e.message : t('Could not start the task')
   } finally {
@@ -208,10 +214,15 @@ async function execute() {
 }
 
 // Read capabilities from the backend, never from imported data.
-onMounted(async () => {
+onActivated(async () => {
+  const current = ++capabilityRead
   try {
     const host = await request<ExperimentConfig>('/experiments/config')
+    if (current !== capabilityRead) return
+
     config.value = host
+    setupError.value = ''
+    if (host.models.some(option => option.id === selectedModel.value)) return
     const preferred = host.models.find((option) => option.configured && option.id === host.model)
     selectedModel.value =
       preferred?.id ??
@@ -219,7 +230,7 @@ onMounted(async () => {
       host.models[0]?.id ??
       ''
   } catch (e) {
-    setupError.value = e instanceof Error ? e.message : t('Could not load data')
+    if (current === capabilityRead) setupError.value = e instanceof Error ? e.message : t('Could not load data')
   }
 })
 </script>

@@ -129,3 +129,8 @@ the linked run file. The verifier checks the frozen plan fingerprint and binds
 each measured configuration to that run's first host readiness event, including
 its model, policy versions and image ID. A missing event leaves the confirmed
 settings unknown. A recorded empty layer set still identifies a measured run.
+
+The **Protection activity** table in RESULTS.md lists the host-recorded counts
+for every paired slot. The bundled verifier recounts them from the original
+monitor events and checks the linked record IDs. On an interrupted run, a
+positive count is a lower bound. A missing count stays unknown.

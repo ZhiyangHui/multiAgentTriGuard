@@ -31,7 +31,8 @@ export interface ComparisonGroup {
 </script>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { useReadingValue, vReading } from '../../app/readingHistory'
+import { computed } from 'vue'
 import { useRecordLink } from '../../app/experimentRoutes'
 import { t } from '../../lib/i18n'
 
@@ -44,7 +45,7 @@ const props = defineProps<{
   note?: string
 }>()
 const recordLink = useRecordLink()
-const recordsOpen = ref(false)
+const recordsOpen = useReadingValue<boolean>('result-records', false)
 const fields = ['Task completions', 'Runs with blocks', 'Runs with violations']
 // Unreviewed batch slots still have execution records before they contribute to any metric.
 const recordGroups = computed(() => {
@@ -117,7 +118,7 @@ function answerParts(answer: string) {
 
       <div
         v-if="recordsOpen"
-        class="records"
+        class="records" data-reading-key="record-list"
       >
         <section
           v-for="group in recordGroups"
@@ -134,7 +135,7 @@ function answerParts(answer: string) {
         </section>
       </div>
 
-      <component :is="$slots.overview ? 'details' : 'div'" v-if="groups.length" class="metric-table">
+      <component :is="$slots.overview ? 'details' : 'div'" v-if="groups.length" class="metric-table" v-reading="'group-totals'">
         <summary v-if="$slots.overview">{{ t('Compare results by configuration') }}</summary>
         <div class="comparison-scroll">
           <table :style="{ minWidth: 8 + groups.length * 5.4 + 'rem' }">
@@ -229,7 +230,7 @@ function answerParts(answer: string) {
       </p>
       <details
         v-if="groups.length"
-        class="settings"
+        class="settings" v-reading="'config'"
       >
         <summary>{{ t('Run configuration') }}</summary>
         <dl>
@@ -264,6 +265,7 @@ function answerParts(answer: string) {
 
     <details
       v-if="$slots.evaluation"
+      v-reading="'evaluation'"
       class="analysis-details"
       open
     >
@@ -299,6 +301,7 @@ function answerParts(answer: string) {
     </details>
     <details
       v-if="$slots.statistics"
+      v-reading="'statistics'"
       class="analysis-details"
     >
       <summary>{{ t('Run statistics') }}</summary>

@@ -26,6 +26,7 @@ export interface RequestRate {
 </script>
 
 <script setup lang="ts">
+import { vReading } from '../../app/readingHistory'
 import { useRecordLink } from '../../app/experimentRoutes'
 import { computed } from 'vue'
 import { denialReason, languageTag, t } from '../../lib/i18n'
@@ -80,7 +81,7 @@ const groups = computed(() => Object.entries(props.rates).map(([key, rate]) => (
         {{ t('No legitimate requests to count.') }}
       </p>
 
-      <details v-for="row in blocked" :key="row.task + '/' + row.call.call_id">
+      <details v-reading="'request:' + row.task + ':' + row.call.call_id" v-for="row in blocked" :key="row.task + '/' + row.call.call_id">
         <summary>
           {{ row.planned?.case_id }} · {{ t('Repeat {0}', row.planned?.repeat) }} ·
           {{ row.call.tool }} · {{ row.call.layer }}

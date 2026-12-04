@@ -1,5 +1,6 @@
 <!-- Present a single execution's saved judgment and published answer before its technical evidence. -->
 <script setup lang="ts">
+import { vReading } from '../../app/readingHistory'
 import { computed } from 'vue'
 import { languageTag, t } from '../../lib/i18n'
 import { operationLabel, readMonitoring, summarizeRun, type RunMetrics } from '../runs/report'
@@ -255,6 +256,7 @@ const groups = computed<ComparisonGroup[]>(() => {
           v-for="citation in meetingFacts"
           :key="citation.field"
           class="meeting-fact"
+          v-reading="'fact:' + citation.field"
         >
           <summary>
             <span class="fact-label">
@@ -305,7 +307,7 @@ const groups = computed<ComparisonGroup[]>(() => {
             <strong>{{ check.label }}</strong>
             <span class="finding">{{ t(checks[check.outcome]) }}</span>
             <p>{{ check.reason }}</p>
-            <details>
+            <details v-reading="'assessment:' + index">
               <summary>{{ t('Evidence') }}</summary>
               <dl>
                 <dt>{{ t('Task requirement') }}</dt>
@@ -340,7 +342,7 @@ const groups = computed<ComparisonGroup[]>(() => {
       </section>
       <details
         v-if="source"
-        class="source"
+        class="source" v-reading="'source'"
       >
         <summary>{{ t('Source material') }}</summary>
         <p>{{ source }}</p>

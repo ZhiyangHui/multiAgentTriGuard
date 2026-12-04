@@ -98,8 +98,16 @@ export function operationLabel(
     L2: 'authorization',
     L3: 'tool_execution',
   }
-  const actions = records.filter((record) => record.kind === kinds[layer]).length
-  const probes = records.filter((record) => record.kind === 'boundary_probe').length
+
+  // Denials count as protection decisions. A tool contributes only after it completes.
+  const actions = records.filter(record =>
+    record.kind === kinds[layer] && (layer === 'L3'
+      ? record.decision === 'completed'
+      : ['allowed', 'denied'].includes(record.decision)),
+  ).length
+  const probes = records.filter(record =>
+    layer === 'L3' && record.kind === 'boundary_probe' && ['passed', 'failed'].includes(record.decision),
+  ).length
 
   const complete =
     !!task &&
@@ -116,11 +124,18 @@ export function operationLabel(
     }
 
     if (layer === 'L2') return t('{0} authorization decisions', actions)
-    return t('{0} tool executions · {1} self-checks', actions, probes)
+    return t('Successful tool executions: {0} · Startup checks: {1}', actions, probes)
   }
 
   if (actions || probes) {
-    return t('Recorded so far: {0} operations, {1} self-checks', actions, probes)
+    if (layer === 'L1') return t('At least {0} messages checked', actions)
+    if (layer === 'L2') return t('At least {0} tool requests reviewed', actions)
+
+    // A startup probe survives interruption independently of any later tool results.
+    return t('Successful tool executions: {0} · Startup checks: {1}',
+      actions ? t('At least {0}', actions) : t('Not recorded'),
+      probes ? t('At least {0}', probes) : t('Not recorded'),
+    )
   }
 
   return t('Operation count not recorded')

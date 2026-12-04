@@ -2,7 +2,7 @@
 import type { Task } from '../types/tasks'
 import { request } from './client'
 
-// Each mounted form owns its key. Returning to the form starts a new experiment.
+// Keep the key through an ambiguous response; a confirmed start completes this launch intent.
 export function createTaskLauncher(endpoint: '/tasks' | '/cases/runs') {
   let lastBody = ''
   let launchId = ''
@@ -15,9 +15,13 @@ export function createTaskLauncher(endpoint: '/tasks' | '/cases/runs') {
       lastBody = body
     }
 
-    return request<Task>(endpoint + '?start=true&launch_id=' + launchId, {
+    const submittedId = launchId
+    const task = await request<Task>(endpoint + '?start=true&launch_id=' + submittedId, {
       method: 'POST',
       body,
     })
+
+    if (launchId === submittedId) lastBody = ''
+    return task
   }
 }

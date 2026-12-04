@@ -143,3 +143,18 @@ export interface Rate {
   unknown: number
   value: number | null
 }
+
+// The host marks whether the count covers the whole run or only the events retained so far.
+export interface ActivityCount {
+  state: 'exact' | 'at_least' | 'off' | 'unknown'
+  count: number | null
+  first_record: string | null
+}
+
+// Startup self-checks are a separate row because they are initiated by the host.
+export interface LayerActivity {
+  message_checks: ActivityCount
+  authorizations: ActivityCount
+  completed_tools: ActivityCount
+  startup_checks: ActivityCount
+}

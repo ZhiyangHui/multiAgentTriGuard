@@ -81,3 +81,17 @@ Each comparison column identifies the protections confirmed at startup for that
 run. **View startup record** opens the original event in its execution history.
 The selected layers remain visible when confirmation is missing or different.
 A recorded empty layer set means the optional protections were off.
+
+In **Case comparison**, the first table compares activity for the selected
+case and repetition. A linked count opens the first available record for that
+operation in the matching run. The last row reports startup self-checks
+separately from successful tool executions.
+
+The result URL keeps the open tab, the case position in the frozen manifest and
+the selected repetition. Evidence links carry those choices back to the report,
+including after a refresh. Browser Back and the record page's return link both
+reopen the comparison. When the original link is in browser history, it regains focus.
+
+The same return behavior applies to individual findings, metric breakdowns,
+false-block evidence, and the run list. Returning to the history list restores
+its page and link. Opening a result directly still uses the standard overview.

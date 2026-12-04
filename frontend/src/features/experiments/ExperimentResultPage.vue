@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { defineAsyncComponent } from 'vue'
 import { t } from '../../lib/i18n'
+import ReturnLink from '../../app/ReturnLink.vue'
 import type { ExperimentKind } from '../../app/experimentRoutes'
 
 // The URL selects one report body. Loading either kind keeps the same header and navigation.
@@ -13,7 +14,7 @@ defineProps<{ kind: ExperimentKind; id: string }>()
 
 <template>
   <header class="page-title">
-    <RouterLink class="report-back" to="/experiments">{{ t('Experiment history') }}</RouterLink>
+    <ReturnLink class="report-back" to="/experiments" label="Back to experiment history" allow-setup />
     <h1>{{ t('Experiment results') }}</h1>
   </header>
 
