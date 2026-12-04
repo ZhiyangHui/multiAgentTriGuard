@@ -69,7 +69,10 @@ class TaskRepository:
             )
         )
 
-    def transition(self, task_id, before, after, result=None, error_code=None, *, publication=None):
+    def transition(
+        self, task_id, before, after, result=None, error_code=None, *,
+        publication=None, worker_elapsed_ns=None,
+    ):
         """Update only when the expected state matches; return False without an event on contention."""
         validate_transition(Status(before), Status(after))
 
@@ -89,6 +92,11 @@ class TaskRepository:
         payload = {"status": str(after), "error_code": error_code}
         if publication is not None:
             payload["publication"] = publication
+
+        # Only the winning worker transition can attest execution time. Cancellation
+        # and recovery may finish a task without ever seeing the end of that interval.
+        if worker_elapsed_ns is not None:
+            payload["worker_elapsed_ns"] = worker_elapsed_ns
 
         self.add_event(task, f"task.{after}", payload)
         return True

@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from zipfile import BadZipFile, ZipFile
@@ -96,6 +97,49 @@ def verify_comparison(slot, evidence, *, paired):
     records = (event["payload"] for event in evidence["events"] if event["kind"] == "monitor.record")
     if observation["denials"] != defense_denials(records):
         raise ValueError(f"Compared interventions differ from archived events in slot {slot['number']}")
+
+
+def verify_timing(slot, evidence):
+    """Rebuild queue wait and execution time independently of the A/B report values."""
+    from timing import execution_timing, queue_milliseconds
+
+    observation = slot["observation"]
+    number = slot["number"]
+    events = evidence["events"]
+    claims = [event for event in events if event["kind"] == "task.running"]
+    if len(claims) > 1:
+        raise ValueError(f"Ambiguous worker claim in slot {number}")
+
+    # The task creation timestamp includes the delay before the queued event was written.
+    # Both timestamps are from persistence. The worker's elapsed clock has a separate origin.
+    try:
+        created = datetime.fromisoformat(evidence["created_at"])
+        started = datetime.fromisoformat(claims[0]["at"]) if claims else None
+        queue_ms = queue_milliseconds(created, started)
+    except (TypeError, ValueError) as error:
+        raise ValueError(f"Invalid queue timestamps in slot {number}") from error
+
+    terminal_kind = f"task.{evidence['status']}"
+    receipts = [event for event in events if "worker_elapsed_ns" in event["payload"]]
+    payload = None
+    if receipts:
+        if (len(receipts) != 1 or receipts[0]["kind"] != terminal_kind
+                or evidence["status"] not in {"succeeded", "blocked", "failed"}):
+            raise ValueError(f"Unexpected worker timer receipt in slot {number}")
+        payload = receipts[0]["payload"]
+
+    saved_ms = evidence["summary_duration_ms"]
+    duration_ms, source = execution_timing(payload, saved_ms)
+    if receipts and (source != "worker_timer" or type(saved_ms) not in (int, float)
+                     or saved_ms != duration_ms):
+        raise ValueError(f"Worker timer differs from the saved duration in slot {number}")
+    if observation["duration_source"] != source:
+        raise ValueError(f"Execution time source differs from the archived run in slot {number}")
+
+    for field, expected in (("duration_ms", duration_ms), ("queue_ms", queue_ms)):
+        actual = observation[field]
+        if actual != expected or (actual is not None and type(actual) not in (int, float)):
+            raise ValueError(f"{field} differs from archived timing in slot {number}")
 
 
 def verify_model_usage(slot, evidence):
@@ -231,6 +275,8 @@ def verify(archive, calculate):
         if has_request_rates:
             verify_requests(slot, evidence)
         verify_comparison(slot, evidence, paired=paired)
+        if paired:
+            verify_timing(slot, evidence)
         if priced and slot.get("observation") is not None:
             from calculations import billing_usage
 

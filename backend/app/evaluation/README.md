@@ -181,3 +181,16 @@ Paired comparisons use each run's saved monitoring snapshot when available.
 For active or interrupted workers without a final snapshot, they use persisted
 host events in sequence order. The comparison retains observed L1, L2 and L3
 denials independently of the completion verdict and of the false-block metric.
+
+## Paired run timing
+
+Each arm reports two durations in milliseconds. Queue wait spans task creation
+to the first recorded worker claim. Execution time comes from the worker's
+monotonic clock after the claim and ends when it prepares the outcome. It
+excludes queue wait and subsequent review. The winning terminal event stores
+the raw elapsed nanoseconds. A cancelled worker cannot attach a late measurement.
+
+The reproduction ZIP derives each arm's numbers from its archived evidence
+before checking B minus A. Historical workers saved only a rounded duration.
+A new export labels that value as summary-only. A missing measurement stays
+unknown, including when the other arm has enough evidence.

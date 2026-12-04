@@ -35,6 +35,8 @@ class RunObservation(Contract):
     model_calls: int
     tokens: int | None
     duration_ms: float | None
+    # Historical JSON reports may contain a duration without stating how it was measured.
+    duration_source: Literal["worker_timer", "saved_summary"] | None = None
     queue_ms: float | None
     billing_usage: BillingUsage | None = None
 

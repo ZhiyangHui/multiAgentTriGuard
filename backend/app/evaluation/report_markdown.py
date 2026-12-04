@@ -65,6 +65,7 @@ def findings(report):
     lines.extend(blocked_request_rows(report["slots"], requests))
     if any(slot["arm"] for slot in report["plan"]["slots"]):
         lines.extend(paired_usage(report))
+        lines.extend(run_timings(report))
         lines.extend(paired_differences(report["metrics"].get("pairs", []), report["plan"].get("tariff")))
     return "\n".join(lines) + "\n"
 
@@ -167,6 +168,32 @@ def paired_usage(report):
 
     lines.append("")
     return lines
+
+
+def run_timings(report):
+    """Show the individual measurements behind a difference, including partial pairs."""
+    lines = [
+        "## Run times", "",
+        "| Run | Arm | Execution (ms) | Queue wait (ms) | Execution time source |",
+        "| --- | --- | ---: | ---: | --- |",
+    ]
+    arms = {slot["number"]: slot["arm"] for slot in report["plan"]["slots"]}
+    for slot in report["slots"]:
+        number = slot["number"]
+        observed = slot.get("observation") or {}
+        duration = observed.get("duration_ms")
+        queue = observed.get("queue_ms")
+        source = "Unknown"
+        if duration is not None:
+            source = "Worker timer" if observed.get("duration_source") == "worker_timer" else "Saved summary only"
+
+        run = f"[{number}](runs/{slot['task_id']}.json)" if slot["task_id"] else str(number)
+        lines.append(
+            f"| {run} | {arms[number]} | {duration if duration is not None else 'Unknown'} "
+            f"| {queue if queue is not None else 'Unknown'} | {source} |"
+        )
+
+    return [*lines, ""]
 
 
 def paired_differences(pairs, tariff=None):

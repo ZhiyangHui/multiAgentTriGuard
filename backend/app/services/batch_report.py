@@ -16,6 +16,7 @@ from backend.app.evaluation.comparison_evidence import defense_denials
 from backend.app.evaluation.metrics import JudgedRun
 from backend.app.evaluation.publication import read_receipt
 from backend.app.evaluation.request_metrics import capture_requests
+from backend.app.evaluation.timing import execution_timing, queue_milliseconds
 from backend.app.persistence.models.task import BatchSlot, Event, Task
 from backend.app.services.batch_execution import slot_status
 
@@ -44,17 +45,17 @@ def read_observation(row, intervention_records, *, priced=False):
     if priced:
         usage = billing_usage(final_records, row.calls_started, row.status)
 
+    duration_ms, source = execution_timing(row.terminal_payload, metrics.get("duration_ms"))
     return RunObservation(
         answer=result.get("text"),
         denials=defense_denials(intervention_records),
         effective_group=row.effective["group"] if row.effective else None,
         model_calls=row.calls_started,
-        duration_ms=metrics.get("duration_ms"),
+        duration_ms=duration_ms,
+        duration_source=source,
         tokens=tokens,
         billing_usage=usage,
-        queue_ms=round((row.started - row.created_at).total_seconds() * 1000, 2)
-        if row.started
-        else None,
+        queue_ms=queue_milliseconds(row.created_at, row.started),
     )
 
 
@@ -86,6 +87,7 @@ def build_report(db, plan) -> BatchReport:
     started = (
         select(Event.created_at)
         .where(Event.task_id == BatchSlot.task_id, Event.kind == "task.running")
+        .order_by(Event.sequence)
         .limit(1)
         .correlate(BatchSlot)
         .scalar_subquery()

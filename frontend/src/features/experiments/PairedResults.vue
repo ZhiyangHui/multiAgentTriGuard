@@ -31,6 +31,7 @@ export interface PairedSlot {
     model_calls: number
     tokens: number | null
     duration_ms: number | null
+    duration_source?: 'worker_timer' | 'saved_summary' | null
     queue_ms: number | null
     denials: {
       id: string | null
@@ -284,7 +285,14 @@ function amount(value: number | null | undefined, signed = false) {
                     :key="field"
                   >
                     <dt>{{ t(label) }}</dt>
-                    <dd>{{ amount(slot.observation[field]) }}</dd>
+                    <dd>
+                      {{ amount(slot.observation[field]) }}
+                      <small
+                        v-if="field === 'duration_ms' && slot.observation.duration_ms != null
+                          && slot.observation.duration_source !== 'worker_timer'"
+                        class="time-source"
+                      >{{ t('Saved duration only') }}</small>
+                    </dd>
                   </template>
 
                   <template v-if="tariff">
@@ -297,6 +305,10 @@ function amount(value: number | null | undefined, signed = false) {
           </template>
         </section>
       </div>
+      <p class="timing-note">
+        {{ t('Queue wait runs from task creation to worker pickup. Execution time starts after pickup.') }}
+      </p>
+
       <p v-if="pair.exclusion">{{ t(pair.exclusion) }}</p>
       <dl
         v-else
@@ -368,6 +380,12 @@ function amount(value: number | null | undefined, signed = false) {
   line-height: 1.4;
 }
 
+.time-source {
+  display: block;
+  color: var(--secondary);
+}
+
+.timing-note,
 .case-input summary,
 .cost-note,
 .no-denials {

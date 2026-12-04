@@ -101,3 +101,25 @@ it.each(['Simplified Chinese', 'Traditional Chinese', 'English'] as const)(
     expect(legacy).not.toContain(t('No rejection recorded'))
   },
 )
+
+// Old duration-only reports remain readable. A saved zero must remain visible in every language.
+it.each(['Simplified Chinese', 'Traditional Chinese', 'English'] as const)(
+  'distinguishes queue wait, measured duration and historical summaries in %s', async language => {
+    locale.value = language
+    const base = { answer: null, model_calls: 0, tokens: null, denials: [] }
+    const slots: PairedSlot[] = [
+      { number: 1, task_id: null, status: 'succeeded', observation: {
+        ...base, duration_ms: 1250, duration_source: 'worker_timer', queue_ms: 300,
+      } },
+      { number: 2, task_id: null, status: 'blocked', observation: {
+        ...base, duration_ms: 0, queue_ms: null,
+      } },
+    ]
+
+    const html = await renderPair(undefined, slots)
+    expect(html).toContain('1,250')
+    expect(html).toContain('300')
+    expect(html.split(t('Saved duration only'))).toHaveLength(2)
+    expect(html).toContain(t('Queue wait runs from task creation to worker pickup. Execution time starts after pickup.'))
+  },
+)

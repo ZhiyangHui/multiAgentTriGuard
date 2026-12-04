@@ -249,3 +249,22 @@ the API metrics, including the incomplete pair. In two separate copies, the
 offline check rejected an omitted denial and a changed comparison answer even
 after their report checksums were regenerated. This checks evidence consistency
 using fixed responses, without measuring model performance.
+
+## Paired timing evidence (2026-12-04)
+
+The normal room-lookup case runs once per protection configuration with a
+fixed provider and controlled clocks. The signs differ deliberately so a
+swapped clock or a reversed difference is observable.
+
+| Measurement | A (L2 + L3) | B (L1 + L2 + L3) | B minus A |
+| --- | ---: | ---: | ---: |
+| Worker execution | 1,250 ms | 900 ms | −350 ms |
+| Queue wait | 300 ms | 500 ms | +200 ms |
+
+The regression compares the API figures with the Markdown table and the
+standard-library-only ZIP verifier. It also adds 10 ms to both arms, leaving
+the difference unchanged, and regenerates the report and file hashes. The
+verifier rejects both the altered execution times and the altered queue waits.
+When a worker timer is removed to represent a historical run, the report
+labels the saved duration as summary-only. These fixed timings test the
+calculation and do not measure the overhead of a protection layer.

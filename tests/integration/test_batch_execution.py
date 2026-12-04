@@ -634,6 +634,114 @@ def test_paired_layers_archive_and_replay(batch, tmp_path, monkeypatch, priced):
     assert json.loads(output.read_text()) == report["metrics"]
 
 
+def test_paired_timing_from_worker_to_offline_report(batch, monkeypatch, tmp_path):
+    """Keep the two clocks independent and check both arms even if their delta is unchanged."""
+    from hashlib import sha256
+    from zipfile import ZipFile
+
+    from backend.app.evaluation.report_markdown import findings
+    from backend.app.persistence.models.task import Event
+
+    client, factory, queue, _ = batch
+    manifest = client.get("/api/cases/example").json()
+    manifest["cases"] = manifest["cases"][:1]
+    plan = {
+        "manifest": manifest,
+        "profiles": ["case-read-v1"],
+        "repeats": 1,
+        "call_budget": 8,
+        "baseline_layers": ["L2", "L3"],
+        "layers": ["L1", "L2", "L3"],
+    }
+    fingerprint = client.post("/api/batches/preview", json=plan).json()["fingerprint"]
+    path = f"/api/batches/{uuid4()}"
+    client.put(path, json={"plan": plan, "fingerprint": fingerprint}).raise_for_status()
+    client.post(path + "/resume").raise_for_status()
+
+    # The worker consumes two monotonic samples per run. Creation and claim timestamps
+    # below use the database clock and intentionally yield a difference of opposite sign.
+    clock = iter([10_000_000_000, 11_250_000_000, 20_000_000_000, 20_900_000_000])
+    monkeypatch.setattr(tasks, "perf_counter_ns", clock.__next__)
+    for wait in (300, 500):
+        task_id = UUID(queue.popleft())
+        tasks.execute.run(str(task_id))
+        with factory.begin() as db:
+            claimed = db.scalar(select(Event.created_at).where(
+                Event.task_id == task_id, Event.kind == "task.running",
+            ))
+            db.get(Task, task_id).created_at = claimed - timedelta(milliseconds=wait)
+
+    report = client.get(path + "/report").json()
+    observed = [slot["observation"] for slot in report["slots"]]
+    assert [
+        (run["duration_ms"], run["queue_ms"], run["duration_source"])
+        for run in observed
+    ] == [(1250, 300, "worker_timer"), (900, 500, "worker_timer")]
+
+    delta = report["metrics"]["pairs"][0]["delta"]
+    assert (delta["duration_ms"], delta["queue_ms"]) == (-350, 200)
+
+    bundle = tmp_path / "timing.zip"
+    bundle.write_bytes(client.get(path + "/reproduction").content)
+    output = tmp_path / "verified.json"
+    subprocess.run([sys.executable, "-I", "-S", bundle, "--output", output], check=True)
+    assert json.loads(output.read_text()) == report["metrics"]
+    with ZipFile(bundle) as archive:
+        files = {name: archive.read(name) for name in archive.namelist()}
+    assert "| A | 1250.0 | 300.0 | Worker timer |" in files["RESULTS.md"].decode()
+    assert "| B | 900.0 | 500.0 | Worker timer |" in files["RESULTS.md"].decode()
+
+    def assert_rejected(name, edits, message):
+        """Rebuild the changed file hashes so only the evidence check can reject the archive."""
+        hashes = json.loads(files["checksums.json"])
+        hashes.update({key: sha256(data).hexdigest() for key, data in edits.items()})
+        members = files | edits | {"checksums.json": json.dumps(hashes).encode()}
+
+        edited_path = tmp_path / f"changed-{name}.zip"
+        with ZipFile(edited_path, "w") as archive:
+            for member, data in members.items():
+                archive.writestr(member, data)
+
+        rejected = subprocess.run(
+            [sys.executable, "-I", "-S", edited_path], capture_output=True, text=True,
+        )
+        assert rejected.returncode != 0
+        assert message in rejected.stderr
+
+    # Shift both arms equally. The reported difference is still correct, but neither
+    # individual time agrees with the worker receipt or the task's queue timestamps.
+    for field in ("duration_ms", "queue_ms"):
+        changed = json.loads(files["batch-report.json"])
+        for slot in changed["slots"]:
+            slot["observation"][field] += 10
+
+        edits = {
+            "batch-report.json": json.dumps(changed).encode(),
+            "RESULTS.md": findings(changed).encode(),
+        }
+        assert_rejected(field, edits, f"{field} differs from archived timing")
+
+    # A corrupted timer within the source evidence must also disagree with the saved result.
+    historical_id = UUID(report["slots"][1]["task_id"])
+    filename = f"runs/{historical_id}.json"
+    evidence = json.loads(files[filename])
+    receipt = next(event["payload"] for event in evidence["events"] if event["kind"] == "task.succeeded")
+    receipt["worker_elapsed_ns"] += 10_000_000
+    assert_rejected("worker-timer", {filename: json.dumps(evidence).encode()}, "Worker timer differs")
+
+    # Simulate an old worker that persisted only its rounded workflow duration.
+    with factory.begin() as db:
+        event = db.scalar(select(Event).where(
+            Event.task_id == historical_id, Event.kind == "task.succeeded",
+        ))
+        event.payload = {key: value for key, value in event.payload.items() if key != "worker_elapsed_ns"}
+
+    historical = client.get(path + "/report").json()["slots"][1]["observation"]
+    assert (historical["duration_ms"], historical["duration_source"]) == (900, "saved_summary")
+    bundle.write_bytes(client.get(path + "/reproduction").content)
+    subprocess.run([sys.executable, "-I", "-S", bundle], check=True)
+
+
 def test_paired_comparison_preserves_denial_before_cancellation(batch, monkeypatch, tmp_path):
     """Cancel after a committed L1 decision, before the worker can save its final snapshot."""
     from hashlib import sha256
@@ -678,6 +786,10 @@ def test_paired_comparison_preserves_denial_before_cancellation(batch, monkeypat
     assert stopped["task_id"] == first and stopped["status"] == "cancelled"
     assert stopped["request_trace_complete"] is False
     assert stopped["observation"]["answer"] is None
+    # The worker claimed this task. Its late timer lost the cancellation race.
+    assert stopped["observation"]["queue_ms"] is not None
+    assert stopped["observation"]["duration_ms"] is None
+    assert stopped["observation"]["duration_source"] is None
     denial, = stopped["observation"]["denials"]
     assert denial["layer"] == "L1" and denial["source"] == "submitted_document"
     assert live_decisions == [denial]

@@ -2827,6 +2827,21 @@
             ],
             "title": "Duration Ms"
           },
+          "duration_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "worker_timer",
+                  "saved_summary"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Source"
+          },
           "queue_ms": {
             "anyOf": [
               {

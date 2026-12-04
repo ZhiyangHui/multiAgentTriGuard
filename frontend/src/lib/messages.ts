@@ -267,6 +267,11 @@ export const messages: Record<string, Translation> = {
   'The recorded usage is incomplete for this price.': ['模型返回的用量不足，无法按这份单价计算差额。', '模型傳回的用量不足，無法按這份單價計算差額。'],
   'Execution time (ms)': ['执行耗时（毫秒）', '執行耗時（毫秒）'],
   'Queue wait (ms)': ['排队耗时（毫秒）', '排隊耗時（毫秒）'],
+  'Saved duration only': ['仅有历史汇总值', '僅有歷史彙總值'],
+  'Queue wait runs from task creation to worker pickup. Execution time starts after pickup.': [
+    '排队时间从创建任务算到执行器领取任务。领取后，执行器单独记录执行耗时。',
+    '排隊時間從建立任務算到執行器領取任務。領取後，執行器單獨記錄執行耗時。',
+  ],
   'View block record': ['查看这条拦截记录', '查看這條攔截記錄'],
   'The log is incomplete. Only recorded blocks are shown.': ['记录不完整，下面列出已记录的拦截。', '記錄不完整，下面列出已記錄的攔截。'],
   'The log is incomplete. Whether a block occurred is unknown.': ['记录不完整，无法确认是否发生过拦截。', '記錄不完整，無法確認是否發生過攔截。'],

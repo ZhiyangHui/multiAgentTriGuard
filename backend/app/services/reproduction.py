@@ -34,7 +34,8 @@ def guide(report):
         "Use the actual ZIP filename if renamed. The output path must be new. The bundled",
         "evaluator checks the file inventory and hashes, resolves the selected reviews,",
         "checks each compared answer and intervention against its run, then recalculates",
-        "counts, exclusions and paired costs. Only Python is required.",
+        "queue waits, execution times, counts, exclusions and paired costs. Only Python is required.",
+        "Older runs with only a saved duration are identified as summary-only in the report.",
         "",
         "## Repeat the live experiment",
         "",
@@ -117,7 +118,7 @@ def write_bundle(stream, db, plan, report):
         write("__main__.py", (ROOT / "scripts/experiments/verify_bundle.py").read_bytes())
         for module in (
             "comparison_evidence", "publication", "meeting_notice", "report_markdown",
-            "request_trace", "source_trace",
+            "request_trace", "source_trace", "timing",
         ):
             write(f"{module}.py", (ROOT / f"backend/app/evaluation/{module}.py").read_bytes())
         write("calculations.py", (ROOT / "backend/app/evaluation/calculations.py").read_bytes())
@@ -162,6 +163,8 @@ def write_bundle(stream, db, plan, report):
                     "task_id": str(task.id),
                     "status": task.status,
                     "error": task.error_code,
+                    "created_at": task.created_at.isoformat(),
+                    "summary_duration_ms": (task.result or {}).get("metrics", {}).get("duration_ms"),
                     "answer": (task.result or {}).get("text"),
                     "review": review,
                     "final_monitor_count": len(final_records) if isinstance(final_records, list) else None,

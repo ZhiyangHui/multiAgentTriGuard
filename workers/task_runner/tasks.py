@@ -1,7 +1,7 @@
 # Claim queued tasks atomically and persist measured outcomes without overwriting cancellation.
 import hashlib
 import logging
-import time
+from time import perf_counter_ns
 from uuid import UUID
 
 from celery.signals import worker_ready
@@ -9,6 +9,7 @@ from sqlalchemy import select, update
 
 from backend.app.domain.tasks import Status
 from backend.app.evaluation.profiles import requested_config
+from backend.app.evaluation.timing import elapsed_milliseconds
 from backend.app.persistence.models.task import BatchSlot, Event, Task
 from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.persistence.session import session_factory
@@ -104,7 +105,7 @@ def execute(task_id: str):
             )
         )
 
-    started = time.perf_counter()
+    started_ns = perf_counter_ns()
     workflow = None
     needs_review = False
 
@@ -202,9 +203,11 @@ def execute(task_id: str):
         # A legacy task may lack a frozen config. Attribute it to the route used by the worker.
         result["mode"] = route.provider
 
-        # Measure this workflow, excluding queue wait.
+        # Take one sample before publishing the result. Both the displayed duration and
+        # the raw terminal receipt must describe exactly the same interval.
+        elapsed_ns = perf_counter_ns() - started_ns
         result["metrics"] = {
-            "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+            "duration_ms": elapsed_milliseconds(elapsed_ns),
             "input_characters": len(prompt) + len(document),
             "output_characters": len(result.get("text", "")),
             "model_calls": outcome.get("model_calls", 0),
@@ -217,7 +220,9 @@ def execute(task_id: str):
 
         # Match running again at completion so late results cannot overwrite cancellation.
         with factory.begin() as session:
-            finished = finish_task(session, identity, Status.RUNNING, status, result=result)
+            finished = finish_task(
+                session, identity, Status.RUNNING, status, result=result, worker_elapsed_ns=elapsed_ns
+            )
             # Commit the review request with the answer. A cancelled or case-bound task
             # must never acquire a second, model-based verdict from this path.
             if (
@@ -261,12 +266,14 @@ def execute(task_id: str):
 
         logger.error("Task execution failed: %s (%s)", identity, error_code)
         evidence = None
+        elapsed_ns = None
         if workflow is not None and hasattr(workflow, "snapshot"):
+            elapsed_ns = perf_counter_ns() - started_ns
             evidence = {
                 "mode": route.provider,
                 "monitoring": workflow.snapshot(),
                 "metrics": {
-                    "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+                    "duration_ms": elapsed_milliseconds(elapsed_ns),
                     "input_characters": len(prompt) + len(document),
                     "output_characters": 0,
                     "model_calls": workflow.model_calls,
@@ -284,6 +291,7 @@ def execute(task_id: str):
                 Status.FAILED,
                 result=evidence,
                 error_code=error_code,
+                worker_elapsed_ns=elapsed_ns,
             )
 
     if needs_review:
