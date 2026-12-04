@@ -114,3 +114,9 @@ Repeat the deliver command to obtain the same receipt. Change the room or
 destination to check rejection. A different notice needs a new request ID and
 approval. Unused approvals expire after ten minutes. The CLI models approval
 inside the shared researcher workspace; it is separate from normal Agent runs.
+
+For a paired batch, the ZIP also compares each displayed answer with the run's
+archived answer and rebuilds the displayed interventions from its ordered host
+events. This checks the reported layer, reason, matched text and decision ID,
+including decisions recorded before cancellation. The absence of a final trace
+leaves coverage incomplete.

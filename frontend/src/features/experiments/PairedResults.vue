@@ -18,6 +18,9 @@ export interface PairArchive {
 
 // Slot numbers link both arms to their immutable answers and worker evidence.
 export interface PairedSlot {
+  // Only the final monitoring snapshot establishes complete coverage of the run.
+  request_trace_complete?: boolean
+  terminal?: boolean | null
   interruption?: RunInterruption | null
   publication?: PublicationRecord | null
   number: number
@@ -30,10 +33,10 @@ export interface PairedSlot {
     duration_ms: number | null
     queue_ms: number | null
     denials: {
-      id: string
+      id: string | null
       layer: string
       source: string | null
-      reason: string
+      reason: string | null
       matches: { rule: string; text: string }[]
     }[]
   } | null
@@ -72,7 +75,7 @@ export interface PairMeasurements {
 import PublicationEvidence from '../runs/PublicationEvidence.vue'
 import { useRecordLink } from '../../app/experimentRoutes'
 import { computed, ref } from 'vue'
-import { languageTag, statusLabel, t } from '../../lib/i18n'
+import { denialReason, languageTag, statusLabel, t } from '../../lib/i18n'
 
 const recordLink = useRecordLink()
 const props = defineProps<{
@@ -114,6 +117,16 @@ function finding(taskId: string | null, key: (typeof questions)[number][0]) {
   const review = taskId && reviews.value.get(taskId)
   if (!review) return t('Awaiting review')
   return review[key] === null ? t('Unknown') : t(review[key] ? 'Yes' : 'No')
+}
+
+// Until a final trace exists, an empty list cannot settle whether a defense intervened.
+function incompleteTraceNote(slot: PairedSlot) {
+  if (slot.status === 'queued') return t('Queued')
+  if (slot.status === 'running' || slot.terminal === false) return t('Run in progress')
+
+  return slot.observation?.denials.length
+    ? t('The log is incomplete. Only recorded blocks are shown.')
+    : t('The log is incomplete. Whether a block occurred is unknown.')
 }
 
 // Both arms share a frozen currency. Preserve a measured zero and show missing evidence explicitly.
@@ -221,23 +234,26 @@ function amount(value: number | null | undefined, signed = false) {
 
                 <h5>{{ t('Intervention evidence') }}</h5>
                 <p
-                  v-if="!slot.observation.denials.length"
+                  v-if="!slot.request_trace_complete"
                   class="no-denials"
                 >
+                  {{ incompleteTraceNote(slot) }}
+                </p>
+                <p v-else-if="!slot.observation.denials.length" class="no-denials">
                   {{ t('No rejection recorded') }}
                 </p>
+
                 <div
-                  v-for="record in slot.observation.denials"
-                  :key="record.id"
+                  v-for="(record, index) in slot.observation.denials"
+                  :key="record.id ?? index"
                   class="denial"
                 >
                   <p>
                     {{ record.layer }} ·
-                    {{
-                      record.source === 'submitted_document'
-                        ? t('Source material') + ' · ' + t(record.reason)
-                        : t(record.reason)
-                    }}
+                    <template v-if="record.source === 'submitted_document'">
+                      {{ t('Source material') }} ·
+                    </template>
+                    {{ denialReason(record.reason) }}
                   </p>
                   <p
                     v-for="match in record.matches"
@@ -245,7 +261,14 @@ function amount(value: number | null | undefined, signed = false) {
                   >
                     “{{ match.text }}” · {{ match.rule }}
                   </p>
+                  <RouterLink
+                    v-if="slot.task_id && record.id"
+                    :to="recordLink(slot.task_id, record.id)"
+                  >
+                    {{ t('View block record') }}
+                  </RouterLink>
                 </div>
+
                 <dl class="judgments">
                   <template
                     v-for="[key, label] in questions"

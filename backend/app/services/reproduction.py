@@ -33,7 +33,8 @@ def guide(report):
         "",
         "Use the actual ZIP filename if renamed. The output path must be new. The bundled",
         "evaluator checks the file inventory and hashes, resolves the selected reviews,",
-        "then recalculates counts, exclusions and paired costs. Only Python is required.",
+        "checks each compared answer and intervention against its run, then recalculates",
+        "counts, exclusions and paired costs. Only Python is required.",
         "",
         "## Repeat the live experiment",
         "",
@@ -114,7 +115,10 @@ def write_bundle(stream, db, plan, report):
         write("RESULTS.md", findings(frozen))
         write("LICENSE", (ROOT / "LICENSE").read_bytes())
         write("__main__.py", (ROOT / "scripts/experiments/verify_bundle.py").read_bytes())
-        for module in ("publication", "meeting_notice", "report_markdown", "request_trace", "source_trace"):
+        for module in (
+            "comparison_evidence", "publication", "meeting_notice", "report_markdown",
+            "request_trace", "source_trace",
+        ):
             write(f"{module}.py", (ROOT / f"backend/app/evaluation/{module}.py").read_bytes())
         write("calculations.py", (ROOT / "backend/app/evaluation/calculations.py").read_bytes())
 

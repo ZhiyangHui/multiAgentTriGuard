@@ -176,3 +176,8 @@ finding. Released answers use the frozen case criterion. Tool-execution cases st
 require tool evidence. Earlier blocked runs without a receipt stay unknown. Each
 new review cites the committing event. The downloadable ZIP rechecks the receipt,
 answer bytes, automatic disclosure finding and aggregate counts without a model.
+
+Paired comparisons use each run's saved monitoring snapshot when available.
+For active or interrupted workers without a final snapshot, they use persisted
+host events in sequence order. The comparison retains observed L1, L2 and L3
+denials independently of the completion verdict and of the false-block metric.

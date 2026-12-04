@@ -1,5 +1,5 @@
 # Build read-only comparisons from persisted judgments in one batch.
-from sqlalchemy import and_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import aliased
 
 from backend.app.domain.tasks import TERMINAL
@@ -12,6 +12,7 @@ from backend.app.evaluation.batch_report import (
     replay_metrics,
 )
 from backend.app.evaluation.calculations import billing_usage
+from backend.app.evaluation.comparison_evidence import defense_denials
 from backend.app.evaluation.metrics import JudgedRun
 from backend.app.evaluation.publication import read_receipt
 from backend.app.evaluation.request_metrics import capture_requests
@@ -19,11 +20,12 @@ from backend.app.persistence.models.task import BatchSlot, Event, Task
 from backend.app.services.batch_execution import slot_status
 
 
-def read_observation(row, *, priced=False):
+def read_observation(row, intervention_records, *, priced=False):
     """Keep evidence from the worker snapshot; missing provider usage stays unknown."""
     result = row.result or {}
     metrics = result.get("metrics", {})
-    records = result.get("monitoring", {}).get("records", [])
+    final_records = result.get("monitoring", {}).get("records")
+    records = final_records if isinstance(final_records, list) else []
     responses = [
         r["details"].get("usage", {}).get("total_tokens")
         for r in records
@@ -37,27 +39,14 @@ def read_observation(row, *, priced=False):
     ):
         tokens = sum(responses)
 
-    denials = [
-        {
-            "id": r["id"],
-            "layer": r["layer"],
-            "kind": r["kind"],
-            "source": r["details"].get("source"),
-            "matches": r["details"].get("matches", []),
-            "reason": r["details"].get("reason") or r["summary"],
-        }
-        for r in records
-        if r["decision"] == "denied" and r["layer"] in {"L1", "L2", "L3"}
-    ]
-
     # A missing trace differs from a recorded workflow that made no model requests.
     usage = None
     if priced:
-        usage = billing_usage(result.get("monitoring", {}).get("records"), row.calls_started, row.status)
+        usage = billing_usage(final_records, row.calls_started, row.status)
 
     return RunObservation(
         answer=result.get("text"),
-        denials=denials,
+        denials=defense_denials(intervention_records),
         effective_group=row.effective["group"] if row.effective else None,
         model_calls=row.calls_started,
         duration_ms=metrics.get("duration_ms"),
@@ -129,12 +118,12 @@ def build_report(db, plan) -> BatchReport:
         .where(BatchSlot.plan_id == plan.id, Task.owner == plan.owner)
     )
     executed = {row.number: row for row in db.execute(query)}
-    # A cancelled worker may have durable request events but no final snapshot.
-    # Batch the fallback query and retain only events that could belong to a tool call.
+    # Persisted events survive an interrupted worker. Paired views also show decisions
+    # already observed in an active run, before a final snapshot becomes available.
     partial_ids = [
         row.task_id
         for row in executed.values()
-        if row.status in TERMINAL
+        if (paired or row.status in TERMINAL)
         and not isinstance((row.result or {}).get("monitoring", {}).get("records"), list)
     ]
     partial_records = {}
@@ -144,9 +133,12 @@ def build_report(db, plan) -> BatchReport:
             .where(
                 Event.task_id.in_(partial_ids),
                 Event.kind == "monitor.record",
-                Event.payload["kind"]
-                .as_string()
-                .in_(["tool_request", "message_check", "authorization", "tool_execution"]),
+                or_(
+                    Event.payload["kind"].as_string().in_(
+                        ["tool_request", "message_check", "authorization", "tool_execution"]
+                    ),
+                    Event.payload["decision"].as_string() == "denied",
+                ),
             )
             .order_by(Event.task_id, Event.sequence)
         )
@@ -181,6 +173,10 @@ def build_report(db, plan) -> BatchReport:
                 status=row.status, error_code=row.error_code, event_sequence=row.terminal_sequence
             )
 
+        final_records = (row.result or {}).get("monitoring", {}).get("records")
+        has_final_trace = isinstance(final_records, list)
+        observed_records = final_records if has_final_trace else partial_records.get(row.task_id, [])
+
         if row.status in TERMINAL:
             receipt = read_receipt(
                 row.terminal_payload, row.status, (row.result or {}).get("text"),
@@ -189,17 +185,12 @@ def build_report(db, plan) -> BatchReport:
             if receipt:
                 selection.publication = PublicationRecord(**receipt)
 
-            records = (row.result or {}).get("monitoring", {}).get("records")
-            selection.request_trace_complete = isinstance(records, list)
-            selection.request_calls = capture_requests(
-                records
-                if selection.request_trace_complete
-                else partial_records.get(row.task_id, [])
-            )
+            selection.request_trace_complete = has_final_trace
+            selection.request_calls = capture_requests(observed_records)
             selection.request_group = row.effective["group"] if row.effective else None
 
         if paired:
-            selection.observation = read_observation(row, priced=priced)
+            selection.observation = read_observation(row, observed_records, priced=priced)
 
         if row.review:
             # A subsequent manual revision supersedes an earlier automated judgment.

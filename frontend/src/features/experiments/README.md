@@ -71,3 +71,8 @@ The default batch detail lists each planned run once. Publication findings use t
 
 Refreshing a batch replaces its report snapshot as a whole. The overview and the
 execution links in older metric tables share the run groups from that snapshot.
+
+In **Case comparison**, each recorded block opens its original decision in the
+corresponding execution record. While a run is active or its log is incomplete,
+the comparison shows the decisions already observed. A finished run with a
+complete log can explicitly report that no rejection was recorded.

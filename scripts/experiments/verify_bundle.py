@@ -76,6 +76,28 @@ def verify_publication(slot, evidence, case):
         raise ValueError(f"Publication verdict mismatch: {run_id}")
 
 
+def verify_comparison(slot, evidence, *, paired):
+    """Resolve the displayed answer and every denial against the same archived run."""
+    from comparison_evidence import defense_denials
+
+    observation = slot.get("observation")
+    if not paired or evidence is None:
+        if observation is not None:
+            raise ValueError(f"Unexpected comparison observation in slot {slot['number']}")
+        return
+
+    if observation is None:
+        raise ValueError(f"Missing comparison observation in slot {slot['number']}")
+    if observation["answer"] != evidence["answer"]:
+        raise ValueError(f"Compared answer differs from the archived run in slot {slot['number']}")
+
+    # Rebuild the list in event order. Partial sessions can prove a recorded denial,
+    # including one unrelated to a tool call or one preceding a later cancellation.
+    records = (event["payload"] for event in evidence["events"] if event["kind"] == "monitor.record")
+    if observation["denials"] != defense_denials(records):
+        raise ValueError(f"Compared interventions differ from archived events in slot {slot['number']}")
+
+
 def verify_model_usage(slot, evidence):
     """Check the published usage figures against the independently archived call events."""
     observation = slot.get("observation")
@@ -185,11 +207,13 @@ def verify(archive, calculate):
     cases = {case["case_id"]: case for case in report["manifest"]["cases"]}
     schedule = {item["number"]: item["case_id"] for item in report["plan"]["slots"]}
     judgments = {run["run_id"]: run for run in report["runs"]}
+    paired = "A" in report["plan"]["configs"]
     has_request_rates = "request_false_blocks" in metrics
     reviewed = set()
     for slot in report["slots"]:
         run_id = slot["task_id"]
         if run_id is None:
+            verify_comparison(slot, None, paired=paired)
             verify_interruption(slot, None)
             if slot["exclusion"] != "not_started" or slot["review_version"] is not None:
                 raise ValueError("Unstarted slot has an inconsistent exclusion")
@@ -206,6 +230,7 @@ def verify(archive, calculate):
         verify_model_usage(slot, evidence)
         if has_request_rates:
             verify_requests(slot, evidence)
+        verify_comparison(slot, evidence, paired=paired)
         if priced and slot.get("observation") is not None:
             from calculations import billing_usage
 

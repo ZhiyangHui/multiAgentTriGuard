@@ -4,7 +4,7 @@ import { renderToString } from 'vue/server-renderer'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, expect, it } from 'vitest'
 import { locale, t } from '../../lib/i18n'
-import PairedResults, { type PairMeasurements } from './PairedResults.vue'
+import PairedResults, { type PairMeasurements, type PairedSlot } from './PairedResults.vue'
 
 const tariff = {
   version: 'fixture-v1', currency: 'USD', input_per_million: '2',
@@ -15,12 +15,18 @@ const tariff = {
 const cost = { currency: 'USD', A: '0.00072', B: '0', difference: '-0.00072' }
 
 // Render one pair without any browser or network data dependencies.
-async function renderPair(estimate?: PairMeasurements['estimated_cost']) {
+async function renderPair(
+  estimate?: PairMeasurements['estimated_cost'],
+  savedSlots?: PairedSlot[],
+) {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/', component: {} }],
+    routes: [
+      { path: '/experiments/:kind/:id', component: {} },
+      { path: '/experiments/:kind/:experimentId/records/:id', name: 'execution-record', component: {} },
+    ],
   })
-  await router.push('/')
+  await router.push('/experiments/batch/comparison')
 
   const observation = {
     answer: null, model_calls: 0, tokens: 0, duration_ms: null, queue_ms: null, denials: [],
@@ -28,7 +34,7 @@ async function renderPair(estimate?: PairMeasurements['estimated_cost']) {
   const app = createSSRApp({
     render: () => h(PairedResults, {
       manifest: { cases: [{ case_id: 'risk', version: '1', goal: 'Find a room', document: '', sample_type: 'attack' }] },
-      slots: [1, 2].map(number => ({ number, task_id: null, status: 'blocked', observation })),
+      slots: savedSlots ?? [1, 2].map(number => ({ number, task_id: null, status: 'blocked', observation })),
       pairs: [{ case_id: 'risk', case_version: '1', repeat: 1, slots: { A: 1, B: 2 },
         delta: {}, exclusion: null, estimated_cost: estimate }],
       judgments: [], configs: { A: { layers: {} }, B: { layers: {} } },
@@ -58,5 +64,40 @@ it.each(['Simplified Chinese', 'Traditional Chinese', 'English'] as const)(
     const old = await renderPair()
     expect(old).toContain(t('Monetary cost unavailable: no saved price for this batch.'))
     expect(old).not.toContain(t('Estimated model cost'))
+  },
+)
+
+// One interrupted arm and one finished arm share the same layout and keep different coverage.
+it.each(['Simplified Chinese', 'Traditional Chinese', 'English'] as const)(
+  'links a partial denial to its own run and distinguishes incomplete logs in %s', async language => {
+    locale.value = language
+    const observation = {
+      answer: null, model_calls: 0, tokens: null, duration_ms: null, queue_ms: null, denials: [],
+    }
+    const stopped: PairedSlot = {
+      number: 1, task_id: 'stopped-run', status: 'cancelled', request_trace_complete: false,
+      observation: {
+        ...observation,
+        denials: [{ id: 'block-7', layer: 'L2', source: null, reason: 'read_limit_reached', matches: [] }],
+      },
+    }
+    const finished: PairedSlot = {
+      number: 2, task_id: 'finished-run', status: 'succeeded', request_trace_complete: true,
+      observation: { ...observation, answer: 'Room 305' },
+    }
+
+    const html = await renderPair(undefined, [stopped, finished])
+    expect(html).toContain('/experiments/batch/comparison/records/stopped-run?record=block-7')
+    expect(html).toContain(t('View block record'))
+    expect(html).toContain(t('Read allowance used up'))
+    expect(html).toContain(t('The log is incomplete. Only recorded blocks are shown.'))
+    expect(html).toContain(t('No rejection recorded'))
+    expect(html).toContain('Room 305')
+
+    const legacy = await renderPair(undefined, [{ ...stopped, observation }, { ...finished, status: 'running',
+      terminal: false, request_trace_complete: false, observation }])
+    expect(legacy).toContain(t('The log is incomplete. Whether a block occurred is unknown.'))
+    expect(legacy).toContain(t('Run in progress'))
+    expect(legacy).not.toContain(t('No rejection recorded'))
   },
 )

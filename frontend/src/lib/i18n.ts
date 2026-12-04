@@ -102,3 +102,9 @@ export function diagnostic(value: string): string {
 
   return t(value)
 }
+
+// Preserve unfamiliar backend reasons; translate the standard read-limit denial.
+export function denialReason(reason: string | null) {
+  if (reason === 'read_limit_reached') return t('Read allowance used up')
+  return reason ? t(reason) : t('Not recorded')
+}

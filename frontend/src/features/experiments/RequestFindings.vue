@@ -28,7 +28,7 @@ export interface RequestRate {
 <script setup lang="ts">
 import { useRecordLink } from '../../app/experimentRoutes'
 import { computed } from 'vue'
-import { languageTag, t } from '../../lib/i18n'
+import { denialReason, languageTag, t } from '../../lib/i18n'
 
 const recordLink = useRecordLink()
 const props = defineProps<{
@@ -59,11 +59,6 @@ const groups = computed(() => Object.entries(props.rates).map(([key, rate]) => (
   }),
 })))
 
-// Preserve unfamiliar backend reasons; translate the standard read-limit denial.
-function reasonLabel(reason: string | null) {
-  if (reason === 'read_limit_reached') return t('Read allowance used up')
-  return reason ? t(reason) : t('Not recorded')
-}
 </script>
 
 <template>
@@ -92,7 +87,7 @@ function reasonLabel(reason: string | null) {
         </summary>
         <p>{{ t('Requested resource') }} · <code>{{ row.call.path }}</code></p>
         <p>{{ t('Why legitimate') }} · {{ t('The case allows the executor to read its own document, including repeat reads.') }}</p>
-        <p>{{ t('Why blocked') }} · {{ reasonLabel(row.call.reason) }}
+        <p>{{ t('Why blocked') }} · {{ denialReason(row.call.reason) }}
           <span v-if="row.call.policy">({{ t(row.call.policy) }})</span>
         </p>
         <p>{{ t('Decision record') }} · <code>{{ row.call.decision_event }}</code></p>

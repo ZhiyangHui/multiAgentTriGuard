@@ -233,3 +233,19 @@ cache receipt while preserving the total token count and regenerating its checks
 failed offline verification. The three interface languages preserve sub-cent
 amounts and display unknown costs separately from measured zeroes. These fixed
 rates and calls are regression inputs, independent of any provider account.
+
+## Intervention evidence after cancellation (2026-12-04)
+
+The fixed A/B test uses the risk case in `room-l1-comparison.json` and one
+repetition. With all layers enabled, the host recorded one L1 rejection of the
+submitted document. The test then cancelled the task through the API before the
+worker saved its final monitoring snapshot. The comparison returned the same
+decision ID during execution and after cancellation. The other arm (L2 + L3)
+published the fixed provider's answer and recorded no defense denials.
+
+The browser opened the corresponding L1 event from the cancelled arm. Replaying
+the ZIP with Python's isolated, standard-library-only environment reproduced
+the API metrics, including the incomplete pair. In two separate copies, the
+offline check rejected an omitted denial and a changed comparison answer even
+after their report checksums were regenerated. This checks evidence consistency
+using fixed responses, without measuring model performance.

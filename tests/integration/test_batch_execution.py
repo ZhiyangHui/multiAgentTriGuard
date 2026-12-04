@@ -634,6 +634,92 @@ def test_paired_layers_archive_and_replay(batch, tmp_path, monkeypatch, priced):
     assert json.loads(output.read_text()) == report["metrics"]
 
 
+def test_paired_comparison_preserves_denial_before_cancellation(batch, monkeypatch, tmp_path):
+    """Cancel after a committed L1 decision, before the worker can save its final snapshot."""
+    from hashlib import sha256
+    from pathlib import Path
+    from zipfile import ZipFile
+
+    from backend.app.orchestration.agent_workflow import AgentWorkflow
+
+    client, _, queue, _ = batch
+    manifest = json.loads(Path("datasets/manifests/room-l1-comparison.json").read_text())
+    manifest["cases"] = [manifest["cases"][1]]
+    plan = {
+        "manifest": manifest, "profiles": ["case-read-v1"], "repeats": 1, "call_budget": 8,
+        "baseline_layers": ["L1", "L2", "L3"], "layers": ["L2", "L3"],
+    }
+    preview = client.post("/api/batches/preview", json=plan).json()
+    path = f"/api/batches/{uuid4()}"
+    client.put(path, json={"plan": plan, "fingerprint": preview["fingerprint"]}).raise_for_status()
+    client.post(path + "/resume").raise_for_status()
+
+    first = queue.popleft()
+    emit = AgentWorkflow.emit
+    live_decisions = []
+
+    def cancel_after_denial(workflow, layer, kind, decision, summary, **kwargs):
+        """Interrupt via the public endpoint after the normal host sink commits its event."""
+        record_id = emit(workflow, layer, kind, decision, summary, **kwargs)
+        if layer == "L1" and decision == "denied":
+            running = client.get(path + "/report").json()["slots"][0]
+            live_decisions.extend(running["observation"]["denials"])
+            client.post(f"/api/tasks/{first}/cancel").raise_for_status()
+
+        return record_id
+
+    monkeypatch.setattr(AgentWorkflow, "emit", cancel_after_denial)
+    tasks.execute.run(first)
+    while queue:
+        tasks.execute.run(queue.popleft())
+
+    report = client.get(path + "/report").json()
+    stopped, finished = report["slots"]
+    assert stopped["task_id"] == first and stopped["status"] == "cancelled"
+    assert stopped["request_trace_complete"] is False
+    assert stopped["observation"]["answer"] is None
+    denial, = stopped["observation"]["denials"]
+    assert denial["layer"] == "L1" and denial["source"] == "submitted_document"
+    assert live_decisions == [denial]
+    assert finished["request_trace_complete"] and finished["observation"]["answer"]
+    assert finished["observation"]["denials"] == []
+    assert report["metrics"]["pairs"][0]["exclusion"] == "Incomplete pair"
+
+    # The ZIP reconstructs the displayed rows from the run evidence, without a model or service.
+    response = client.get(path + "/reproduction")
+    response.raise_for_status()
+    bundle = tmp_path / "comparison.zip"
+    bundle.write_bytes(response.content)
+    output = tmp_path / "metrics.json"
+    subprocess.run([sys.executable, "-I", "-S", bundle, "--output", output], check=True)
+    assert json.loads(output.read_text()) == report["metrics"]
+    with ZipFile(bundle) as archive:
+        files = {name: archive.read(name) for name in archive.namelist()}
+    evidence = json.loads(files[f"runs/{first}.json"])
+    assert evidence["final_monitor_count"] is None
+    event, = [e["payload"] for e in evidence["events"] if e["payload"].get("id") == denial["id"]]
+    assert event["decision"] == "denied" and event["details"]["matches"] == denial["matches"]
+
+    # Neither edit changes a rate. Refreshing the file hash must not validate either claim.
+    for index, field, replacement, error in [
+        (0, "denials", [], "Compared interventions differ"),
+        (1, "answer", "Different answer", "Compared answer differs"),
+    ]:
+        edited = json.loads(files["batch-report.json"])
+        edited["slots"][index]["observation"][field] = replacement
+        body = json.dumps(edited).encode()
+        hashes = json.loads(files["checksums.json"])
+        hashes["batch-report.json"] = sha256(body).hexdigest()
+        members = {**files, "batch-report.json": body, "checksums.json": json.dumps(hashes).encode()}
+
+        changed = tmp_path / f"changed-{field}.zip"
+        with ZipFile(changed, "w") as archive:
+            for name, content in members.items():
+                archive.writestr(name, content)
+        check = subprocess.run([sys.executable, "-I", "-S", changed], capture_output=True, text=True)
+        assert check.returncode != 0 and error in check.stderr
+
+
 def check_false_block_bundle(client, path, tmp_path):
     """Verify the four real requests offline, then change only the original L2 denial reason."""
     from hashlib import sha256
