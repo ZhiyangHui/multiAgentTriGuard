@@ -1,14 +1,16 @@
 <!-- Preview a batch before launching its frozen schedule in the background. -->
 <script setup lang="ts">
-import { computed, ref, watch, onBeforeUnmount, toRef } from 'vue'
+import { computed, defineAsyncComponent, ref, watch, onBeforeUnmount, toRef } from 'vue'
 import { resultLocation, useRecordLink } from '../../app/experimentRoutes'
 import { useRouter } from 'vue-router'
 import { request } from '../../api/client'
-import BatchResults from './BatchResults.vue'
 import type { FrozenTariff } from './PairedResults.vue'
 import { useBatchExecution } from './useBatchExecution'
 import { statusLabel, t } from '../../lib/i18n'
 import type { Manifest } from '../../types/evaluation'
+
+// Previewing a plan needs the schedule only. Fetch the report UI once execution data exists.
+const BatchResults = defineAsyncComponent(() => import('./BatchResults.vue'))
 
 // Each row identifies one planned comparison, even before a task exists.
 interface Slot {

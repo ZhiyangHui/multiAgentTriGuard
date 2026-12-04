@@ -4,6 +4,9 @@ from sqlalchemy import select, update
 from backend.app.domain.tasks import Status, validate_transition
 from backend.app.persistence.models.task import Event, Task, now
 
+# The stream checks this same bound to distinguish a backlog from an idle live task.
+EVENT_PAGE_SIZE = 100
+
 
 class TaskRepository:
     """Encapsulate task storage; callers commit state changes and events in one transaction."""
@@ -38,6 +41,12 @@ class TaskRepository:
 
         return self.session.scalar(query)
 
+    def owned_status(self, task_id, owner):
+        """Check ownership and lifecycle without reading the task's input or full result."""
+        return self.session.scalar(
+            select(Task.status).where(Task.id == task_id, Task.owner == owner)
+        )
+
     def list(self, owner, limit=50):
         """Return a bounded list of recent tasks for the specified owner."""
         return list(
@@ -56,7 +65,7 @@ class TaskRepository:
                 select(Event)
                 .where(Event.task_id == task_id, Event.sequence > after)
                 .order_by(Event.sequence)
-                .limit(100)
+                .limit(EVENT_PAGE_SIZE)
             )
         )
 

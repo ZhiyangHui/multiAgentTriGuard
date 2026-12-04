@@ -2,17 +2,19 @@
 <script setup lang="ts">
 import { resultLocation } from '../../app/experimentRoutes'
 import { t } from '../../lib/i18n'
-import { computed, ref } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import { parseManifestFile } from './parseManifestFile'
 import CaseComposer from './CaseComposer.vue'
 import { composeManifest, type CaseDraft } from './composeManifest'
-import BatchPlanner from '../experiments/BatchPlanner.vue'
 import RunAction from '../../components/RunAction.vue'
 import FileImport from '../../components/FileImport.vue'
 import { useRouter } from 'vue-router'
 import { request } from '../../api/client'
 import { createTaskLauncher } from '../../api/startExperiment'
 import type { Manifest } from '../../types/evaluation'
+
+// Only a validated manifest with an available model can preview a batch schedule.
+const BatchPlanner = defineAsyncComponent(() => import('../experiments/BatchPlanner.vue'))
 
 const props = defineProps<{
   unavailable: string

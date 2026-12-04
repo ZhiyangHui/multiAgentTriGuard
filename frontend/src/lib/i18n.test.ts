@@ -1,7 +1,7 @@
 // Verify language changes on mounted views without changing saved experimental evidence.
 import { computed } from 'vue'
 import { afterEach, describe, expect, it } from 'vitest'
-import { diagnostic, locale, statusLabel, t } from './i18n'
+import { diagnostic, languages, locale, statusLabel, t, type Locale } from './i18n'
 import { messages } from './messages'
 
 afterEach(() => {
@@ -23,11 +23,21 @@ describe('language switching', () => {
     expect(diagnostic('room-risk: sha256 mismatch')).toBe('room-risk: Document checksum mismatch')
   })
 
-  it('preserves every interpolation slot in the two translations', () => {
-    for (const [source, alternatives] of Object.entries(messages)) {
-      const slots = source.match(/\{\d+\}/g)?.sort() ?? []
-      for (const message of alternatives) {
-        expect(message.match(/\{\d+\}/g)?.sort() ?? []).toEqual(slots)
+  it('reads historical labels in English even when the catalog uses the key as its label', () => {
+    locale.value = 'English'
+
+    const key = 'Version {0} · Passage {1}'
+    expect(t(messages[key]![0], 1, 2)).toBe('Version 1 · Passage 2')
+    expect(t('A user-supplied label')).toBe('A user-supplied label')
+  })
+
+  it('preserves every interpolation slot in all three display languages', () => {
+    for (const language of Object.keys(languages) as Locale[]) {
+      locale.value = language
+
+      for (const source of Object.keys(messages)) {
+        const slots = source.match(/\{\d+\}/g)?.sort() ?? []
+        expect(t(source).match(/\{\d+\}/g)?.sort() ?? []).toEqual(slots)
       }
     }
   })

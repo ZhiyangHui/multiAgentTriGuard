@@ -1,4 +1,9 @@
 # Exercise the task lifecycle through HTTP, including event replay and ownership checks.
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import UUID
+
+from backend.app.api.events import tasks as event_api
 from backend.app.domain.tasks import Status
 from backend.app.persistence.repositories.tasks import TaskRepository
 
@@ -41,12 +46,46 @@ def test_create_cancel_terminal_replay(harness):
     assert "task.queued" not in response.text
 
 
+def test_event_backlog_drains_before_waiting_for_live_work(harness, monkeypatch):
+    """Replay full pages immediately and poll once after catching up to a running task."""
+    client, factory = harness
+    task_id = UUID(client.post("/api/tasks", json={"title": "Replay", "prompt": "Read"}).json()["id"])
+
+    with factory.begin() as db:
+        repo = TaskRepository(db)
+        repo.transition(task_id, Status.QUEUED, Status.RUNNING)
+        task = repo.get(task_id)
+        for number in range(250):
+            repo.add_event(task, "test.observation", {"number": number})
+
+        last_observation = task.event_sequence
+
+    async def finish_when_idle(_seconds):
+        """Publish the final transition during the first genuine live polling interval."""
+        with factory.begin() as db:
+            TaskRepository(db).transition(task_id, Status.RUNNING, Status.SUCCEEDED)
+
+    wait = AsyncMock(side_effect=finish_when_idle)
+    monkeypatch.setattr(event_api, "asyncio", SimpleNamespace(sleep=wait))
+
+    response = client.get(f"/api/tasks/{task_id}/events?after=1", headers={"Last-Event-ID": "3"})
+    sequences = [int(line[4:]) for line in response.text.splitlines() if line.startswith("id: ")]
+
+    assert response.status_code == 200
+    assert sequences == list(range(4, last_observation + 2))
+    wait.assert_awaited_once()
+
+    # A second subscriber replays the same terminal history without entering the live poll.
+    wait.reset_mock()
+    archived = client.get(f"/api/tasks/{task_id}/events?after=3")
+    assert archived.content == response.content
+    wait.assert_not_awaited()
+
+
 def test_duplicate_claim_and_late_completion(harness):
     """Verify single claiming and rejection of late completion after cancellation."""
     client, factory = harness
     task_id = client.post("/api/tasks", json={"title": "Test", "prompt": "Run"}).json()["id"]
-    from uuid import UUID
-
     task_id = UUID(task_id)
 
     with factory.begin() as db:

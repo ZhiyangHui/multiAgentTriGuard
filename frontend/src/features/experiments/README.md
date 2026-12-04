@@ -64,3 +64,6 @@ expandable event reference. An older run without a receipt displays an unrecorde
 decision. The four fixed publication cases share the same evidence IDs as the offline report.
 
 The default batch detail lists each planned run once. Publication findings use the saved verdict and receipt, never the case identifier. The evidence disclosure retains the requested settings, review revision and link to the execution. Unknown and pending findings remain distinct.
+
+Refreshing a batch replaces its report snapshot as a whole. The overview and the
+execution links in older metric tables share the run groups from that snapshot.

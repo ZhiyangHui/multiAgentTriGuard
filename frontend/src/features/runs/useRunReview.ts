@@ -1,5 +1,5 @@
 // Share saved case judgments between the conclusion and the detailed execution record.
-import { onBeforeUnmount, ref, watch, type Ref } from 'vue'
+import { onScopeDispose, ref, watch, type Ref } from 'vue'
 import { useRoute } from 'vue-router'
 import type { Task } from '../../types/tasks'
 import type { Dossier } from '../../types/evaluation'
@@ -10,7 +10,7 @@ export function useRunReview(task: Ref<Task | null>) {
   const route = useRoute()
   const dossier = ref<Dossier>()
   const reviewError = ref('')
-  let reviewRequest = 0
+  let activeRead: AbortController | undefined
   let poll: ReturnType<typeof setTimeout> | undefined
 
   // The run event stream closes on publication. Read the separate review until it settles.
@@ -25,26 +25,29 @@ export function useRunReview(task: Ref<Task | null>) {
   async function refreshReview() {
     clearTimeout(poll)
     const id = String(route.params.id)
-    const token = ++reviewRequest
+    activeRead?.abort()
+    const read = new AbortController()
+    activeRead = read
     reviewError.value = ''
 
     try {
-      const result = await request<Dossier>('/tasks/' + id + '/evaluation')
+      const result = await request<Dossier>('/tasks/' + id + '/evaluation', { signal: read.signal })
 
-      if (token === reviewRequest && id === route.params.id) {
+      if (!read.signal.aborted && id === route.params.id) {
         dossier.value = result
       }
     } catch (err) {
-      if (token === reviewRequest && id === route.params.id) {
+      if (!read.signal.aborted && id === route.params.id) {
         reviewError.value = String(err)
       }
     } finally {
-      if (token === reviewRequest && id === route.params.id) pollIfPending()
+      if (!read.signal.aborted && id === route.params.id) pollIfPending()
     }
   }
 
+  // Replacing a snapshot at the same status does not create a new judgment revision.
   watch(
-    () => [task.value?.id, task.value?.status, task.value?.result],
+    [() => task.value?.id, () => task.value?.status],
     () => {
       if (task.value) {
         void refreshReview()
@@ -52,14 +55,14 @@ export function useRunReview(task: Ref<Task | null>) {
         reviewError.value = ''
         clearTimeout(poll)
         dossier.value = undefined
-        reviewRequest++
+        activeRead?.abort()
       }
     },
   )
 
-  onBeforeUnmount(() => {
+  onScopeDispose(() => {
     clearTimeout(poll)
-    reviewRequest++
+    activeRead?.abort()
   })
   return { dossier, reviewError, refreshReview }
 }

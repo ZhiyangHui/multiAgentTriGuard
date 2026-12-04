@@ -10,6 +10,10 @@ Use Simplified Chinese, Traditional Chinese and English for language names and s
 preferences. Browser language attributes and date formatting use script-based tags.
 Reader-facing examples use the full language names in their comments.
 
+A catalog key is also the default English text. Add a third entry only when
+the displayed English wording differs. Historical events saved with a
+Simplified Chinese label resolve through the same key in all three languages.
+
 ## Related modules
 
 - [`frontend/src/components/`](../components/README.md)

@@ -1,16 +1,24 @@
 <!-- Validate a task locally, persist it, and dispatch it before opening the run report. -->
 <script setup lang="ts">
+import { ElAlert } from 'element-plus/es/components/alert/index'
+import 'element-plus/es/components/alert/style/css'
+
 import { resultLocation } from '../../app/experimentRoutes'
 import { locale, t } from '../../lib/i18n'
-import { computed, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import RunAction from '../../components/RunAction.vue'
 import FileImport from '../../components/FileImport.vue'
-import CaseImport from './CaseImport.vue'
+import type { ModelOption } from './ModelPicker.vue'
 import { request } from '../../api/client'
 import { createTaskLauncher } from '../../api/startExperiment'
 import ExperimentHistory from '../experiments/BatchLibrary.vue'
 import { parseTask, type ImportedTask } from './importTask'
+
+// Single-task setup can run with the host defaults before either optional editor is opened.
+const CaseImport = defineAsyncComponent(() => import('./CaseImport.vue'))
+const ModelPicker = defineAsyncComponent(() => import('./ModelPicker.vue'))
+const settingsOpen = ref(false)
 
 const router = useRouter()
 const startTask = createTaskLauncher('/tasks')
@@ -18,14 +26,6 @@ const task = ref<ImportedTask | null>(null)
 const error = ref('')
 const busy = ref(false)
 const filename = ref('')
-
-// Only public routing information and credential presence reach the browser.
-interface ModelOption {
-  id: string
-  label: string
-  configured: boolean
-  key_variable: string
-}
 
 // Capabilities are advertised by the host and can change between application starts.
 interface ExperimentConfig {
@@ -270,15 +270,18 @@ onMounted(async () => {
         }}
       </p>
 
-      <CaseImport
-        v-show="mode === 'manifest'"
-        :profiles="batchProfiles"
-        :model="selectedModel"
-        :layers="selectedLayers"
-        :profile="profile"
-        @submitting="submittingCase = $event"
-        :unavailable="unavailable"
-      />
+      <!-- Keep the multi-task draft when the operator returns to single-task mode. -->
+      <KeepAlive>
+        <CaseImport
+          v-if="mode === 'manifest'"
+          :profiles="batchProfiles"
+          :model="selectedModel"
+          :layers="selectedLayers"
+          :profile="profile"
+          @submitting="submittingCase = $event"
+          :unavailable="unavailable"
+        />
+      </KeepAlive>
 
       <section
         v-show="mode === 'single'"
@@ -358,7 +361,10 @@ onMounted(async () => {
       </section>
     </section>
 
-    <details class="card environment setup-options">
+    <details
+      class="card environment setup-options"
+      @toggle.self="settingsOpen = ($event.currentTarget as HTMLDetailsElement).open"
+    >
       <summary>
         {{ t('Run configuration') }}
         <small>{{ modelOption ? t(modelOption.label) : t('Reading configuration…') }}</small>
@@ -370,40 +376,12 @@ onMounted(async () => {
         >
           {{ t('Agent model') }}
         </label>
-        <el-select
-          id="agent-model"
+        <ModelPicker
+          v-if="settingsOpen"
           v-model="selectedModel"
-          class="model-picker"
-          popper-class="experiment-model-menu"
-          :aria-label="t('Agent model')"
-          :placeholder="t('Reading configuration…')"
+          :options="config?.models ?? []"
           :disabled="!config || busy || submittingCase"
-          :show-arrow="false"
-          :offset="6"
-        >
-          <el-option
-            v-for="option in config?.models"
-            :key="option.id"
-            :value="option.id"
-            :label="t(option.label)"
-            :aria-label="t(option.label) + (option.configured ? '' : ' · ' + t('API key missing'))"
-          >
-            <span class="option-name">{{ t(option.label) }}</span>
-            <small
-              v-if="!option.configured"
-              class="option-status"
-            >
-              {{ t('API key missing') }}
-            </small>
-            <span
-              v-if="selectedModel === option.id"
-              class="option-check"
-              aria-hidden="true"
-            >
-              ✓
-            </span>
-          </el-option>
-        </el-select>
+        />
         <p
           v-if="unavailable"
           class="config-hint"
@@ -550,61 +528,6 @@ onMounted(async () => {
   font-weight: 550;
 }
 
-.model-picker :deep(.el-select__wrapper) {
-  min-height: 44px;
-  padding-inline: 14px;
-  border-radius: 12px;
-  background: #f5f5f7;
-  box-shadow: inset 0 0 0 1px #e7e7eb;
-  color: var(--ink);
-  font-weight: 550;
-}
-
-.model-picker :deep(.el-select__wrapper.is-hovering) {
-  box-shadow: inset 0 0 0 1px #b7bac2;
-}
-
-.model-picker :deep(.el-select__wrapper.is-focused) {
-  box-shadow: 0 0 0 2px var(--blue);
-}
-
-/* Element Plus mounts its accessible listbox outside the card. Scope these rules to that popup. */
-:global(.experiment-model-menu.el-popper) {
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 13px;
-  box-shadow: 0 8px 28px #2224381c;
-}
-
-:global(.experiment-model-menu .el-select-dropdown__item) {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 8px;
-  align-items: center;
-  min-height: 40px;
-  height: auto;
-  margin-inline: 4px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  line-height: 1.4;
-  white-space: normal;
-}
-
-.option-name {
-  flex: 1 1 auto;
-}
-
-.option-status,
-.current-limit {
-  color: var(--secondary);
-  font-size: 12px;
-  font-weight: 400;
-}
-
-.option-check {
-  color: var(--blue);
-}
-
 .protection-settings,
 .read-options {
   min-width: 0;
@@ -694,6 +617,9 @@ onMounted(async () => {
 }
 
 .current-limit {
+  color: var(--secondary);
+  font-size: 12px;
+  font-weight: 400;
   text-align: right;
 }
 

@@ -61,7 +61,8 @@ export function t(key: string, ...parameters: unknown[]): string {
   const lookup = Object.hasOwn(messages, key) ? key : historicalKeys.get(key)
   const entry = lookup === undefined ? undefined : messages[lookup]
   const column = languages[locale.value].column
-  const message = entry?.[column] ?? key
+  // Older events carry a translated label. Fall back to its canonical English key.
+  const message = entry?.[column] ?? lookup ?? key
 
   return message.replace(/\{(\d+)\}/g, (original, index) =>
     parameters[index] === undefined ? original : String(parameters[index]),

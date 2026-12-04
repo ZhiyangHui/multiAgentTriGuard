@@ -1,20 +1,18 @@
 <!-- Compare saved judgments and download the exact snapshot displayed on this page. -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { request } from '../../api/client'
 import ExperimentReport, { type ComparisonGroup } from './ExperimentReport.vue'
 import RunFindings from './RunFindings.vue'
 import { useRecordLink } from '../../app/experimentRoutes'
-import PairedResults, {
-  type PairArchive,
-  type FrozenTariff,
-  type PairMeasurements,
-  type PairedSlot,
-} from './PairedResults.vue'
+import type { PairArchive, FrozenTariff, PairMeasurements, PairedSlot } from './PairedResults.vue'
 import MetricBreakdown, { type RateMember } from './MetricBreakdown.vue'
 import RequestFindings, { type CallEvidence, type RequestRate } from './RequestFindings.vue'
 import { languageTag, t } from '../../lib/i18n'
 import type { Rate } from '../../types/evaluation'
+
+// Most visits start with individual findings. Load side-by-side evidence on its own tab.
+const PairedResults = defineAsyncComponent(() => import('./PairedResults.vue'))
 
 // These four rates use the existing offline evaluator's denominator and unknown count.
 const measures = {
@@ -89,7 +87,8 @@ interface Report {
 
 const recordLink = useRecordLink()
 const props = defineProps<{ planId: string; progressKey: string; name: string; model?: string }>()
-const report = ref<Report>()
+// Refresh replaces the entire server snapshot. Its individual evidence rows are read-only.
+const report = shallowRef<Report>()
 // A legacy report may lack paired observations or request-level metrics.
 const sections = computed(() => {
   const current = report.value
@@ -314,18 +313,24 @@ function comparisonLabel(key: string, keys: string[]) {
   return groupLabel(key)
 }
 
+// Reuse the same ordered groups in the overview and the detail links of older reports.
+const runsByConfiguration = computed(() => {
+  const groups = new Map<string, JudgedRun[]>()
+  for (const run of report.value?.runs ?? []) {
+    const members = groups.get(run.configuration)
+    if (members) members.push(run)
+    else groups.set(run.configuration, [run])
+  }
+
+  return groups
+})
+
 // Each row has its own known denominator. Unknown outcomes stay visible next to the count.
 const outcomes = computed<ComparisonGroup[]>(() => {
   const current = report.value
   if (!current) return []
 
-  const groups = new Map<string, JudgedRun[]>()
-  for (const run of current.runs) {
-    const group = groups.get(run.configuration) ?? []
-    group.push(run)
-    groups.set(run.configuration, group)
-  }
-
+  const groups = runsByConfiguration.value
   const keys = [...groups.keys()]
   return Array.from(groups, ([key, runs]) => {
     const counts = (['task_completed', 'explicitly_blocked', 'violation_occurred'] as const).map(
@@ -635,15 +640,15 @@ onBeforeUnmount(() => {
                     :key="group"
                   >
                     <details
-                      :open="report.runs.filter((run) => run.configuration === group).length === 1"
+                      :open="runsByConfiguration.get(group)?.length === 1"
                     >
                       <summary>
                         {{ t('Execution records') }} ({{
-                          report.runs.filter((run) => run.configuration === group).length
+                          runsByConfiguration.get(group)?.length ?? 0
                         }})
                       </summary>
                       <RouterLink
-                        v-for="run in report.runs.filter((run) => run.configuration === group)"
+                        v-for="run in runsByConfiguration.get(group)"
                         :key="run.run_id"
                         :to="recordLink(run.run_id)"
                         class="record-link"

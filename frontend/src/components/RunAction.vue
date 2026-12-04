@@ -1,5 +1,8 @@
 <!-- Keep the next action visible during import, validation and launch in both setup modes. -->
 <script setup lang="ts">
+import { ElButton } from 'element-plus/es/components/button/index'
+import 'element-plus/es/components/button/style/css'
+
 import { computed, useId } from 'vue'
 import { t } from '../lib/i18n'
 

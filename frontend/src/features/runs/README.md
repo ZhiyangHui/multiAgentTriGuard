@@ -35,3 +35,8 @@ observed counts, and absent evidence remains unknown. L3 startup probes are coun
 separately from tool execution.
 
 The report page owns the selected tab and review state. `useRunStream.ts` reads the task and resumes live events from the last accepted sequence. `run-report.css` contains the page's scoped styles. `reportLabels.ts` maps protocol values to display text and holds metric definitions.
+
+A standalone result reads the terminal task and saved review. A complete monitoring
+snapshot supplies the summary directly. Runs in progress and older summaries
+without that snapshot use the event stream. Execution records always replay the
+timeline. An assessment still in the queue is polled independently of task status.

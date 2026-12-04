@@ -31,6 +31,19 @@ See the implementation scope and recorded checks below. [Module milestones](../d
 - [tsconfig.json](tsconfig.json) — Defines the TypeScript settings used by Vue type checking.
 - [pnpm-lock.yaml](pnpm-lock.yaml) — Generated dependency resolutions used by frozen installs. Update through pnpm.
 
+## Production bundles
+
+Vue Router loads screens on navigation. Screens import the Element Plus controls
+they render, while the entry point loads the shared theme variables. Opening run configuration loads the
+model picker and its popup styles. Switching to multiple tasks loads the
+manifest editor and preserves its draft while switching modes. The shared
+result route loads the selected report kind. Batch preview does not load
+the results table until execution data is available. The batch comparison table
+loads when the user selects Case comparison.
+
+Run `pnpm build` in this directory to see the minified and gzip sizes for
+each production asset.
+
 ## Source formatting
 
 The frontend Prettier configuration applies to Vue, TypeScript and CSS. Keep state declarations separate, group related steps with blank lines, and document the reason for request cancellation, retry and evidence-handling rules. Keep translated interface copy in the locale catalog.

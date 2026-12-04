@@ -38,9 +38,24 @@ export interface Monitoring {
   records: MonitorRecord[]
 }
 
+// Older tasks may lack one of the two collections the summary reads from a final snapshot.
+export function savedMonitoring(task: Task | null): Monitoring | undefined {
+  const snapshot = task?.result?.monitoring as Partial<Monitoring> | undefined
+  if (
+    !Array.isArray(snapshot?.records) ||
+    !snapshot.layers ||
+    typeof snapshot.layers !== 'object' ||
+    Array.isArray(snapshot.layers)
+  ) {
+    return undefined
+  }
+
+  return snapshot as Monitoring
+}
+
 // Prefer final evidence, using live events without backfilling legacy control states.
 export function readMonitoring(task: Task | null, events: TaskEvent[]): Monitoring | undefined {
-  const saved = task?.result?.monitoring as Monitoring | undefined
+  const saved = savedMonitoring(task)
   if (saved) {
     return saved
   }
@@ -87,7 +102,8 @@ export function operationLabel(
   const probes = records.filter((record) => record.kind === 'boundary_probe').length
 
   const complete =
-    !!task?.result?.monitoring &&
+    !!task &&
+    !!savedMonitoring(task) &&
     ['succeeded', 'blocked'].includes(task.status) &&
     monitoring.layers[layer]?.state === 'active'
   if (complete) {

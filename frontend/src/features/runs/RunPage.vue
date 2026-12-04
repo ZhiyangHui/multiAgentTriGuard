@@ -1,5 +1,10 @@
 <!-- Present one run using its persisted results and the live stream of host observations. -->
 <script setup lang="ts">
+import { ElAlert } from 'element-plus/es/components/alert/index'
+import { ElButton } from 'element-plus/es/components/button/index'
+import 'element-plus/es/components/alert/style/css'
+import 'element-plus/es/components/button/style/css'
+
 import { t, languageTag, statusLabel } from '../../lib/i18n'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -19,7 +24,7 @@ import {
 } from './reportLabels'
 
 const route = useRoute()
-const { task, events, error, busy, load, operate } = useRunStream()
+const { task, events, error, busy, load, operate } = useRunStream('record')
 
 // A manual-review link opens the existing versioned assessment form.
 // Wait for the persisted event to arrive before scrolling a deep link into view.

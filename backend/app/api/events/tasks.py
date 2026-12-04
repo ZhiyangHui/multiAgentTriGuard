@@ -8,7 +8,7 @@ from starlette.concurrency import run_in_threadpool
 
 from backend.app.api.dependencies import owner, session
 from backend.app.domain.tasks import TERMINAL
-from backend.app.persistence.repositories.tasks import TaskRepository
+from backend.app.persistence.repositories.tasks import EVENT_PAGE_SIZE, TaskRepository
 from backend.app.persistence.session import session_factory
 from backend.app.schemas.tasks import EventView
 
@@ -25,7 +25,7 @@ def events(
     db=Depends(session),
 ):
     """Authorize task access and stream events after the last received sequence."""
-    if TaskRepository(db).get(task_id, identity) is None:
+    if TaskRepository(db).owned_status(task_id, identity) is None:
         raise HTTPException(404, "Task not found")
 
     # Use the furthest acknowledged sequence when both reconnect cursors are present.
@@ -42,12 +42,12 @@ def events(
         """Read one batch using a short-lived session so the stream does not hold a database connection."""
         with session_factory()() as fresh:
             repo = TaskRepository(fresh)
-            task = repo.get(task_id, identity)
-            if task is None:
+            status = repo.owned_status(task_id, identity)
+            if status is None:
                 return [], True
 
             batch = [EventView.model_validate(e) for e in repo.events(task_id, cursor)]
-            return batch, task.status in TERMINAL
+            return batch, status in TERMINAL
 
     async def generate():
         """Emit ordered events until the task is terminal or the browser disconnects."""
@@ -60,8 +60,10 @@ def events(
                 cursor = event.sequence
                 yield {"id": str(cursor), "event": "task", "data": event.model_dump_json()}
 
-            # A full batch may have more history behind it even after the task has finished.
-            if done and len(batch) < 100:
+            # Drain saved pages immediately. Only poll after catching up to live work.
+            if len(batch) == EVENT_PAGE_SIZE:
+                continue
+            if done:
                 break
 
             await asyncio.sleep(1)

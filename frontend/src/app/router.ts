@@ -1,27 +1,23 @@
 // Map shareable run URLs and the experiment setup screen to their feature components.
 import { createRouter, createWebHistory } from 'vue-router'
-import ExperimentHistory from '../features/experiments/BatchLibrary.vue'
-import ExperimentResultPage from '../features/experiments/ExperimentResultPage.vue'
 import { resultLocation } from './experimentRoutes'
-import RunPage from '../features/runs/RunPage.vue'
-import TasksPage from '../features/tasks/TasksPage.vue'
 
-// Separate setup and run routes; redirect the root to experiment setup.
+// Load each screen on navigation so inspecting a run does not require the task editor.
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/batches', redirect: '/experiments' },
-    { path: '/experiments', component: ExperimentHistory },
+    { path: '/experiments', component: () => import('../features/experiments/BatchLibrary.vue') },
     {
       path: '/experiments/:kind(single|batch)/:id',
       name: 'experiment-result',
-      component: ExperimentResultPage,
+      component: () => import('../features/experiments/ExperimentResultPage.vue'),
       props: true,
     },
     {
       path: '/experiments/:kind(single|batch)/:experimentId/records/:id',
       name: 'execution-record',
-      component: RunPage,
+      component: () => import('../features/runs/RunPage.vue'),
     },
 
     // Preserve old bookmarks and keep an explicit host decision focused on the evidence page.
@@ -38,6 +34,6 @@ export const router = createRouter({
           : { ...resultLocation('single', String(to.params.id)), query: to.query },
     },
     { path: '/', redirect: '/tasks' },
-    { path: '/tasks', component: TasksPage },
+    { path: '/tasks', component: () => import('../features/tasks/TasksPage.vue') },
   ],
 })

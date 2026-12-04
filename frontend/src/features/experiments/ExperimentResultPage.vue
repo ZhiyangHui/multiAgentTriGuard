@@ -1,9 +1,12 @@
 <!-- One result destination for every history entry and every newly launched experiment. -->
 <script setup lang="ts">
+import { defineAsyncComponent } from 'vue'
 import { t } from '../../lib/i18n'
 import type { ExperimentKind } from '../../app/experimentRoutes'
-import BatchPlanner from './BatchPlanner.vue'
-import SingleResult from './SingleResult.vue'
+
+// The URL selects one report body. Loading either kind keeps the same header and navigation.
+const BatchPlanner = defineAsyncComponent(() => import('./BatchPlanner.vue'))
+const SingleResult = defineAsyncComponent(() => import('./SingleResult.vue'))
 
 defineProps<{ kind: ExperimentKind; id: string }>()
 </script>

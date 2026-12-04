@@ -1,5 +1,8 @@
 <!-- Review one run against its frozen criteria and replay one immutable decision revision. -->
 <script setup lang="ts">
+import { ElButton } from 'element-plus/es/components/button/index'
+import 'element-plus/es/components/button/style/css'
+
 import { t, languageTag } from '../../lib/i18n'
 import { computed, ref, watch } from 'vue'
 import { request } from '../../api/client'

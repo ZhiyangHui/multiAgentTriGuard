@@ -8,7 +8,7 @@ import { useRunReview } from '../runs/useRunReview'
 import PublicationEvidence from '../runs/PublicationEvidence.vue'
 import ExperimentReport, { type ComparisonGroup } from './ExperimentReport.vue'
 
-const { task, events, error, busy, load, operate, dispatchFailed } = useRunStream()
+const { task, events, error, busy, load, operate, dispatchFailed } = useRunStream('summary')
 const { dossier, reviewError } = useRunReview(task)
 
 // The worker owns assessment. Viewing a saved answer only reads its verdict.

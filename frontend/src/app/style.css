@@ -407,13 +407,14 @@ main {
     inset 0 1px #c8e7ff,
     0 3px 5px #2463a91c;
 }
+/* Keep the workspace button shape when a route loads its control stylesheet later. */
 .primary-action,
-.el-button {
+.shell .el-button {
   border-radius: 100px;
   font-weight: 550;
 }
 .primary-action,
-.el-button--primary {
+.shell .el-button--primary {
   background: var(--blue);
   border: 1px solid var(--blue);
   color: white;
@@ -425,7 +426,7 @@ main {
   font-size: 14px;
 }
 .primary-action:hover,
-.el-button--primary:not(:disabled):hover {
+.shell .el-button--primary:not(:disabled):hover {
   background: #005bb8;
   color: white;
 }
@@ -657,11 +658,6 @@ main {
 [data-status='blocked']::before,
 [data-status='failed']::before {
   background: #b55e32;
-}
-
-.el-dialog {
-  border-radius: 20px;
-  padding: 25px;
 }
 
 @media (max-width: 840px) {

@@ -7,6 +7,8 @@ Event sequences, cursors, scoped subscriptions, heartbeats and reconnects.
 ## Responsibilities and boundaries
 
 Filter by task ownership and keep secrets and unrelated runs out of the stream.
+Replay saved pages consecutively from the last acknowledged sequence. Once
+caught up, poll a live task at one-second intervals or close a terminal stream.
 
 ## Related modules
 

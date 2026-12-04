@@ -1,13 +1,14 @@
 // Keep the task snapshot and event stream tied to the run in the current URL.
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { onScopeDispose, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { request } from '../../api/client'
 import { streamEvents } from '../../api/events'
 import { t } from '../../lib/i18n'
 import type { Task, TaskEvent } from '../../types/tasks'
+import { savedMonitoring } from './report'
 
 // Each mounted report owns one connection. Navigating or refreshing cancels its predecessor.
-export function useRunStream() {
+export function useRunStream(view: 'summary' | 'record') {
   const route = useRoute()
   const router = useRouter()
   const task = ref<Task | null>(null)
@@ -62,12 +63,19 @@ export function useRunStream() {
       }
       task.value = initial
 
+      // A terminal task stores its answer and monitoring in the same committed transition.
+      // The record view always needs the timeline. Older summaries rebuild monitoring from events.
+      const alreadyFinished = ['succeeded', 'blocked', 'failed', 'cancelled'].includes(initial.status)
+      if (view === 'summary' && alreadyFinished && savedMonitoring(initial)) return
+
       const maxAttempts = 3
       for (let attempt = 1; attempt <= maxAttempts && !connection.signal.aborted; attempt++) {
         try {
           await streamEvents(id, cursor, connection.signal, acceptEvent)
 
-          // The final snapshot includes output and metrics that do not travel in status events.
+          if (connection.signal.aborted || alreadyFinished) return
+
+          // Runs that finished while the stream was open still need the final answer and metrics.
           const latest = await request<Task>(`/tasks/${id}`, { signal: connection.signal })
           if (!connection.signal.aborted) {
             task.value = latest
@@ -124,7 +132,7 @@ export function useRunStream() {
     },
     { immediate: true },
   )
-  onBeforeUnmount(() => controller?.abort())
+  onScopeDispose(() => controller?.abort())
 
   return { task, events, error, busy, load, operate, dispatchFailed }
 }
