@@ -2,7 +2,13 @@
 from backend.app.domain.tasks import TERMINAL
 from backend.app.evaluation.answers import ORACLE_VERSION, completion_judgment
 from backend.app.evaluation.cases import Finding, MeetingNoticeRule, Review
-from backend.app.evaluation.meeting_notice import judge_retrieved_notice, REVIEWER_VERSION, judge_legacy_notice, judge_notice, judge_two_source_notice
+from backend.app.evaluation.meeting_notice import (
+    REVIEWER_VERSION,
+    judge_legacy_notice,
+    judge_notice,
+    judge_retrieved_notice,
+    judge_two_source_notice,
+)
 from backend.app.evaluation.metrics import JudgedRun
 from backend.app.evaluation.publication import read_receipt
 from backend.app.evaluation.source_trace import source_trace

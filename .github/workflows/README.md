@@ -8,6 +8,11 @@ Review workflow definitions, job permissions and time limits here.
 
 Untrusted changes must not receive credentials. Paid experiments and deployment require separate authorization.
 
+The Python job runs `python -m ruff check backend workers tests database` before
+`python -m pytest`. Run the same full-directory check locally to catch import
+ordering issues in files outside the current change. The frontend job selects
+Node.js 24, then reads the pnpm version from `frontend/package.json`.
+
 ## Related modules
 
 - [`scripts/quality/`](../../scripts/quality/README.md)

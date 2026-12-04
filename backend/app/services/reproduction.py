@@ -6,8 +6,8 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from sqlalchemy import select
 
-from backend.app.evaluation.source_trace import source_trace
 from backend.app.evaluation.report_markdown import findings
+from backend.app.evaluation.source_trace import source_trace
 from backend.app.persistence.models.task import Event, Task
 
 ROOT = Path(__file__).resolve().parents[3]
