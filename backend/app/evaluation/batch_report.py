@@ -10,6 +10,7 @@ from backend.app.evaluation.cases import Contract, Manifest
 from backend.app.evaluation.metrics import JudgedRun
 from backend.app.evaluation.request_metrics import RequestEvidence
 from backend.app.schemas.model_usage import ModelUsage
+from backend.app.schemas.tasks import IsolationFailure
 
 
 class BillingUsage(Contract):
@@ -77,6 +78,7 @@ class RunInterruption(Contract):
     status: Literal["failed", "cancelled"]
     error_code: str | None
     event_sequence: int | None = Field(ge=1)
+    isolation_failures: list[IsolationFailure] = Field(default_factory=list)
 
 
 class SlotReview(Contract):

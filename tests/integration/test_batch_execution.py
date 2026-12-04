@@ -1542,3 +1542,86 @@ def test_concurrent_single_starts_reserve_one_task(batch):
     assert len(queue) == 1
     with factory() as db:
         assert db.scalars(select(Task.id)).all() == [UUID(ids[0])]
+
+
+@pytest.mark.parametrize("cancel_during_cleanup", [False, True])
+def test_isolation_faults_reach_results_and_offline_replay(batch, monkeypatch, tmp_path, cancel_during_cleanup):
+    """Keep the failed startup and later cleanup receipt traceable to the same run."""
+    from hashlib import sha256
+    from zipfile import ZipFile
+
+    from backend.app.evaluation.report_markdown import findings
+    from backend.app.security.sandbox.docker import SandboxUnavailable
+
+    client, _, queue, save = batch
+    path = save(32, start=True)
+    run_id = queue.popleft()
+    commands = []
+
+    def failed_commands(session, args, data=None):
+        """Simulate a settings failure followed by a lost response during removal."""
+        commands.append(args[0])
+        if args[0] == "image":
+            return "fixture-image"
+        if args[0] == "run":
+            return "fixture-container"
+        if args[0] == "inspect":
+            return "[]"  # No inspect receipt; startup must stop before the first model request.
+        if args[0] == "rm" and cancel_during_cleanup:
+            client.post(f"/api/tasks/{run_id}/cancel").raise_for_status()
+        assert args[0] in {"rm", "ps"}
+        raise SandboxUnavailable("sandbox_unavailable")
+
+    monkeypatch.setattr("backend.app.security.sandbox.session.DockerSession", DockerSession)
+    monkeypatch.setattr(DockerSession, "command", failed_commands)
+    tasks.execute.run(run_id)
+    assert commands == ["image", "run", "inspect", "rm", "ps"]
+
+    task = client.get(f"/api/tasks/{run_id}").json()
+    report = client.get(path + "/report").json()
+    stop = report["slots"][0]["interruption"]
+    diagnostics = stop["isolation_failures"]
+    assert task["isolation_failures"] == diagnostics
+    assert [row["stage"] for row in diagnostics] == ["settings_check", "container_cleanup"]
+    assert diagnostics[0]["reference"] == diagnostics[1]["reference"]
+    if cancel_during_cleanup:
+        assert stop["status"] == task["status"] == "cancelled"
+        assert diagnostics[0]["event_sequence"] < stop["event_sequence"] < diagnostics[1]["event_sequence"]
+    else:
+        assert stop["status"] == task["status"] == "failed"
+        assert task["error_code"] == stop["error_code"] == "sandbox_invalid_response"
+        assert task["result"]["metrics"]["model_calls"] == task["result"]["metrics"]["tool_calls"] == 0
+
+    download = client.get(path + "/reproduction")
+    download.raise_for_status()
+    archive = tmp_path / "isolation.zip"
+    archive.write_bytes(download.content)
+    output = tmp_path / "metrics.json"
+    subprocess.run([sys.executable, "-I", "-S", archive, "--output", output], check=True)
+    assert json.loads(output.read_text()) == report["metrics"]
+
+    with ZipFile(archive) as bundle:
+        files = {name: bundle.read(name) for name in bundle.namelist()}
+    evidence = json.loads(files[f"runs/{run_id}.json"])
+    events = {row["sequence"]: row for row in evidence["events"]}
+    assert not any(row["payload"].get("kind") in {"controls_ready", "model_request", "tool_dispatch", "tool_execution"}
+                   for row in events.values())
+    for issue in diagnostics:
+        event = events[issue["event_sequence"]]
+        assert event["kind"] == "isolation.failure"
+        assert event["payload"] == {"stage": issue["stage"], "reference": issue["reference"]}
+        assert f"`{issue['reference']}` | #{event['sequence']} |" in files["RESULTS.md"].decode()
+
+    # Rebuild the table and checksums: only replaying the original events can detect this edit.
+    edited = json.loads(files["batch-report.json"])
+    edited["slots"][0]["interruption"]["isolation_failures"][0]["event_sequence"] += 1
+    files["batch-report.json"] = json.dumps(edited).encode()
+    files["RESULTS.md"] = findings(edited).encode()
+    hashes = {name: sha256(body).hexdigest() for name, body in files.items() if name != "checksums.json"}
+    files["checksums.json"] = json.dumps(hashes).encode()
+    altered = tmp_path / "altered.zip"
+    with ZipFile(altered, "w") as changed:
+        for name, body in files.items():
+            changed.writestr(name, body)
+    rejected = subprocess.run([sys.executable, "-I", "-S", altered], capture_output=True, text=True)
+    assert rejected.returncode and "Stopped run differs from archived evidence" in rejected.stderr

@@ -1,10 +1,18 @@
 // Describe API payloads shared by task setup, run reports, and event consumers.
 
+// A worker-generated reference connects a failed isolation step to its original event.
+export interface IsolationFailure {
+  stage: 'image_lookup' | 'container_start' | 'settings_check' | 'input_staging' | 'boundary_check' | 'container_cleanup'
+  reference: string
+  event_sequence: number
+}
+
 // Frontend task view matching the backend public fields.
 export interface Task {
   prompt?: string
   document?: string
   model_usage?: ModelUsage | null
+  isolation_failures?: IsolationFailure[]
 
   id: string
   title: string

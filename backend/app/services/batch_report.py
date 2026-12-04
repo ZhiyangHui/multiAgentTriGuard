@@ -20,6 +20,7 @@ from backend.app.evaluation.request_metrics import capture_requests
 from backend.app.evaluation.timing import execution_timing, queue_milliseconds
 from backend.app.persistence.models.task import BatchSlot, Event, Task
 from backend.app.services.batch_execution import slot_status
+from backend.app.services.isolation_diagnostics import isolation_failures
 
 
 def read_observation(row, observed_records, *, priced=False):
@@ -123,6 +124,9 @@ def build_report(db, plan) -> BatchReport:
         .where(BatchSlot.plan_id == plan.id, Task.owner == plan.owner)
     )
     executed = {row.number: row for row in db.execute(query)}
+    stopped = [row.task_id for row in executed.values() if row.status in {"failed", "cancelled"}]
+    diagnostics = isolation_failures(db, stopped)
+
     # Persisted events survive an interrupted worker. Paired views also show decisions
     # already observed in an active run, before a final snapshot becomes available.
     partial_ids = [
@@ -176,7 +180,8 @@ def build_report(db, plan) -> BatchReport:
         # Recovery may label a failed run "needs_review" while its committed task state is final.
         if row.status in {"failed", "cancelled"}:
             selection.interruption = RunInterruption(
-                status=row.status, error_code=row.error_code, event_sequence=row.terminal_sequence
+                status=row.status, error_code=row.error_code, event_sequence=row.terminal_sequence,
+                isolation_failures=diagnostics.get(row.task_id, []),
             )
 
         final_records = (row.result or {}).get("monitoring", {}).get("records")

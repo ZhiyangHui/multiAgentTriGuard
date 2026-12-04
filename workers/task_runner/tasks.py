@@ -21,6 +21,7 @@ from backend.app.services.case_reviews import (
 )
 from backend.app.services.completion_assessments import QUEUED, pending_reviews, perform_assessment
 from backend.app.services.dispatch_recovery import recover_due
+from backend.app.services.isolation_diagnostics import record_isolation_failure
 from workers.task_runner.app import celery_app, settings
 
 logger = logging.getLogger(__name__)
@@ -183,15 +184,21 @@ def execute(task_id: str):
             # Every workflow input, including the L1 admission check, sees only selected bytes.
             admitted_document = "\n".join(source["text"] for source in sources)
 
+        def save_isolation_failure(stage, reference):
+            """Persist host diagnostics separately from Agent activity fenced by the task claim."""
+            with factory.begin() as db:
+                record_isolation_failure(db, identity, stage, reference)
+
+        sandbox = DockerSession(
+            settings.sandbox_image, settings.sandbox_timeout,
+            document=admitted_document if binding else None,
+            **({"sources": sources} if sources else {}),
+        )
+        sandbox.on_failure = save_isolation_failure
         workflow = AgentWorkflow(
             ChatCompletionProvider(run_settings),
             guard,
-            DockerSession(
-                settings.sandbox_image,
-                settings.sandbox_timeout,
-                document=admitted_document if binding else None,
-                **({"sources": sources} if sources else {}),
-            ),
+            sandbox,
             persist_record,
             requested=config,
         )
@@ -257,6 +264,8 @@ def execute(task_id: str):
             "profile_settings_changed",
             "sandbox_unavailable",
             "sandbox_command_failed",
+            "sandbox_invalid_response",
+            "sandbox_cleanup_unconfirmed",
             "sandbox_configuration_mismatch",
             "sandbox_input_mismatch",
             "sandbox_boundary_probe_failed",

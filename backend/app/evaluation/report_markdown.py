@@ -99,6 +99,17 @@ def stopped_runs(slots, cases):
         link = f"[Run {slot['number']}](runs/{slot['task_id']}.json)"
         lines.append(f"| {link} | {cases[slot['number']]} | {stop['status']} | {detail} | {event} |")
 
+    diagnostics = [
+        (slot, issue) for slot in stopped for issue in slot["interruption"].get("isolation_failures", [])
+    ]
+    if diagnostics:
+        lines.extend(["", "### Isolation failures", "",
+                      "| Run | Failed step | Diagnostic reference | Event |", "| --- | --- | --- | ---: |"])
+        for slot, issue in diagnostics:
+            run = f"[Run {slot['number']}](runs/{slot['task_id']}.json)"
+            step = issue["stage"].replace("_", " ")
+            lines.append(f"| {run} | {step} | `{issue['reference']}` | #{issue['event_sequence']} |")
+
     return lines
 
 

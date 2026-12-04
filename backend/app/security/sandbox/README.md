@@ -16,6 +16,15 @@ The host controls mounts and runtime arguments. A failed isolation backend must 
 
 session.py verifies effective Docker settings on every run. Selecting L3 also tests network, write and path boundaries before dispatch. It reclaims the per-run container on exit, with a 600-second maximum idle lifetime. docker.py retains the earlier one-shot adapter.
 
+Startup failures identify the step that stopped the run: image lookup, container
+launch, settings verification, input preparation, or the boundary self-test.
+The worker records the step and its generated container name without storing
+Docker output in the diagnostic. No Agent operation starts after a failed check.
+
+If removal fails, the host checks the exact container name. An unconfirmed
+removal gets its own event even after cancellation. The first failure remains
+the reason the run stopped. The same reference appears in the worker log.
+
 ## Status
 
 See the implementation scope and recorded checks below. [Module milestones](../../../../docs/requirements/modules.md) · [Verification log](../../../../docs/development/verification.md) · [Project overview](../../../../README.md).

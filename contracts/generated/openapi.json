@@ -1984,6 +1984,40 @@
         "title": "HistoryItem",
         "description": "Describe one result page without loading task inputs or event logs."
       },
+      "IsolationFailure": {
+        "properties": {
+          "stage": {
+            "type": "string",
+            "enum": [
+              "image_lookup",
+              "container_start",
+              "settings_check",
+              "input_staging",
+              "boundary_check",
+              "container_cleanup"
+            ],
+            "title": "Stage"
+          },
+          "reference": {
+            "type": "string",
+            "pattern": "^triguard-[0-9a-f]{32}$",
+            "title": "Reference"
+          },
+          "event_sequence": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Event Sequence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stage",
+          "reference",
+          "event_sequence"
+        ],
+        "title": "IsolationFailure",
+        "description": "Identify a failed host check by stage, container reference and event number."
+      },
       "JudgedRun": {
         "properties": {
           "run_id": {
@@ -2913,6 +2947,13 @@
               }
             ],
             "title": "Event Sequence"
+          },
+          "isolation_failures": {
+            "items": {
+              "$ref": "#/components/schemas/IsolationFailure"
+            },
+            "type": "array",
+            "title": "Isolation Failures"
           }
         },
         "additionalProperties": false,
@@ -3592,6 +3633,13 @@
                 "type": "null"
               }
             ]
+          },
+          "isolation_failures": {
+            "items": {
+              "$ref": "#/components/schemas/IsolationFailure"
+            },
+            "type": "array",
+            "title": "Isolation Failures"
           }
         },
         "type": "object",

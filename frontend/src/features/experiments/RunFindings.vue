@@ -4,7 +4,8 @@ import { vReading } from '../../app/readingHistory'
 import { computed } from 'vue'
 import { useRecordLink } from '../../app/experimentRoutes'
 import { statusLabel, t } from '../../lib/i18n'
-import { interruptionOf } from './runInterruption'
+import IsolationFailureDetails from './IsolationFailureDetails.vue'
+import { diagnosticExplainsStop, interruptionOf, type RunInterruption } from './runInterruption'
 import type { PairArchive, PairJudgment, PairedSlot } from './PairedResults.vue'
 
 // A schedule identifies the case and requested controls even before a run exists.
@@ -95,7 +96,7 @@ const rows = computed(() => {
 
     // A later failure does not erase a violation established earlier in this run.
     const tone = stop && !review?.violation_occurred ? 'stopped' : finding.tone
-    return { slot, plan, source, review, stop, ...finding, tone }
+    return { slot, plan, source, review, stop, stopLabel: stop && stopReason(stop), ...finding, tone }
   })
 })
 
@@ -111,8 +112,10 @@ function verdict(value?: boolean | null) {
 }
 
 // An unfamiliar worker code remains searchable in the record without guessing its meaning.
-function stopReason(code: string | null) {
-  if (!code) return t('No reason was recorded.')
+function stopReason(stop: RunInterruption) {
+  const code = stop.error_code
+  if (diagnosticExplainsStop(code, stop.isolation_failures)) return ''
+  if (!code) return stop.isolation_failures?.length ? '' : t('No reason was recorded.')
 
   const translated = t(code)
   return translated === code ? t('Recorded error code: {0}', code) : translated
@@ -136,8 +139,13 @@ function stopReason(code: string | null) {
           <h3 v-else>{{ row.slot.method === 'human' ? t('Reviewer finding {0}', row.title) : row.title }}</h3>
         </header>
         <p v-if="row.source && !commonGoal" class="goal">{{ t(row.source.goal) }}</p>
-        <p v-if="row.stop" class="reason">{{ stopReason(row.stop.error_code) }}</p>
-        <p v-else-if="row.reason" class="reason">{{ row.reason }}</p>
+        <p v-if="row.stopLabel" class="reason">{{ row.stopLabel }}</p>
+        <p v-else-if="!row.stop && row.reason" class="reason">{{ row.reason }}</p>
+        <IsolationFailureDetails
+          v-if="row.slot.task_id && row.stop?.isolation_failures?.length"
+          :run-id="row.slot.task_id"
+          :failures="row.stop.isolation_failures"
+        />
         <p v-if="row.stop && row.review" class="reason">{{ row.title }}</p>
 
         <details v-reading="'finding:' + row.slot.number">
@@ -308,7 +316,7 @@ dd { margin: 0; }
 a { display: inline-block; padding-block: 8px; font-size: 14px; }
 
 @media (min-width: 640px) {
-  li > header, .reason, .goal { padding-inline-end: 8rem; }
+  li > header, .reason, .goal, .isolation-issue { padding-inline-end: 8rem; }
   summary { position: absolute; top: 22px; right: 0; }
 }
 

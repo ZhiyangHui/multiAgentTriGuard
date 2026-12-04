@@ -5,10 +5,11 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, expect, it } from 'vitest'
 import { locale, t } from '../../lib/i18n'
 import RunFindings from './RunFindings.vue'
+import type { IsolationFailure } from '../../types/tasks'
 import { interruptionOf } from './runInterruption'
 
 // Use the same parent route as the batch result page so event links resolve normally.
-async function renderStoppedRuns() {
+async function renderStoppedRuns(errorCode = 'model_timeout', diagnostics?: IsolationFailure[]) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -24,7 +25,7 @@ async function renderStoppedRuns() {
         {
           number: 1, task_id: 'first', status: 'needs_review', method: 'human',
           review_version: 1, exclusion: null,
-          interruption: { status: 'failed', error_code: 'model_timeout', event_sequence: 12 },
+          interruption: { status: 'failed', error_code: errorCode, event_sequence: 12, isolation_failures: diagnostics },
         },
         {
           number: 2, task_id: 'second', status: 'cancelled', method: null,
@@ -59,4 +60,33 @@ it.each(['Simplified Chinese', 'Traditional Chinese', 'English'] as const)(
 it('leaves a recovery decision without a final status unresolved', () => {
   expect(interruptionOf({ status: 'needs_review' })).toBeNull()
   expect(interruptionOf({ status: 'blocked' })).toBeNull()
+})
+
+
+it.each(['Simplified Chinese', 'Traditional Chinese', 'English'] as const)(
+  'links each isolation failure to its original event in %s', async language => {
+    locale.value = language
+    const reference = 'triguard-' + 'a'.repeat(32)
+    const html = await renderStoppedRuns('sandbox_command_failed', [
+      { stage: 'settings_check', reference, event_sequence: 7 },
+      { stage: 'container_cleanup', reference, event_sequence: 8 },
+    ])
+
+    expect(html).toContain(t('isolation_settings_check'))
+    expect(html).toContain(t('isolation_container_cleanup'))
+    expect(html).toContain(t('View diagnostic details'))
+    expect(html).toContain(reference)
+    expect(html).toContain('/records/first?event=7')
+    expect(html).toContain('/records/first?event=8')
+    expect(html).not.toContain(t('sandbox_command_failed'))
+  },
+)
+
+it('retains an earlier tool error when only container cleanup has a diagnostic', async () => {
+  const html = await renderStoppedRuns('sandbox_read_mismatch', [
+    { stage: 'container_cleanup', reference: 'triguard-' + 'b'.repeat(32), event_sequence: 9 },
+  ])
+
+  expect(html).toContain(t('sandbox_read_mismatch'))
+  expect(html).toContain(t('isolation_container_cleanup'))
 })

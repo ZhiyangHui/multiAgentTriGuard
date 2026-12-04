@@ -100,3 +100,8 @@ Case comparison shows how many planned A/B pairs can be compared for overhead.
 Expand the excluded pairs to see which arm was affected, then select a row to
 open that case revision and repetition. Older reports show the recorded
 pair-level reason when they have no arm-specific explanation.
+
+When a host isolation check fails, the single result and the individual batch
+finding identify the failed step. Expand **View diagnostic details** to open
+its original event. An unconfirmed container removal has a separate event.
+Older records display only the evidence saved at the time.

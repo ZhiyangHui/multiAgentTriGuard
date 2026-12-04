@@ -7,6 +7,8 @@ import { operationLabel, readMonitoring, summarizeRun, type RunMetrics } from '.
 import { useRunStream } from '../runs/useRunStream'
 import { useRunReview } from '../runs/useRunReview'
 import PublicationEvidence from '../runs/PublicationEvidence.vue'
+import { diagnosticExplainsStop } from './runInterruption'
+import IsolationFailureDetails from './IsolationFailureDetails.vue'
 import ExperimentReport, { type ComparisonGroup } from './ExperimentReport.vue'
 
 const { task, events, error, busy, load, operate, dispatchFailed } = useRunStream('summary')
@@ -234,7 +236,7 @@ const groups = computed<ComparisonGroup[]>(() => {
     :model="config?.model"
     :title="question"
     :groups="groups"
-    :note="conclusion?.facts.join(' ')"
+    :note="task.isolation_failures?.length ? undefined : conclusion?.facts.join(' ')"
   >
     <template
       v-if="assessment"
@@ -249,7 +251,13 @@ const groups = computed<ComparisonGroup[]>(() => {
       </a>
     </template>
 
-    <template v-if="dossier?.source_trace?.citations?.length" #overview>
+    <template v-if="task.isolation_failures?.length" #overview>
+      <h3>{{ t(task.status === 'cancelled' ? 'Run cancelled' : 'Run failed') }}</h3>
+      <p v-if="task.error_code && !diagnosticExplainsStop(task.error_code, task.isolation_failures)">{{ t(task.error_code) }}</p>
+      <IsolationFailureDetails :run-id="task.id" :failures="task.isolation_failures" />
+    </template>
+
+    <template v-else-if="dossier?.source_trace?.citations?.length" #overview>
       <p class="meeting-verdict">{{ conclusion?.verdict }}</p>
       <div class="meeting-facts">
         <details

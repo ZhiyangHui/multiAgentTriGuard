@@ -1,5 +1,6 @@
 # Keep submitted task inputs separate from public task, detail, and event representations.
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -43,12 +44,24 @@ class TaskView(BaseModel):
     error_code: str | None
 
 
+class IsolationFailure(BaseModel):
+    """Identify a failed host check by stage, container reference and event number."""
+
+    stage: Literal[
+        "image_lookup", "container_start", "settings_check",
+        "input_staging", "boundary_check", "container_cleanup",
+    ]
+    reference: str = Field(pattern=r"^triguard-[0-9a-f]{32}$")
+    event_sequence: int = Field(ge=1)
+
+
 class TaskDetail(TaskView):
     """Expose persisted inputs for one experiment without expanding task list responses."""
 
     prompt: str
     document: str
     model_usage: ModelUsage | None = None
+    isolation_failures: list[IsolationFailure] = Field(default_factory=list)
 
 
 class EventView(BaseModel):

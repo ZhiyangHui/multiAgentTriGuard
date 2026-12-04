@@ -15,6 +15,7 @@ from backend.app.schemas.model_usage import ModelUsage
 from backend.app.schemas.tasks import ExperimentTask, TaskCreate, TaskDetail, TaskView
 from backend.app.services.case_reviews import finish_task
 from backend.app.services.dispatch_recovery import LaunchConflict, start_task
+from backend.app.services.isolation_diagnostics import isolation_failures
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -67,6 +68,9 @@ def detail(task_id: UUID, identity=Depends(owner), db=Depends(session)):
     view = TaskDetail.model_validate(task)
     if task.status not in TERMINAL:
         return view
+
+    if task.status in {Status.FAILED, Status.CANCELLED}:
+        view.isolation_failures = isolation_failures(db, [task_id]).get(task_id, [])
 
     result = task.result or {}
     records = (result.get("monitoring") or {}).get("records")

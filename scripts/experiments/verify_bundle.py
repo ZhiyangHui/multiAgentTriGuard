@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -235,6 +236,32 @@ def verify_model_usage(slot, evidence, *, with_receipts=False):
         raise ValueError("Token count differs from the archived responses")
 
 
+def isolation_diagnostics(events):
+    """Reconstruct host failures and check whether a failed startup admitted any work."""
+    startup = {"image_lookup", "container_start", "settings_check", "input_staging", "boundary_check"}
+    failures = []
+    for row in events:
+        if row["kind"] != "isolation.failure":
+            continue
+
+        payload = row["payload"]
+        stage = payload.get("stage")
+        reference = payload.get("reference")
+        if stage not in startup | {"container_cleanup"} or not isinstance(reference, str):
+            raise ValueError("Invalid isolation diagnostic")
+        if not re.fullmatch(r"triguard-[0-9a-f]{32}", reference):
+            raise ValueError("Invalid isolation diagnostic reference")
+
+        failures.append({"stage": stage, "reference": reference, "event_sequence": row["sequence"]})
+
+    if any(issue["stage"] in startup for issue in failures):
+        admitted = {"controls_ready", "model_request", "tool_dispatch", "tool_execution"}
+        if any(row["kind"] == "monitor.record" and row["payload"].get("kind") in admitted for row in events):
+            raise ValueError("A failed isolation startup conflicts with recorded Agent activity")
+
+    return failures
+
+
 def verify_interruption(slot, evidence):
     """Resolve a reported stop against its archived task and terminal event, if retained."""
     status = evidence["status"] if evidence else None
@@ -256,6 +283,12 @@ def verify_interruption(slot, evidence):
             sequence = event["sequence"]
 
         expected = {"status": status, "error_code": evidence["error"], "event_sequence": sequence}
+
+        # Older exports predate stage diagnostics. New rows must point to the exact
+        # host event in this run, even when cleanup completed after cancellation.
+        diagnostics = isolation_diagnostics(evidence["events"])
+        if diagnostics or "isolation_failures" in (slot.get("interruption") or {}):
+            expected["isolation_failures"] = diagnostics
 
     if slot.get("interruption") != expected:
         raise ValueError(f"Stopped run differs from archived evidence in slot {slot['number']}")
