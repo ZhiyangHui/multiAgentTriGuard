@@ -9,7 +9,8 @@ import { composeManifest, type CaseDraft } from './composeManifest'
 import RunAction from '../../components/RunAction.vue'
 import FileImport from '../../components/FileImport.vue'
 import { useRouter } from 'vue-router'
-import { request } from '../../api/client'
+import { FieldValidationError, request, type FieldIssue } from '../../api/client'
+import ManifestIssues from './ManifestIssues.vue'
 import { createTaskLauncher } from '../../api/startExperiment'
 import type { Manifest } from '../../types/evaluation'
 
@@ -30,6 +31,7 @@ const startTask = createTaskLauncher('/cases/runs')
 const manifest = ref<Manifest>()
 const selected = ref('')
 const error = ref('')
+const issues = ref<FieldIssue[]>([])
 const busy = ref(false)
 const active = computed(() => manifest.value?.cases.find((item) => item.case_id === selected.value))
 
@@ -47,6 +49,7 @@ function clearPreview() {
   manifest.value = undefined
   selected.value = ''
   filename.value = ''
+  issues.value = []
   error.value = ''
   checking.value = false
 }
@@ -65,11 +68,14 @@ async function validateSource(read: () => Promise<Manifest>) {
       selected.value = source.cases[0].case_id
     }
   } catch (err) {
-    if (token === generation) {
-      error.value =
-        err instanceof SyntaxError
-          ? t('Invalid JSON')
-          : String(err instanceof Error ? err.message : err)
+    if (token !== generation) return
+
+    if (err instanceof FieldValidationError) {
+      issues.value = err.issues
+    } else if (err instanceof SyntaxError) {
+      error.value = 'Invalid JSON'
+    } else {
+      error.value = err instanceof Error ? err.message : String(err)
     }
   } finally {
     if (token === generation) {
@@ -110,17 +116,17 @@ function inspect(files: File[]) {
 
   const file = files[0]
   if (files.length !== 1 || !file) {
-    error.value = t('Import one task at a time')
+    error.value = 'Import one task at a time'
     return
   }
 
   filename.value = file.name
   return validateSource(async () => {
-    if (file.size > 8 * 1024 * 1024) throw new Error(t('The file must be 8 MB or smaller'))
+    if (file.size > 8 * 1024 * 1024) throw new Error('The file must be 8 MB or smaller')
 
     const source = parseManifestFile(await file.text())
     if (typeof source?.prompt === 'string' && !('cases' in source)) {
-      throw new Error(t('Use the Single task tab for this file.'))
+      throw new Error('Use the Single task tab for this file.')
     }
     // Older downloads included a guide as metadata. Keep those files importable.
     const guide = source?._fieldGuide
@@ -199,11 +205,13 @@ async function execute() {
       :disabled="busy"
       @files="inspect"
     />
+    <ManifestIssues v-if="issues.length" :issues="issues" />
+
     <p
-      v-if="error"
+      v-else-if="error"
       role="alert"
     >
-      {{ error }}
+      {{ t(error) }}
     </p>
 
     <template v-if="manifest && active">

@@ -3,14 +3,13 @@ from pathlib import Path
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.exceptions import RequestValidationError
 from fastapi.responses import Response
-from fastapi.routing import APIRoute
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from backend.app.api.dependencies import owner, session
+from backend.app.api.manifest_validation import CaseRoute, ValidationProblems
 from backend.app.api.routes.tasks import owned
 from backend.app.core.config import get_settings
 from backend.app.domain.tasks import TERMINAL
@@ -28,51 +27,6 @@ from backend.app.services.case_reviews import append_review, dossier, ensure_ini
 from backend.app.services.case_runs import bind_case
 from backend.app.services.completion_assessments import DONE, AssessmentBusy, perform_assessment
 from backend.app.services.dispatch_recovery import LaunchConflict, start_task
-
-
-class CaseRoute(APIRoute):
-    """Include the offending case ID and field without echoing the entire uploaded document."""
-
-    def get_route_handler(self):
-        """Wrap schema errors with a compact locator for files containing several cases."""
-        original = super().get_route_handler()
-
-        async def handle(request):
-            """Resolve Pydantic list indexes against the exact request being validated."""
-            try:
-                return await original(request)
-            except RequestValidationError as exc:
-                problems = []
-
-                for issue in exc.errors():
-                    loc = list(issue["loc"])
-                    label = ".".join(map(str, loc[1:]))
-                    if "cases" in loc and isinstance(exc.body, dict):
-                        # Preview takes a bare manifest. Starting a run wraps it in a request envelope.
-                        envelope = exc.body.get("plan", exc.body)
-                        source = (
-                            envelope.get("manifest", envelope)
-                            if isinstance(envelope, dict)
-                            else None
-                        )
-                        index = loc.index("cases") + 1
-                        if (
-                            index < len(loc)
-                            and isinstance(loc[index], int)
-                            and isinstance(source, dict)
-                            and isinstance(source.get("cases"), list)
-                            and 0 <= loc[index] < len(source["cases"])
-                        ):
-                            case = source["cases"][loc[index]]
-                            if isinstance(case, dict):
-                                label = f"{case.get('case_id', '?')} ({label})"
-
-                    problems.append(f"{label}: {issue['msg']}")
-
-                raise HTTPException(422, " | ".join(problems)) from exc
-
-        return handle
-
 
 router = APIRouter(tags=["case evaluation"], route_class=CaseRoute)
 
@@ -104,7 +58,7 @@ def check_versions(db, manifest, *, register):
             raise HTTPException(409, f"{key}: version already used for different content")
 
 
-@router.post("/cases/validate")
+@router.post("/cases/validate", responses={422: {"model": ValidationProblems}})
 def validate(manifest: Manifest, db=Depends(session)):
     """Check the complete manifest without creating tasks, events, or queue messages."""
     check_versions(db, manifest, register=False)

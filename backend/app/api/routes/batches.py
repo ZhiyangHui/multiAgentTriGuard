@@ -12,7 +12,8 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from starlette.background import BackgroundTask
 
 from backend.app.api.dependencies import owner, session
-from backend.app.api.routes.cases import CaseRoute, check_versions
+from backend.app.api.manifest_validation import CaseRoute
+from backend.app.api.routes.cases import check_versions
 from backend.app.core.config import get_settings
 from backend.app.domain.tasks import TERMINAL
 from backend.app.evaluation.batch_report import BatchReport

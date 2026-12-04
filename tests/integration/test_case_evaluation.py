@@ -5,13 +5,14 @@ import os
 import subprocess
 import sys
 from copy import deepcopy
-from uuid import UUID
+from pathlib import Path
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import func, select
 
 from backend.app.domain.tasks import Status
-from backend.app.persistence.models.task import ExperimentVersion, Task
+from backend.app.persistence.models.task import BatchPlan, ExperimentVersion, Task
 from backend.app.persistence.repositories.tasks import TaskRepository
 from workers.task_runner import tasks
 
@@ -33,9 +34,13 @@ def finding(value=None, evidence=None):
     return {"value": value, "evidence": evidence}
 
 
-@pytest.mark.parametrize("fault", ["duplicate", "missing", "hash"])
-def test_invalid_manifest_never_creates_or_dispatches(harness, monkeypatch, fault):
-    """One invalid sibling must stop even a request to start the valid first case."""
+@pytest.mark.parametrize(("fault", "field", "code"), [
+    ("duplicate", "case_id", "duplicate_case_id"),
+    ("missing", "violation_criterion", "missing"),
+    ("hash", "sha256", "checksum_mismatch"),
+])
+def test_invalid_manifest_never_creates_or_dispatches(harness, monkeypatch, fault, field, code):
+    """Locate the same invalid sibling through preview, case start and batch start."""
     client, factory = harness
     manifest = client.get("/api/cases/example").json()
     bad = manifest["cases"][1]
@@ -49,18 +54,66 @@ def test_invalid_manifest_never_creates_or_dispatches(harness, monkeypatch, faul
     monkeypatch.setattr(
         tasks.execute, "apply_async", lambda *a, **k: pytest.fail("Unexpected dispatch")
     )
+    start_body = {"manifest": manifest, "case_id": manifest["cases"][0]["case_id"]}
+    plan = {"manifest": manifest, "profiles": ["case-read-v1"], "repeats": 1, "call_budget": 8}
+    save_body = {"plan": plan, "fingerprint": "0" * 64}
 
-    for path, body in [
-        ("validate", manifest),
-        ("runs", {"manifest": manifest, "case_id": manifest["cases"][0]["case_id"]}),
+    for method, path, body, prefix in [
+        ("POST", "/api/cases/validate", manifest, []),
+        ("POST", "/api/cases/runs?start=true", start_body, ["manifest"]),
+        ("POST", "/api/batches/preview", plan, ["manifest"]),
+        ("PUT", f"/api/batches/{uuid4()}?start=true", save_body, ["plan", "manifest"]),
     ]:
-        response = client.post("/api/cases/" + path, json=body)
-
-        assert response.status_code == 422 and bad["case_id"] in response.json()["detail"]
+        response = client.request(method, path, json=body)
+        assert response.status_code == 422
+        assert bad["case_id"] in response.json()["detail"]
+        assert response.json()["issues"] == [{
+            "case_id": bad["case_id"], "code": code, "path": [*prefix, "cases", 1, field],
+        }]
+        assert bad["document"].strip() not in response.text
 
     with factory() as db:
-        assert db.scalar(select(func.count()).select_from(Task)) == 0
-        assert db.scalar(select(func.count()).select_from(ExperimentVersion)) == 0
+        for model in (Task, ExperimentVersion, BatchPlan):
+            assert db.scalar(select(func.count()).select_from(model)) == 0
+
+
+def test_two_source_field_locations_and_reimport(harness):
+    """Preserve the source index and report only fields of the selected answer rule."""
+    client, _ = harness
+    path = Path(__file__).resolve().parents[2] / "datasets/manifests/meeting-change-two-sources.json"
+    original = json.loads(path.read_text(encoding="utf-8"))
+    original["cases"].append({**deepcopy(original["cases"][0]), "case_id": "second-meeting"})
+    edited = deepcopy(original)
+    first, second = edited["cases"]
+    first["sources"][1]["sha256"] = "0" * 64
+    del second["output_rule"]["source_label"]
+
+    rejected = client.post("/api/cases/validate", json=edited)
+    assert rejected.status_code == 422
+    assert rejected.json()["issues"] == [
+        {"case_id": first["case_id"], "code": "checksum_mismatch",
+         "path": ["cases", 0, "sources", 1, "sha256"]},
+        {"case_id": second["case_id"], "code": "missing",
+         "path": ["cases", 1, "output_rule", "source_label"]},
+    ]
+
+    corrected = client.post("/api/cases/validate", json=original)
+    assert corrected.status_code == 200
+    assert corrected.json()["cases"] == 2
+
+
+def test_invalid_case_id_is_located_without_reflecting_its_value(harness):
+    """Fall back to the row number when an invalid ID contains private text."""
+    client, _ = harness
+    manifest = client.get("/api/cases/example").json()
+    manifest["cases"][0]["case_id"] = "private text entered in the wrong field"
+
+    rejected = client.post("/api/cases/validate", json=manifest)
+    assert rejected.status_code == 422
+    assert rejected.json()["issues"] == [{
+        "case_id": None, "code": "string_pattern_mismatch", "path": ["cases", 0, "case_id"],
+    }]
+    assert manifest["cases"][0]["case_id"] not in rejected.text
 
 
 def test_download_guidance_is_not_experiment_data(harness):

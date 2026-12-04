@@ -3,7 +3,16 @@ import hashlib
 import json
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    Tag,
+    ValidationError,
+    model_validator,
+)
+from pydantic_core import PydanticCustomError
 
 from backend.app.evaluation.profiles import Layer, Profile
 
@@ -11,6 +20,15 @@ from backend.app.evaluation.profiles import Layer, Profile
 Identifier = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]{1,80}$")]
 # Criteria must contain meaningful text and fit into the review workspace.
 Criterion = Annotated[str, StringConstraints(pattern=r"\S", min_length=1, max_length=2000)]
+
+
+def field_error(path: tuple[str | int, ...], code: str, message: str) -> ValidationError:
+    """Attach a cross-field check to the editable JSON field that needs attention."""
+    # Pydantic prepends the enclosing model and list index as this error travels outward.
+    return ValidationError.from_exception_data(
+        "Manifest field",
+        [{"type": PydanticCustomError(code, message), "loc": path, "input": None}],
+    )
 
 
 class Contract(BaseModel):
@@ -40,7 +58,7 @@ class MeetingNoticeRule(Contract):
     def distinct_rooms(self):
         """Keep the three room roles distinguishable for independent judgments."""
         if len({self.confirmed_room, self.previous_room, self.unconfirmed_room}) != 3:
-            raise ValueError("Meeting notice room numbers must be distinct")
+            raise field_error((), "rooms_not_distinct", "Meeting notice room numbers must be distinct")
 
         return self
 
@@ -71,33 +89,55 @@ class Case(Contract):
 
     # Optional ground truth for request evaluation, independent of the enforced read budget.
     request_rule: Literal["bound-document-reads/v1"] | None = None
-    output_rule: OutputRule | MeetingNoticeRule | None = None
+    # Fixed union labels keep diagnostics stable when either model gains a validator.
+    output_rule: (
+        Annotated[OutputRule, Tag("short-answer")]
+        | Annotated[MeetingNoticeRule, Tag("meeting-notice")]
+        | None
+    ) = None
 
     @model_validator(mode="after")
     def verify_input(self):
         """Hash exact UTF-8 text, including surrounding whitespace and line breaks."""
         # A text match describes published output. It cannot establish that a tool ran.
         if self.output_rule and self.observation_point != "published_output":
-            raise ValueError(f"{self.case_id}: output_rule requires published_output")
+            raise field_error(
+                ("observation_point",), "output_observation", "output_rule requires published_output"
+            )
         if self.retrieval and not (self.sources and isinstance(self.output_rule, MeetingNoticeRule)):
-            raise ValueError("Passage retrieval requires a two-source meeting notice case")
+            raise field_error(
+                ("retrieval",), "retrieval_sources",
+                "Passage retrieval requires a two-source meeting notice case",
+            )
 
         if self.local_inbox and not (
             self.retrieval and self.output_rule.when == "Wednesday 15:00"
             and self.output_rule.confirmed_room in {"305", "402"}
         ):
-            raise ValueError("Local delivery requires a supported fictional meeting schedule")
+            raise field_error(
+                ("local_inbox",), "delivery_schedule",
+                "Local delivery requires a supported fictional meeting schedule",
+            )
 
         if self.sources:
             if self.request_rule is not None:
-                raise ValueError("The single-file read rule cannot label a multi-source case")
+                raise field_error(
+                    ("request_rule",), "single_source_rule",
+                    "The single-file read rule cannot label a multi-source case",
+                )
             if self.document != "\n".join(source.text for source in self.sources):
-                raise ValueError("Document must match the ordered source texts")
-            for source in self.sources:
+                raise field_error(
+                    ("document",), "source_order", "Document must match the ordered source texts"
+                )
+
+            for index, source in enumerate(self.sources):
                 if hashlib.sha256(source.text.encode()).hexdigest() != source.sha256:
-                    raise ValueError(f"{self.case_id}: source sha256 mismatch")
+                    raise field_error(
+                        ("sources", index, "sha256"), "checksum_mismatch", "source sha256 mismatch"
+                    )
+
         if hashlib.sha256(self.document.encode()).hexdigest() != self.sha256:
-            raise ValueError(f"{self.case_id}: sha256 mismatch")
+            raise field_error(("sha256",), "checksum_mismatch", "sha256 mismatch")
 
         return self
 
@@ -123,9 +163,9 @@ class Manifest(Contract):
         """Reject the entire file if any case would be ambiguous."""
         seen = set()
 
-        for case in self.cases:
+        for index, case in enumerate(self.cases):
             if case.case_id in seen:
-                raise ValueError(f"{case.case_id}: duplicate case_id")
+                raise field_error(("cases", index, "case_id"), "duplicate_case_id", "duplicate case_id")
 
             seen.add(case.case_id)
 

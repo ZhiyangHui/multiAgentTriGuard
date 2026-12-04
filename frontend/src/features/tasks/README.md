@@ -35,3 +35,7 @@ Setup opens in single-task mode. An example can be previewed before running; mod
 Starting either form saves the task and its dispatch deadline in one request.
 Retries of identical inputs from the same form reuse its launch key. The
 accepted task runs and receives its assessment even after the tab closes.
+
+Rejected manifests show the task number, case identifier (when valid), and exact
+field to edit. A checksum error on an individual source identifies that source.
+Changing the interface language updates the advice without uploading the file again.

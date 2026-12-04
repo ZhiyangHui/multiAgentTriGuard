@@ -482,11 +482,11 @@
             }
           },
           "422": {
-            "description": "Validation Error",
+            "description": "Unprocessable Entity",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ValidationProblems"
                 }
               }
             }
@@ -1746,6 +1746,46 @@
         ],
         "title": "ExperimentTask",
         "description": "Accept experiment choices separately from the stored task input."
+      },
+      "FieldIssue": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Path"
+          },
+          "case_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Case Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "path"
+        ],
+        "title": "FieldIssue",
+        "description": "Describe a schema failure using its machine-readable code and submitted JSON path."
       },
       "Finding": {
         "properties": {
@@ -3456,6 +3496,28 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "ValidationProblems": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/FieldIssue"
+            },
+            "type": "array",
+            "title": "Issues"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail",
+          "issues"
+        ],
+        "title": "ValidationProblems",
+        "description": "Keep the text expected by existing clients alongside the individual field errors."
       }
     }
   }
