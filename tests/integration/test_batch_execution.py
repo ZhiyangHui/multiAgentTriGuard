@@ -549,18 +549,45 @@ def test_paired_layers_archive_and_replay(batch, tmp_path, monkeypatch, priced):
 
     client.put(path, json=confirmation).raise_for_status()
     monkeypatch.setattr(get_settings(), "model_tariffs", {})
-    assert all(
-        p["exclusion"] == "Incomplete pair"
-        for p in client.get(path + "/report").json()["metrics"]["pairs"]
-    )
+    before = client.get(path + "/report").json()["metrics"]
+    assert before["pair_coverage"] == {"planned": 4, "comparable": 0}
+    assert all(pair["issues"] == [
+        {"arm": "A", "reason": "Run has not started"},
+        {"arm": "B", "reason": "Run has not started"},
+    ] for pair in before["pairs"])
     client.post(path + "/resume").raise_for_status()
+    # Freeze a real intermediate report after the first case has completed on both arms.
+    for _ in range(2):
+        tasks.execute.run(queue.popleft())
+
+    partial = client.get(path + "/report").json()
+    assert partial["metrics"]["pair_coverage"] == {"planned": 4, "comparable": 1}
+    assert partial["metrics"]["pairs"][1]["issues"] == [
+        {"arm": "A", "reason": "Run has not started"}, {"arm": "B", "reason": "Queued"},
+    ]
+
+    snapshot = tmp_path / "partial.zip"
+    snapshot.write_bytes(client.get(path + "/reproduction").content)
+    output = tmp_path / "partial.json"
+    subprocess.run([sys.executable, "-I", "-S", snapshot, "--output", output], check=True)
+    assert json.loads(output.read_text()) == partial["metrics"]
+
     while queue:
         task_id = queue.popleft()
         tasks.execute.run(task_id)
 
     report = client.get(path + "/report").json()
-    expected_format = "batch-report/v5" if priced else "batch-report/v4"
-    assert report["format"] == expected_format and len(report["runs"]) == 8
+    assert report["format"] == "batch-report/v6" and len(report["runs"]) == 8
+    assert report["metrics"]["pair_coverage"] == {"planned": 4, "comparable": 4}
+    assert all(pair["issues"] == [] for pair in report["metrics"]["pairs"])
+
+    # Archived v4 and v5 reports must retain their original metric shape on offline replay.
+    from backend.app.evaluation.calculations import replay_metrics
+
+    legacy = replay_metrics({**report, "format": "batch-report/v5" if priced else "batch-report/v4"})
+    expected = {key: value for key, value in report["metrics"].items() if key != "pair_coverage"}
+    expected["pairs"] = [{key: value for key, value in pair.items() if key != "issues"} for pair in expected["pairs"]]
+    assert legacy == expected
     # Verify the user-visible event links against the actual worker flow, including
     # the arm in which input inspection stops the run before any document is read.
     for slot in report["slots"]:
@@ -980,7 +1007,10 @@ def test_paired_comparison_preserves_denial_before_cancellation(batch, monkeypat
     assert live_decisions == [denial]
     assert finished["request_trace_complete"] and finished["observation"]["answer"]
     assert finished["observation"]["denials"] == []
-    assert report["metrics"]["pairs"][0]["exclusion"] == "Incomplete pair"
+    pair, = report["metrics"]["pairs"]
+    assert pair["exclusion"] == "Incomplete pair" and pair["delta"] == {}
+    assert pair["issues"] == [{"arm": "A", "reason": "Cancelled"}]
+    assert report["metrics"]["pair_coverage"] == {"planned": 1, "comparable": 0}
 
     # The ZIP reconstructs the displayed rows from the run evidence, without a model or service.
     response = client.get(path + "/reproduction")
@@ -992,6 +1022,9 @@ def test_paired_comparison_preserves_denial_before_cancellation(batch, monkeypat
     assert json.loads(output.read_text()) == report["metrics"]
     with ZipFile(bundle) as archive:
         files = {name: archive.read(name) for name in archive.namelist()}
+    markdown = files["RESULTS.md"].decode()
+    assert "Comparable pairs: 0 of 1 planned." in markdown
+    assert "| Unknown | Unknown | Unknown | Unknown | A: Cancelled |" in markdown
     evidence = json.loads(files[f"runs/{first}.json"])
     assert evidence["final_monitor_count"] is None
     event, = [e["payload"] for e in evidence["events"] if e["payload"].get("id") == denial["id"]]

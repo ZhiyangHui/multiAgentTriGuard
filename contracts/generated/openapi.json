@@ -1394,7 +1394,8 @@
               "batch-report/v2",
               "batch-report/v3",
               "batch-report/v4",
-              "batch-report/v5"
+              "batch-report/v5",
+              "batch-report/v6"
             ],
             "title": "Format",
             "default": "batch-report/v1"

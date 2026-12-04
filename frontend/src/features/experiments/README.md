@@ -95,3 +95,8 @@ reopen the comparison. When the original link is in browser history, it regains 
 The same return behavior applies to individual findings, metric breakdowns,
 false-block evidence, and the run list. Returning to the history list restores
 its page and link. Opening a result directly still uses the standard overview.
+
+Case comparison shows how many planned A/B pairs can be compared for overhead.
+Expand the excluded pairs to see which arm was affected, then select a row to
+open that case revision and repetition. Older reports show the recorded
+pair-level reason when they have no arm-specific explanation.

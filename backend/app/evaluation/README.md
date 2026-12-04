@@ -212,3 +212,14 @@ successful or blocked workflow. Running or interrupted workers contribute
 observed lower bounds. With no observations, the table distinguishes an
 explicitly disabled layer from missing evidence. Mandatory runtime events
 remain outside the optional layers' counts.
+
+## Coverage of paired overhead comparisons
+
+New A/B reports use v6. A planned pair is one case revision and repetition,
+with one run under each protection configuration. A blocked run can contribute
+when its configuration is confirmed. A missing token receipt or price leaves
+only that difference unknown. An unfinished arm, unconfirmed settings or
+different container images exclude the entire pair from overhead differences.
+The JSON and offline replay count comparable pairs against the frozen plan.
+The results table identifies the arm responsible for each exclusion when known.
+Reports through v5 retain their original replay format.

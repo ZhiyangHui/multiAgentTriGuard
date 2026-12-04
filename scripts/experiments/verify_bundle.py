@@ -264,7 +264,8 @@ def verify(archive, calculate):
     if json.loads(archive.read("manifest.json")) != report["manifest"]:
         raise ValueError("Manifest does not match the report")
 
-    priced = report["format"] == "batch-report/v5"
+    with_coverage = report["format"] == "batch-report/v6"
+    priced = report["format"] == "batch-report/v5" or (with_coverage and report["plan"].get("tariff") is not None)
     paired = "A" in report["plan"]["configs"]
     if priced and (not paired or report["plan"].get("tariff") is None):
         raise ValueError("Priced comparisons require a paired plan with a frozen tariff")
@@ -279,6 +280,13 @@ def verify(archive, calculate):
         canonical = json.dumps(plan, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         if hashlib.sha256(canonical.encode()).hexdigest() != report["fingerprint"]:
             raise ValueError("Paired plan fingerprint mismatch")
+
+    if with_coverage:
+        # A missing slot must not erase an exclusion or lower the planned denominator.
+        expected = sorted(slot["number"] for slot in report["plan"]["slots"])
+        actual = sorted(slot["number"] for slot in report["slots"])
+        if not paired or actual != expected:
+            raise ValueError("Comparison slots do not match the frozen schedule")
 
     metrics = calculate(report)
     if metrics != report["metrics"]:
@@ -302,6 +310,8 @@ def verify(archive, calculate):
     for slot in report["slots"]:
         run_id = slot["task_id"]
         if run_id is None:
+            if with_coverage and slot["status"] != "not_started":
+                raise ValueError("A slot without a task must be marked as not started")
             verify_comparison(slot, None, paired=paired)
             verify_interruption(slot, None)
             if slot["exclusion"] != "not_started" or slot["review_version"] is not None:
@@ -313,6 +323,11 @@ def verify(archive, calculate):
         evidence = json.loads(archive.read(f"runs/{run_id}.json"))
         if evidence["task_id"] != run_id or evidence["slot"] != slot["number"]:
             raise ValueError(f"Evidence belongs to a different slot: {run_id}")
+
+        # Recovery state comes from the scheduler. Every ordinary run status must
+        # agree with the task in the archive before it can explain a missing pair.
+        if with_coverage and slot["status"] != "needs_review" and slot["status"] != evidence["status"]:
+            raise ValueError(f"Comparison status differs from the archived task: {run_id}")
 
         verify_publication(slot, evidence, cases[schedule[slot["number"]]])
         verify_interruption(slot, evidence)

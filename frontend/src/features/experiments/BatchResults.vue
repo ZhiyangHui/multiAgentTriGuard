@@ -8,7 +8,7 @@ import RunFindings from './RunFindings.vue'
 import { interruptionOf } from './runInterruption'
 import { useRoute, useRouter } from 'vue-router'
 import { batchViews, useRecordLink, type BatchSection } from '../../app/experimentRoutes'
-import type { PairArchive, FrozenTariff, PairMeasurements, PairedSlot } from './PairedResults.vue'
+import type { PairArchive, FrozenTariff, PairCoverage, PairMeasurements, PairedSlot } from './PairedResults.vue'
 import MetricBreakdown, { type RateMember } from './MetricBreakdown.vue'
 import RequestFindings, { type CallEvidence, type RequestRate } from './RequestFindings.vue'
 import { languageTag, t } from '../../lib/i18n'
@@ -83,6 +83,7 @@ interface Report {
   metrics: {
     request_false_blocks?: Record<string, RequestRate>
     pairs?: PairMeasurements[]
+    pair_coverage?: PairCoverage
     run_members?: Record<string, Record<keyof typeof measures, RateMember[]>>
     configurations: Record<string, Record<keyof typeof measures, Rate>>
   }
@@ -552,6 +553,7 @@ onBeforeUnmount(() => {
         <PairedResults
           v-if="activeSection === 'Case comparison' && report.metrics.pairs && report.manifest"
           :pairs="report.metrics.pairs"
+          :coverage="report.metrics.pair_coverage"
           :tariff="report.plan.tariff"
           :judgments="report.runs"
           :slots="report.slots"

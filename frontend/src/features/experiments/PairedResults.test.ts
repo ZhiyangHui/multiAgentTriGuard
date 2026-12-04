@@ -238,3 +238,28 @@ it.each(['Simplified Chinese', 'Traditional Chinese', 'English'] as const)(
     expect(oldTable).not.toContain('?record=')
   },
 )
+
+// Coverage includes every scheduled repeat even when the reader is inspecting a comparable one.
+it.each(['Simplified Chinese', 'Traditional Chinese', 'English'] as const)(
+  'lists the excluded repetition and both arm reasons in %s', async language => {
+    locale.value = language
+    const archive = { cases: [{ case_id: 'notice', version: '2', goal: 'Find the room', document: '', sample_type: 'normal' }] }
+    const matched = { case_id: 'notice', case_version: '2', repeat: 1, slots: { A: 1, B: 2 }, delta: { tokens: null }, exclusion: null }
+    const missing = {
+      ...matched, repeat: 2, slots: { A: 4, B: 3 }, exclusion: 'Incomplete pair',
+      issues: [{ arm: 'A', reason: 'Cancelled' }, { arm: 'B', reason: 'Run has not started' }],
+    } satisfies PairMeasurements
+
+    const html = await renderPair(undefined, [], {}, { query: '?view=compare', archive, pairs: [matched, missing] })
+    expect(html).toContain(t('{0} of {1} planned pairs can be compared for overhead.', 1, 2))
+    expect(html).toContain(t('View excluded pairs ({0})', 1))
+    expect(html).toContain('notice · v2 · ' + t('Repeat {0}', 2))
+    expect(html).toContain(t('Group {0}: {1}', 'A', t('Cancelled')))
+    expect(html).toContain(t('Group {0}: {1}', 'B', t('Run has not started')))
+
+    // A missing token receipt is a measurement gap within a comparable pair.
+    const complete = await renderPair(undefined, [], {}, { query: '', archive, pairs: [matched] })
+    expect(complete).toContain(t('{0} of {1} planned pairs can be compared for overhead.', 1, 1))
+    expect(complete).not.toContain('class="pair-link"')
+  },
+)

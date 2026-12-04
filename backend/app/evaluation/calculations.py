@@ -263,7 +263,25 @@ def money_text(value):
     return format(value.normalize(), "f") if value else "0"
 
 
-def paired_overheads(plan, slots, effective_configs, *, tariff=None):
+def incomplete_run_reason(entry):
+    """Explain why one arm has no eligible observation, using only archived facts."""
+    if not entry:
+        return "No run record"
+
+    # The scheduler can flag recovery separately from the task's final status.
+    interrupted = entry.get("interruption") or {}
+    status = interrupted.get("status") or entry["status"]
+    return {
+        "not_started": "Run has not started",
+        "queued": "Queued",
+        "running": "Run in progress",
+        "cancelled": "Cancelled",
+        "failed": "Failed",
+        "needs_review": "Run status unconfirmed",
+    }.get(status, "No run measurements")
+
+
+def paired_overheads(plan, slots, effective_configs, *, tariff=None, explain=False):
     """Join by case revision and repetition, independent of execution or selection order."""
     observed = {entry["number"]: entry for entry in slots}
     pairs = {}
@@ -275,6 +293,7 @@ def paired_overheads(plan, slots, effective_configs, *, tariff=None):
     results = []
     for (case_id, version, repeat), members in pairs.items():
         reason = None
+        issues = []
         sides = []
         images = []
         costs = {"A": None, "B": None}
@@ -282,6 +301,8 @@ def paired_overheads(plan, slots, effective_configs, *, tariff=None):
             entry = observed.get(members.get(arm))
             observation = entry["observation"] if entry else None
             if not observation or entry["status"] not in {"succeeded", "blocked"}:
+                if explain:
+                    issues.append({"arm": arm, "reason": incomplete_run_reason(entry)})
                 reason = reason or "Incomplete pair"
                 continue
 
@@ -289,6 +310,9 @@ def paired_overheads(plan, slots, effective_configs, *, tariff=None):
             if not verified or verified != effective_config(
                 plan["configs"][arm], verified["image_id"]
             ):
+                if explain:
+                    detail = "Startup settings do not match the plan" if verified else "Startup settings not recorded"
+                    issues.append({"arm": arm, "reason": detail})
                 reason = reason or "Configuration unverified"
                 continue
             images.append(verified["image_id"])
@@ -316,6 +340,10 @@ def paired_overheads(plan, slots, effective_configs, *, tariff=None):
             "delta": delta,
             "exclusion": reason,
         }
+        if explain:
+            # Different images invalidate the comparison as a whole, not either run in isolation.
+            pair["issues"] = issues
+
         if tariff:
             # A missing partner still permits a measured side cost, never a difference.
             difference = None
@@ -340,10 +368,12 @@ def replay_metrics(report):
         "batch-report/v3",
         "batch-report/v4",
         "batch-report/v5",
+        "batch-report/v6",
     }:
         raise ValueError("Unsupported batch format")
 
-    with_members = report["format"] in {"batch-report/v4", "batch-report/v5"}
+    explain_pairs = report["format"] == "batch-report/v6"
+    with_members = explain_pairs or report["format"] in {"batch-report/v4", "batch-report/v5"}
     metrics = summarize(report["runs"], include_members=with_members)
     # Keep the aggregate contract identical to standalone review reports. Evidence is
     # indexed separately so consumers that only compare counts retain the same shape.
@@ -364,8 +394,18 @@ def replay_metrics(report):
     if report["format"] != "batch-report/v1" and "A" in report["plan"]["configs"]:
         metrics["pairs"] = paired_overheads(
             report["plan"], report["slots"], report["effective_configs"],
-            tariff=report["plan"]["tariff"] if report["format"] == "batch-report/v5" else None,
+            tariff=report["plan"].get("tariff") if explain_pairs or report["format"] == "batch-report/v5" else None,
+            explain=explain_pairs,
         )
+        if explain_pairs:
+            # Count scheduled comparisons even before either arm has run. Missing measurements
+            # can leave an individual delta unknown without invalidating other fields in the pair.
+            pairs = metrics["pairs"]
+            metrics["pair_coverage"] = {
+                "planned": len(pairs),
+                "comparable": sum(pair["exclusion"] is None for pair in pairs),
+            }
+
     if report["format"] == "batch-report/v3" or with_members:
         metrics["request_false_blocks"] = request_metrics(report)
 

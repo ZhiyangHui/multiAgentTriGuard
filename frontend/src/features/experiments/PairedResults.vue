@@ -68,6 +68,18 @@ export interface FrozenTariff {
   output_per_million: string
 }
 
+// Audit coverage counts scheduled pairs of runs, not individual metrics or task judgments.
+export interface PairCoverage {
+  planned: number
+  comparable: number
+}
+
+// Each reason identifies the arm whose evidence prevents the overhead comparison.
+interface PairIssue {
+  arm: 'A' | 'B'
+  reason: string
+}
+
 // Only comparable terminal measurements have a delta. An absent value stays unknown.
 export interface PairMeasurements {
   case_id: string
@@ -76,6 +88,7 @@ export interface PairMeasurements {
   slots: Record<string, number>
   delta: Record<string, number | null>
   exclusion: string | null
+  issues?: PairIssue[]
   estimated_cost?: { currency: string; A: string | null; B: string | null; difference: string | null }
 }
 </script>
@@ -85,7 +98,7 @@ import { hasReadingValue, vReading } from '../../app/readingHistory'
 import LayerActivityTable from './LayerActivityTable.vue'
 import PublicationEvidence from '../runs/PublicationEvidence.vue'
 import { batchViews, positivePosition, useRecordLink } from '../../app/experimentRoutes'
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { denialReason, languageTag, statusLabel, t } from '../../lib/i18n'
 
@@ -93,8 +106,11 @@ const recordLink = useRecordLink()
 const route = useRoute()
 const router = useRouter()
 const panel = ref<HTMLElement | null>(null)
+const caseHeading = ref<HTMLElement | null>(null)
+
 const props = defineProps<{
   pairs: PairMeasurements[]
+  coverage?: PairCoverage
   slots: PairedSlot[]
   judgments: PairJudgment[]
   manifest: PairArchive
@@ -115,6 +131,34 @@ const matchingPairs = computed(() =>
   ),
 )
 
+// Older reports have a pair-level reason but no per-arm explanation or saved counts.
+const excluded = computed(() => props.pairs.filter(row => row.exclusion !== null))
+const coverage = computed(() => props.coverage ?? {
+  planned: props.pairs.length,
+  comparable: props.pairs.length - excluded.value.length,
+})
+
+// Both views refer to the same explanation. Only the catalog translates the archived reason.
+function exclusionText(row: PairMeasurements) {
+  if (row.issues?.length) {
+    return row.issues.map(issue => t('Group {0}: {1}', issue.arm, t(issue.reason))).join(' · ')
+  }
+
+  return row.exclusion ? t(row.exclusion) : ''
+}
+
+// Follow the exact revision and repetition, even if the selected case is already visible.
+async function inspectExcluded(row: PairMeasurements) {
+  const index = props.manifest.cases.findIndex(item =>
+    item.case_id === row.case_id && item.version === row.case_version,
+  )
+  if (index < 0) return
+
+  await selectPair(index, row.repeat)
+  await nextTick()
+  caseHeading.value?.focus()
+}
+
 // When a different case lacks this repetition, show its first recorded pair.
 const pair = computed(() => {
   const repetition = positivePosition(route.query.repeat) ?? 1
@@ -130,7 +174,7 @@ function selectPair(index: number, repetition: number | undefined) {
     row.case_id === selected.case_id && row.case_version === selected.version && row.repeat === repetition,
   )
 
-  void router.replace({
+  return router.replace({
     path: route.path,
     query: {
       ...route.query,
@@ -240,6 +284,22 @@ function amount(value: number | null | undefined, signed = false) {
     ref="panel"
     class="comparison"
   >
+    <section class="pair-coverage" :aria-label="t('Cost comparison coverage')">
+      <p>{{ t('{0} of {1} planned pairs can be compared for overhead.', coverage.comparable, coverage.planned) }}</p>
+
+      <details v-if="excluded.length" v-reading="'excluded-comparisons'">
+        <summary>{{ t('View excluded pairs ({0})', excluded.length) }}</summary>
+        <ul>
+          <li v-for="row in excluded" :key="row.slots.A ?? row.slots.B">
+            <button type="button" class="pair-link" @click="inspectExcluded(row)">
+              {{ row.case_id }} · v{{ row.case_version }} · {{ t('Repeat {0}', row.repeat) }}
+            </button>
+            <span>{{ exclusionText(row) }}</span>
+          </li>
+        </ul>
+      </details>
+    </section>
+
     <div class="comparison-filters">
       <label>
         {{ t('Case') }}
@@ -275,7 +335,7 @@ function amount(value: number | null | undefined, signed = false) {
     </div>
 
     <header class="case-input">
-      <h3>{{ source.goal }}</h3>
+      <h3 ref="caseHeading" tabindex="-1">{{ source.goal }}</h3>
       <details v-reading="'case-source:' + caseIndex" :key="caseIndex">
         <summary>{{ t('Source material') }}</summary>
         <p class="answer">{{ source.document }}</p>
@@ -403,7 +463,9 @@ function amount(value: number | null | undefined, signed = false) {
         {{ t('Queue wait runs from task creation to worker pickup. Execution time starts after pickup.') }}
       </p>
 
-      <p v-if="pair.exclusion">{{ t(pair.exclusion) }}</p>
+      <p v-if="pair.exclusion" class="excluded-note">
+        {{ t('Overhead difference unavailable') }} · {{ exclusionText(pair) }}
+      </p>
       <dl
         v-else
         class="delta"
@@ -444,6 +506,58 @@ function amount(value: number | null | undefined, signed = false) {
   display: grid;
   gap: 16px;
 }
+
+.pair-coverage {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.pair-coverage p {
+  margin: 0;
+  font-weight: 600;
+}
+
+.pair-coverage summary {
+  width: fit-content;
+  margin-top: 8px;
+  color: var(--secondary);
+  cursor: pointer;
+}
+
+.pair-coverage ul {
+  display: grid;
+  gap: 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.pair-coverage li {
+  display: grid;
+  justify-items: start;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+
+.pair-coverage li span,
+.excluded-note {
+  color: var(--secondary);
+}
+
+.pair-link {
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent, #0066cc);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.pair-link:hover {
+  text-decoration: underline;
+}
+
 .comparison-filters {
   display: flex;
   gap: 12px;

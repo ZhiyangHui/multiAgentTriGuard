@@ -220,7 +220,7 @@ def build_report(db, plan) -> BatchReport:
         selections.append(selection)
 
     report = BatchReport(
-        format="batch-report/v5" if priced else "batch-report/v4",
+        format="batch-report/v6" if paired else "batch-report/v4",
         manifest=plan.manifest,
         plan_id=plan.id,
         fingerprint=plan.fingerprint,

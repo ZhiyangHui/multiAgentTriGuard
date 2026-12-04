@@ -68,7 +68,10 @@ def findings(report):
         lines.extend(run_protections(report))
         lines.extend(run_activity(report))
         lines.extend(run_timings(report))
-        lines.extend(paired_differences(report["metrics"].get("pairs", []), report["plan"].get("tariff")))
+        lines.extend(paired_differences(
+            report["metrics"].get("pairs", []), report["plan"].get("tariff"),
+            coverage=report["metrics"].get("pair_coverage"),
+        ))
     return "\n".join(lines) + "\n"
 
 
@@ -256,7 +259,7 @@ def run_timings(report):
     return [*lines, ""]
 
 
-def paired_differences(pairs, tariff=None):
+def paired_differences(pairs, tariff=None, *, coverage=None):
     """Render the same candidate-minus-baseline differences used by offline replay."""
     if not pairs:
         return []
@@ -267,9 +270,14 @@ def paired_differences(pairs, tariff=None):
         "Each row compares the same case version and repetition. Positive values mean "
         "configuration B used more than A. Execution and queue time are measured separately.",
         "",
+    ]
+    if coverage is not None:
+        lines.extend([f"Comparable pairs: {coverage['comparable']} of {coverage['planned']} planned.", ""])
+
+    lines.extend([
         "| Case | Version | Repeat | Model calls | Tokens | Execution (ms) | Queue (ms) | Pair status |",
         "| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |",
-    ]
+    ])
     for pair in pairs:
         cells = [str(pair[key]) for key in ("case_id", "case_version", "repeat")]
         for field in ("model_calls", "tokens", "duration_ms", "queue_ms"):
@@ -279,7 +287,8 @@ def paired_differences(pairs, tariff=None):
                 cells.append("Unknown")
             else:
                 cells.append(f"{value:+}" if value else "0")
-        cells.append(pair["exclusion"] or "Matched")
+        reasons = [f"{issue['arm']}: {issue['reason']}" for issue in pair.get("issues", ())]
+        cells.append("; ".join(reasons) or pair["exclusion"] or "Matched")
         lines.append("| " + " | ".join(cells) + " |")
 
     if tariff is None:

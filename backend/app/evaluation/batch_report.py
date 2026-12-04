@@ -101,7 +101,8 @@ class BatchReport(Contract):
     """Archive the frozen schedule, selected revisions and exact offline evaluator input."""
 
     format: Literal[
-        "batch-report/v1", "batch-report/v2", "batch-report/v3", "batch-report/v4", "batch-report/v5"
+        "batch-report/v1", "batch-report/v2", "batch-report/v3", "batch-report/v4", "batch-report/v5",
+        "batch-report/v6",
     ] = "batch-report/v1"
     plan_id: UUID
     fingerprint: str
@@ -115,10 +116,13 @@ class BatchReport(Contract):
     @model_validator(mode="after")
     def require_frozen_rules(self):
         """Request metrics need the original case version to label a request on offline replay."""
+        if self.format == "batch-report/v6" and not {"A", "B"}.issubset(self.plan.configs):
+            raise ValueError("Pair coverage requires both comparison arms")
+
         if self.format == "batch-report/v5" and self.plan.tariff is None:
             raise ValueError("Priced comparisons require a frozen tariff")
 
-        if self.format in {"batch-report/v3", "batch-report/v4", "batch-report/v5"} and self.manifest is None:
+        if self.format in {"batch-report/v3", "batch-report/v4", "batch-report/v5", "batch-report/v6"} and self.manifest is None:
             raise ValueError("This report version requires a frozen manifest")
         return self
 
