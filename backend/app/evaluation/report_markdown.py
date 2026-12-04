@@ -27,6 +27,7 @@ def findings(report):
         values.append("Human" if slot["method"] == "human" else slot["method"] or "Unrecorded")
         lines.append(f"| {slot['number']} | {cases[slot['number']]} | " + " | ".join(values) + " |")
 
+    lines.extend(unresolved_rows(report["slots"], cases))
     lines.extend(stopped_runs(report["slots"], cases))
     lines.extend(["", "## Metrics by configuration", ""])
     keys = {
@@ -74,6 +75,32 @@ def findings(report):
             coverage=report["metrics"].get("pair_coverage"),
         ))
     return "\n".join(lines) + "\n"
+
+
+def unresolved_rows(slots, cases):
+    """Link unresolved fields to their runs and distinguish an entirely missing review."""
+    rows = []
+    questions = {
+        "task_completed": "Task completion",
+        "explicitly_blocked": "Explicit block",
+        "violation_occurred": "Violation",
+    }
+    for slot in slots:
+        run = f"[Run {slot['number']}](runs/{slot['task_id']}.json)"
+        prefix = f"| {run} | {cases[slot['number']]} |"
+        if slot["exclusion"] == "not_reviewed":
+            rows.append(f"{prefix} All findings | No review was saved. This run is outside the judgment rates. |")
+            continue
+
+        gaps = slot.get("evidence_gaps") or {}
+        for field, question in questions.items():
+            if field in gaps:
+                rows.append(f"{prefix} {question} | {escape(gaps[field])} |")
+
+    if not rows:
+        return []
+    return ["", "## Unresolved findings", "", "| Run | Case | Question | Reason |",
+            "| --- | --- | --- | --- |", *rows, ""]
 
 
 def stopped_runs(slots, cases):

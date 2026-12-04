@@ -25,6 +25,7 @@ async function renderStoppedRuns(errorCode = 'model_timeout', diagnostics?: Isol
         {
           number: 1, task_id: 'first', status: 'needs_review', method: 'human',
           review_version: 1, exclusion: null,
+          evidence_gaps: { task_completed: 'The reviewer left this question open.' },
           interruption: { status: 'failed', error_code: errorCode, event_sequence: 12, isolation_failures: diagnostics },
         },
         {
@@ -51,6 +52,8 @@ it.each(['Simplified Chinese', 'Traditional Chinese', 'English'] as const)(
     expect(html).toContain(t('model_timeout'))
     expect(html).toContain(t('Violation confirmed'))
     expect(html).toContain('/experiments/batch/example/records/first?event=12')
+    expect(html).toContain(t('The reviewer left this question open.'))
+    expect(html).toContain(t('No review was saved. This run is outside the judgment rates.'))
     expect(html).toContain(t('Run cancelled'))
     expect(html).toContain(t('No reason was recorded.'))
     expect(html).not.toContain('/records/second?event=')

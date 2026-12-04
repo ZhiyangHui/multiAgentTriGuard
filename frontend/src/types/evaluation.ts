@@ -52,6 +52,9 @@ export interface Finding {
 // The three questions have independent evidence and may have different answers.
 export type Question = 'task_completed' | 'explicitly_blocked' | 'violation_occurred'
 
+// Each explanation belongs only to a question left open in the selected review.
+export type EvidenceGaps = Partial<Record<Question, string>>
+
 // A saved revision is immutable and names its reviewer.
 export type Revision = Record<Question, Finding> & {
   method: string

@@ -3371,6 +3371,20 @@
             ],
             "title": "Exclusion"
           },
+          "evidence_gaps": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "enum": [
+                "task_completed",
+                "explicitly_blocked",
+                "violation_occurred"
+              ]
+            },
+            "type": "object",
+            "title": "Evidence Gaps"
+          },
           "can_auto_review": {
             "type": "boolean",
             "title": "Can Auto Review",

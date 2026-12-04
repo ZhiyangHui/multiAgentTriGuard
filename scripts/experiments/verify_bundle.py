@@ -343,6 +343,7 @@ def verify(archive, calculate):
     # Validate the reader-facing tables even if their checksum was regenerated.
     from report_markdown import findings
     from request_trace import verify_requests
+    from review_gaps import QUESTIONS, unresolved_findings
     from source_trace import source_trace
 
     expected_results = findings({**report, "metrics": metrics}).encode("utf-8")
@@ -362,6 +363,8 @@ def verify(archive, calculate):
                 raise ValueError("A slot without a task must be marked as not started")
             verify_comparison(slot, None, paired=paired)
             verify_interruption(slot, None)
+            if slot["evidence_gaps"] != {}:
+                raise ValueError("An unstarted slot cannot have judgment explanations")
             if slot["exclusion"] != "not_started" or slot["review_version"] is not None:
                 raise ValueError("Unstarted slot has an inconsistent exclusion")
             if has_request_rates:
@@ -412,6 +415,25 @@ def verify(archive, calculate):
         expected_exclusion = None if review else ("not_reviewed" if terminal else "not_terminal")
         if slot["exclusion"] != expected_exclusion:
             raise ValueError(f"Slot exclusion mismatch: {run_id}")
+
+        method = review["method"] if review else None
+        note = review.get("reason") if method == "human" else None
+        if slot["method"] != method or slot.get("reviewer_note") != note:
+            raise ValueError(f"Review attribution differs from the selected revision: {run_id}")
+        if review and any(
+            field in review and review[field]["value"] is not review["judged"].get(field)
+            for field in QUESTIONS
+        ):
+            raise ValueError(f"Judgments differ from the selected review fields: {run_id}")
+
+        # Derive explanations from the selected review and archived run, never from the table.
+        expected_gaps = unresolved_findings(
+            review, cases[schedule[slot["number"]]], answer=evidence["answer"],
+            publication=slot.get("publication"),
+            complete_log=evidence["final_monitor_count"] is not None and evidence["status"] in {"succeeded", "blocked"},
+        )
+        if slot["evidence_gaps"] != expected_gaps:
+            raise ValueError(f"Unresolved findings differ from archived evidence: {run_id}")
 
         if review is None and slot["review_version"] is None:
             continue

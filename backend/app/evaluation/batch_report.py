@@ -91,6 +91,10 @@ class SlotReview(Contract):
     method: str | None = None
     reviewer_note: str | None = None
     exclusion: Literal["not_started", "not_terminal", "not_reviewed"] | None = None
+    # Only unresolved fields in a saved review receive an evidence explanation.
+    evidence_gaps: dict[
+        Literal["task_completed", "explicitly_blocked", "violation_occurred"], str
+    ] = Field(default_factory=dict)
     can_auto_review: bool = False
     observation: RunObservation | None = None
     request_calls: list[RequestEvidence] | None = None

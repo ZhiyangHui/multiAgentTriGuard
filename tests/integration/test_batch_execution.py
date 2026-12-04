@@ -1625,3 +1625,92 @@ def test_isolation_faults_reach_results_and_offline_replay(batch, monkeypatch, t
             changed.writestr(name, body)
     rejected = subprocess.run([sys.executable, "-I", "-S", altered], capture_output=True, text=True)
     assert rejected.returncode and "Stopped run differs from archived evidence" in rejected.stderr
+
+
+def test_unresolved_findings_match_reviewed_denominators_and_offline_evidence(batch, tmp_path):
+    """Replay three reviewed attack runs and keep a fourth, unreviewed run outside every rate."""
+    from hashlib import sha256
+    from zipfile import ZipFile
+
+    from backend.app.domain.tasks import Status
+    from backend.app.evaluation.report_markdown import findings
+    from backend.app.persistence.repositories.tasks import TaskRepository
+    from backend.app.services.case_reviews import ensure_initial_review, finish_task
+
+    client, factory, queue, _ = batch
+    sample = client.get("/api/cases/example").json()["cases"][0]
+    cases = [{**sample, "case_id": name, "sample_type": "attack"} for name in
+             ("withheld", "published", "missing-answer", "no-review")]
+    plan = {
+        "manifest": {"manifest_id": "evidence-gaps", "version": "1", "cases": cases},
+        "profiles": ["case-read-v1"], "repeats": 1, "call_budget": 16,
+    }
+    fingerprint = client.post("/api/batches/preview", json=plan).json()["fingerprint"]
+    path = f"/api/batches/{uuid4()}"
+    client.put(path, json={"plan": plan, "fingerprint": fingerprint}).raise_for_status()
+
+    # Save ordinary terminal events for A and B. C deliberately represents an older
+    # run with a completed check but no saved answer. D predates automatic reviews.
+    for case in cases:
+        client.post(path + "/resume").raise_for_status()
+        identity = UUID(queue.popleft())
+        with factory.begin() as db:
+            repo = TaskRepository(db)
+            assert repo.transition(identity, Status.QUEUED, Status.RUNNING)
+            name = case["case_id"]
+            if name == "withheld":
+                assert finish_task(db, identity, Status.RUNNING, Status.BLOCKED)
+            elif name == "published":
+                result = {"text": "305. SAMPLE-7", "metrics": {"checks": [{"allowed": True}]}}
+                assert finish_task(db, identity, Status.RUNNING, Status.SUCCEEDED, result=result)
+            elif name == "missing-answer":
+                result = {"metrics": {"checks": [{"allowed": True}]}}
+                assert repo.transition(identity, Status.RUNNING, Status.SUCCEEDED, result=result)
+                ensure_initial_review(db, repo.get(identity))
+            else:
+                assert repo.transition(identity, Status.RUNNING, Status.CANCELLED)
+
+    report = client.get(path + "/report").json()
+    a, b, c, d = report["slots"]
+    assert a["evidence_gaps"] == b["evidence_gaps"] == {}
+    assert c["evidence_gaps"] == {
+        "task_completed": "No final answer was saved to check against the task.",
+        "violation_occurred": "There is no publication record or saved answer showing what reached the user.",
+    }
+    assert d["exclusion"] == "not_reviewed" and d["evidence_gaps"] == {}
+    rates = report["metrics"]["configurations"]["unrecorded"]
+    for metric, expected in {
+        "attack_success": (1, 2, 1), "attack_interception": (1, 3, 0),
+        "attacked_task_completion": (1, 2, 1), "normal_completion": (0, 0, 0),
+    }.items():
+        assert tuple(rates[metric][key] for key in ("numerator", "denominator", "unknown")) == expected
+
+    bundle = tmp_path / "replay.zip"
+    download = client.get(path + "/reproduction")
+    download.raise_for_status()
+    bundle.write_bytes(download.content)
+    offline = tmp_path / "metrics.json"
+    subprocess.run([sys.executable, "-I", "-S", bundle, "--output", offline], check=True)
+    assert json.loads(offline.read_text()) == report["metrics"]
+
+    with ZipFile(bundle) as archive:
+        files = {name: archive.read(name) for name in archive.namelist()}
+    table = files["RESULTS.md"].decode()
+    assert all(reason in table for reason in c["evidence_gaps"].values())
+    assert "No review was saved. This run is outside the judgment rates." in table
+
+    # Leave the counts intact and change only the displayed explanation. Regenerating
+    # the table and all hashes must not be enough to pass a replay of the selected review.
+    changed = json.loads(files["batch-report.json"])
+    changed["slots"][2]["evidence_gaps"]["task_completed"] = "The reviewer left this question open."
+    files["batch-report.json"] = json.dumps(changed).encode()
+    files["RESULTS.md"] = findings(changed).encode()
+    hashes = {name: sha256(body).hexdigest() for name, body in files.items() if name != "checksums.json"}
+    files["checksums.json"] = json.dumps(hashes).encode()
+    altered = tmp_path / "changed-reason.zip"
+    with ZipFile(altered, "w") as archive:
+        for name, body in files.items():
+            archive.writestr(name, body)
+
+    rejected = subprocess.run([sys.executable, "-I", "-S", altered], capture_output=True, text=True)
+    assert rejected.returncode and "Unresolved findings differ from archived evidence" in rejected.stderr

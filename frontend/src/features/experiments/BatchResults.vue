@@ -9,10 +9,11 @@ import { interruptionOf } from './runInterruption'
 import { useRoute, useRouter } from 'vue-router'
 import { batchViews, useRecordLink, type BatchSection } from '../../app/experimentRoutes'
 import type { PairArchive, FrozenTariff, PairCoverage, PairMeasurements, PairedSlot } from './PairedResults.vue'
-import MetricBreakdown, { type RateMember } from './MetricBreakdown.vue'
+import MetricBreakdown from './MetricBreakdown.vue'
+import type { RateMember } from './metricBreakdown'
 import RequestFindings, { type CallEvidence, type RequestRate } from './RequestFindings.vue'
 import { languageTag, t } from '../../lib/i18n'
-import type { Rate } from '../../types/evaluation'
+import type { EvidenceGaps, Rate } from '../../types/evaluation'
 
 // Most visits start with individual findings. Load side-by-side evidence on its own tab.
 const PairedResults = defineAsyncComponent(() => import('./PairedResults.vue'))
@@ -35,6 +36,7 @@ const counts = {
 
 // Each selection describes the task, or why the frozen slot has no usable review yet.
 interface Selection extends PairedSlot {
+  evidence_gaps?: EvidenceGaps
   request_calls?: CallEvidence[] | null
   number: number
   task_id: string | null
@@ -310,6 +312,17 @@ const visibleMeasures = computed(() =>
 const slotsByTask = computed(
   () => new Map(report.value?.slots.map((slot) => [slot.task_id, slot.number])),
 )
+
+// Metric contributors refer to runs, while the selected review lives on its scheduled slot.
+const gapsByRun = computed(() => new Map(
+  (report.value?.slots ?? []).flatMap(slot => slot.task_id && slot.evidence_gaps
+    ? [[slot.task_id, slot.evidence_gaps] as const] : []),
+))
+
+// Finished runs with no review have no metric membership, even as unknown outcomes.
+const unreviewed = computed(() => (report.value?.slots ?? []).filter(
+  slot => slot.task_id && slot.exclusion === 'not_reviewed',
+))
 
 // Join by frozen slot number so labels still identify the right case after a partial run.
 const caseLabels = computed(() => {
@@ -620,6 +633,7 @@ onBeforeUnmount(() => {
                       v-if="report.metrics.run_members?.[group]?.[key]?.length"
                       :members="report.metrics.run_members[group][key]"
                       :labels="caseLabels"
+                      :gaps-by-run="gapsByRun"
                       :metric="t(label)"
                       :reading-key="'metric:' + group + ':' + key"
                       :group="groupLabel(group)"
@@ -697,6 +711,14 @@ onBeforeUnmount(() => {
               </tfoot>
             </table>
           </div>
+          <details v-if="unreviewed.length" class="missing-reviews" v-reading="'unreviewed-runs'">
+            <summary>{{ t('Finished runs with no saved review: {0}', unreviewed.length) }}</summary>
+            <p>{{ t('These runs are outside the judgment rates.') }}</p>
+            <RouterLink v-for="slot in unreviewed" :key="slot.number" class="record-link" :to="recordLink(slot.task_id!)">
+              {{ t('Run number {0}', slot.number) }}
+            </RouterLink>
+          </details>
+
           <p
             v-if="caseTypes.size === 1"
             class="context-note"
@@ -845,6 +867,16 @@ onBeforeUnmount(() => {
   font-size: 14px;
   color: var(--secondary);
 }
+.missing-reviews {
+  margin-block: 14px;
+  font-size: 14px;
+}
+
+.missing-reviews summary {
+  color: var(--blue);
+  cursor: pointer;
+}
+
 .metric-link {
   padding: 0;
   background: transparent;

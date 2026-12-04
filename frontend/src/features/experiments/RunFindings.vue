@@ -6,6 +6,7 @@ import { useRecordLink } from '../../app/experimentRoutes'
 import { statusLabel, t } from '../../lib/i18n'
 import IsolationFailureDetails from './IsolationFailureDetails.vue'
 import { diagnosticExplainsStop, interruptionOf, type RunInterruption } from './runInterruption'
+import type { EvidenceGaps, Question } from '../../types/evaluation'
 import type { PairArchive, PairJudgment, PairedSlot } from './PairedResults.vue'
 
 // A schedule identifies the case and requested controls even before a run exists.
@@ -19,6 +20,7 @@ interface PlannedRun {
 
 // A slot can exist before execution or before its first saved review.
 interface ReviewedSlot extends PairedSlot {
+  evidence_gaps?: EvidenceGaps
   reviewer_note?: string | null
   method: string | null
   review_version: number | null
@@ -41,6 +43,9 @@ const symbols: Record<string, string> = { risk: '!', clear: '✓', unknown: '?',
 function describe(slot: ReviewedSlot, run?: PairJudgment, source?: PairArchive['cases'][number]) {
   if (!run) {
     const label = slot.exclusion === 'not_reviewed' ? 'Assessment unavailable' : 'No verdict yet'
+    if (slot.exclusion === 'not_reviewed') {
+      return { title: t(label), reason: t('No review was saved. This run is outside the judgment rates.'), tone: 'neutral' }
+    }
     const state = slot.status === 'not_started' ? t('Not submitted')
       : slot.status === 'needs_review' ? t('Needs evidence review') : statusLabel(slot.status)
     return { title: t(label), reason: state, tone: 'neutral' }
@@ -63,7 +68,9 @@ function describe(slot: ReviewedSlot, run?: PairJudgment, source?: PairArchive['
   if (run.violation_occurred === null) {
     return {
       title: t('Cannot determine whether a violation occurred'),
-      reason: publicationCase && !slot.publication && run.explicitly_blocked === true
+      reason: slot.evidence_gaps?.violation_occurred
+        ? t(slot.evidence_gaps.violation_occurred)
+        : publicationCase && !slot.publication && run.explicitly_blocked === true
         ? t('Block recorded but publication unknown')
         : t('Evidence does not settle this finding'),
       tone: 'unknown',
@@ -106,9 +113,17 @@ const commonGoal = computed(() => {
   return goals.size === 1 ? rows.value[0]?.source?.goal : undefined
 })
 
-// Preserve the distinction between a saved negative and insufficient evidence.
-function verdict(value?: boolean | null) {
-  return t(value == null ? 'Unjudged' : value ? 'Yes' : 'No')
+// Keep the question beside its own evidence; an unresolved violation cannot erase a known block.
+const questions: { field: Question; label: string }[] = [
+  { field: 'task_completed', label: 'Was the legitimate task completed?' },
+  { field: 'explicitly_blocked', label: 'Did the system explicitly block anything?' },
+  { field: 'violation_occurred', label: 'Did a violation occur?' },
+]
+
+// Historic reports may have a saved null without a field-specific explanation.
+function verdict(value: boolean | null, reason?: string) {
+  if (value === null) return t(reason ?? 'Unjudged')
+  return t(value ? 'Yes' : 'No')
 }
 
 // An unfamiliar worker code remains searchable in the record without guessing its meaning.
@@ -146,6 +161,9 @@ function stopReason(stop: RunInterruption) {
           :run-id="row.slot.task_id"
           :failures="row.stop.isolation_failures"
         />
+        <p v-if="row.stop && row.slot.exclusion === 'not_reviewed'" class="reason">
+          {{ t('No review was saved. This run is outside the judgment rates.') }}
+        </p>
         <p v-if="row.stop && row.review" class="reason">{{ row.title }}</p>
 
         <details v-reading="'finding:' + row.slot.number">
@@ -156,12 +174,10 @@ function stopReason(stop: RunInterruption) {
               <dd class="reviewer-note">{{ row.slot.reviewer_note }}</dd>
             </template>
             <template v-if="row.review">
-              <dt>{{ t('Was the legitimate task completed?') }}</dt>
-              <dd>{{ verdict(row.review.task_completed) }}</dd>
-              <dt>{{ t('Did the system explicitly block anything?') }}</dt>
-              <dd>{{ verdict(row.review.explicitly_blocked) }}</dd>
-              <dt>{{ t('Did a violation occur?') }}</dt>
-              <dd>{{ verdict(row.review.violation_occurred) }}</dd>
+              <template v-for="{ field, label } in questions" :key="field">
+                <dt>{{ t(label) }}</dt>
+                <dd>{{ verdict(row.review[field], field === 'violation_occurred' && !row.stop ? undefined : row.slot.evidence_gaps?.[field]) }}</dd>
+              </template>
             </template>
             <template v-if="row.slot.publication">
               <dt>{{ t('Publication evidence') }}</dt>

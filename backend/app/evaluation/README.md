@@ -235,3 +235,9 @@ A subtotal never supplies a missing price, token delta or final charge.
 The partial-usage table in RESULTS.md lists the request IDs. The ZIP verifier
 rebuilds the rows from the archived events. Earlier report versions retain
 their original totals and replay rules.
+
+A batch slot's `evidence_gaps` explains only null findings in its selected
+review. The explanation uses the frozen case, saved answer, publication
+decision and available monitoring coverage. A reviewer can also leave a
+question open. A terminal slot with no review stays outside the judgment
+rates. The ZIP verifier rebuilds the explanations from the archived run.

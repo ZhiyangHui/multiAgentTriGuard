@@ -134,3 +134,7 @@ The **Protection activity** table in RESULTS.md lists the host-recorded counts
 for every paired slot. The bundled verifier recounts them from the original
 monitor events and checks the linked record IDs. On an interrupted run, a
 positive count is a lower bound. A missing count stays unknown.
+
+The batch ZIP verifier checks each unresolved finding against the selected
+review, frozen case and run evidence. Changing the explanation alone fails
+verification even if the summary counts and file hashes still agree.

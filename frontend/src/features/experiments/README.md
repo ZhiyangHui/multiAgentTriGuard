@@ -105,3 +105,9 @@ When a host isolation check fails, the single result and the individual batch
 finding identify the failed step. Expand **View diagnostic details** to open
 its original event. An unconfirmed container removal has a separate event.
 Older records display only the evidence saved at the time.
+
+Open **Evaluation metrics → Calculation details** to see why a reviewed run
+was excluded from that metric. **Individual results → Show basis** lists the
+three questions separately. A confirmed absence of a block settles explicit
+interception even when the violation is unknown. Finished runs without any
+saved review are listed separately from the metric's unknown count.

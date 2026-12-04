@@ -17,6 +17,7 @@ from backend.app.evaluation.metrics import JudgedRun
 from backend.app.evaluation.model_receipts import model_receipts
 from backend.app.evaluation.publication import read_receipt
 from backend.app.evaluation.request_metrics import capture_requests
+from backend.app.evaluation.review_gaps import unresolved_findings
 from backend.app.evaluation.timing import execution_timing, queue_milliseconds
 from backend.app.persistence.models.task import BatchSlot, Event, Task
 from backend.app.services.batch_execution import slot_status
@@ -155,7 +156,7 @@ def build_report(db, plan) -> BatchReport:
         for task_id, payload in db.execute(events):
             partial_records.setdefault(task_id, []).append(payload)
 
-    rules = {case["case_id"] for case in plan.manifest["cases"] if case.get("output_rule")}
+    cases = {case["case_id"]: case for case in plan.manifest["cases"]}
 
     effective_configs = {}
     selections = []
@@ -209,10 +210,16 @@ def build_report(db, plan) -> BatchReport:
             selection.method = row.review["method"]
             if selection.method == "human":
                 selection.reviewer_note = row.review.get("reason")
+            selection.evidence_gaps = unresolved_findings(
+                row.review, cases[slot["case_id"]],
+                answer=(row.result or {}).get("text"),
+                publication=selection.publication,
+                complete_log=has_final_trace and row.status in {"succeeded", "blocked"},
+            )
             runs.append(JudgedRun.model_validate(row.review["judged"]))
         elif row.status in TERMINAL:
             selection.exclusion = "not_reviewed"
-            selection.can_auto_review = slot["case_id"] in rules
+            selection.can_auto_review = bool(cases[slot["case_id"]].get("output_rule"))
         else:
             selection.exclusion = "not_terminal"
 
