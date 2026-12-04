@@ -277,6 +277,54 @@ def test_automatic_recovery_respects_budget_and_uncertain_calls(batch, budget):
         assert final["slots"][0] == interrupted
 
 
+def test_stopped_runs_link_the_report_to_terminal_events(batch, monkeypatch, tmp_path):
+    """Confirm a model timeout and a queued cancellation without inferring a security outcome."""
+    from zipfile import ZipFile
+
+    client, _, queue, save = batch
+    path = save(32, start=True)
+
+    def time_out(*args, **kwargs):
+        """Leave the persisted model request unanswered."""
+        raise ProviderError("model_timeout")
+
+    monkeypatch.setattr(FixtureProvider, "turn", time_out)
+    first = queue.popleft()
+    tasks.execute.run(first)
+    second = queue.popleft()
+    client.post(f"/api/tasks/{second}/cancel").raise_for_status()
+
+    report = client.get(path + "/report").json()
+    failed, cancelled, *remaining = report["slots"]
+    assert failed["status"] == "needs_review"
+    assert failed["interruption"]["status"] == "failed"
+    assert failed["interruption"]["error_code"] == "model_timeout"
+    assert cancelled["interruption"]["status"] == "cancelled"
+    assert cancelled["interruption"]["error_code"] is None
+    assert all(slot["interruption"] is None for slot in remaining)
+
+    archive = tmp_path / "stopped-runs.zip"
+    download = client.get(path + "/reproduction")
+    download.raise_for_status()
+    archive.write_bytes(download.content)
+    output = tmp_path / "stopped-metrics.json"
+    subprocess.run([sys.executable, "-I", "-S", archive, "--output", output], check=True)
+    assert json.loads(output.read_text()) == report["metrics"]
+
+    with ZipFile(archive) as bundle:
+        table = bundle.read("RESULTS.md").decode()
+        assert "Failed: 1. Cancelled: 1." in table
+        for slot in (failed, cancelled):
+            stop = slot["interruption"]
+            name = f"runs/{slot['task_id']}.json"
+            evidence = json.loads(bundle.read(name))
+            event = next(row for row in evidence["events"] if row["sequence"] == stop["event_sequence"])
+            assert event["kind"] == "task." + stop["status"]
+            assert event["payload"]["error_code"] == stop["error_code"]
+            assert f"[Run {slot['number']}]({name})" in table
+            assert f"#{event['sequence']} |" in table
+
+
 def test_budget_and_unknown_response(batch, monkeypatch):
     """Count an unanswered call once and pause before an unaffordable second run."""
     client, _, queue, save = batch

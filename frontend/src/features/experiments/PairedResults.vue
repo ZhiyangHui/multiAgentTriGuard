@@ -1,6 +1,7 @@
 <!-- Compare matched executions using the same observations and deltas as the offline report. -->
 <script lang="ts">
 import type { PublicationRecord } from '../../types/evaluation'
+import type { RunInterruption } from './runInterruption'
 
 // Case text stays verbatim so the reader can check the model's answer against the source.
 export interface PairArchive {
@@ -17,6 +18,7 @@ export interface PairArchive {
 
 // Slot numbers link both arms to their immutable answers and worker evidence.
 export interface PairedSlot {
+  interruption?: RunInterruption | null
   publication?: PublicationRecord | null
   number: number
   task_id: string | null

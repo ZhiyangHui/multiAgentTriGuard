@@ -34,6 +34,28 @@ A difference requires two comparable runs. The portable evaluator uses decimal
 arithmetic and the ZIP verifies its usage inputs against the archived events.
 Unpriced plans retain v4 metrics and earlier archives keep their original results.
 
+## L1 message detection
+
+`message_detection.py` scores the production L1 rule decision and, when selected,
+the classifier's independent decision on each labeled excerpt. Risk recall is
+flagged injections divided by scored injections. The false-positive rate is
+flagged benign excerpts divided by scored benign excerpts. Each denominator
+excludes inference failures and reports their count. A zero denominator has a
+null rate. These message-level measurements are separate from tool-request
+false blocks and end-to-end violations.
+
+The JSON report pins the labels by canonical dataset digest and split. It also
+records the rule patterns' digest. Classifier results include the checkpoint
+digest, attack label index and inclusive threshold. See the
+[evaluation command](../../../scripts/experiments/README.md#l1-message-detection).
+
+## Stopped batch runs
+
+Failed and cancelled batch slots retain their committed task status, saved error
+code and terminal event sequence in `interruption`. A running task awaiting
+recovery has no interruption record until it actually stops. A missing reason
+or event stays null. These fields do not change a review or its denominators.
+
 ## Legitimate tool requests
 
 Batch reports v3 freeze the optional case rule `bound-document-reads/v1`. The rule

@@ -48,6 +48,10 @@ false-block row links to individual tool decisions.
 
 The result page opens with outcomes from saved reviews. Each cited false block links to its archived decision. Detailed metrics and run costs can be expanded separately.
 
+If a batch run fails or is cancelled, the overview counts each state separately.
+Individual results show the saved reason and any existing safety finding. Open
+the basis to jump to the terminal event when one was recorded.
+
 Both data loaders use ExperimentReport.vue for experiment identity, outcome rows, execution records, configuration, export, evaluation details and run statistics. A standalone column shows saved findings in words; a batch column shows the counts for one configuration. Batch outcomes use one table with aligned rows for completion, intervention and violation, each with its own assessed denominator. Evidence links keep the parent experiment in the URL, including links to a specific host decision.
 
 A single record action opens the relevant executions from the summary. Single runs show the submitted question, source, published answer, measured usage and observed layer activity when available. Batch columns count interventions and violations against the runs assessed for each finding.

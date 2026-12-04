@@ -4,6 +4,7 @@ import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch
 import { request } from '../../api/client'
 import ExperimentReport, { type ComparisonGroup } from './ExperimentReport.vue'
 import RunFindings from './RunFindings.vue'
+import { interruptionOf } from './runInterruption'
 import { useRecordLink } from '../../app/experimentRoutes'
 import type { PairArchive, FrozenTariff, PairMeasurements, PairedSlot } from './PairedResults.vue'
 import MetricBreakdown, { type RateMember } from './MetricBreakdown.vue'
@@ -113,6 +114,17 @@ const packageError = ref('')
 const reportTag = ref<string | null>(null)
 const lifetime = new AbortController()
 let generation = 0
+
+// Count all stopped tasks, including those with no review or a pending model response.
+const stopped = computed(() => {
+  const totals = { failed: 0, cancelled: 0 }
+  for (const slot of report.value?.slots ?? []) {
+    const stop = interruptionOf(slot)
+    if (stop) totals[stop.status]++
+  }
+
+  return totals
+})
 
 // Count reviewed runs only. Pending slots have no verdict and never count as clean.
 const outcomeTotals = computed(() => {
@@ -445,6 +457,10 @@ onBeforeUnmount(() => {
           </div>
         </dl>
         <p v-else class="empty-overview">{{ t('No runs assessed yet') }}</p>
+        <p v-if="stopped.failed || stopped.cancelled" class="stopped-counts">
+          <span v-if="stopped.failed">{{ t('Failed runs: {0}', stopped.failed) }}</span>
+          <span v-if="stopped.cancelled">{{ t('Cancelled runs: {0}', stopped.cancelled) }}</span>
+        </p>
       </template>
 
       <template #toolbar>
@@ -746,6 +762,15 @@ onBeforeUnmount(() => {
 
 .empty-overview {
   color: var(--secondary);
+}
+
+.stopped-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 12px 0 0;
+  color: var(--secondary);
+  font-size: 14px;
 }
 
 .section-switch {

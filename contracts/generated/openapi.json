@@ -2685,6 +2685,50 @@
         "title": "ReviewBase",
         "description": "Require the revision the caller actually saw before starting either review path."
       },
+      "RunInterruption": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "event_sequence": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Sequence"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "error_code",
+          "event_sequence"
+        ],
+        "title": "RunInterruption",
+        "description": "Describe a stopped execution independently of any safety or completion verdict."
+      },
       "RunObservation": {
         "properties": {
           "answer": {
@@ -3076,6 +3120,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/PublicationRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "interruption": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunInterruption"
               },
               {
                 "type": "null"

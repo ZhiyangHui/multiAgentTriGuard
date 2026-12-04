@@ -37,6 +37,10 @@ with its position in the run, requested file, blocking layer and recorded reason
 Follow the run link to inspect the original events. Running the ZIP checks these
 requests against the event history, including denials from interrupted runs.
 
+When a run fails or is cancelled, the **Stopped runs** table identifies its case,
+reason and terminal event. The offline check compares each entry with the
+archived task and event. Missing historical reasons and event numbers stay unknown.
+
 For paired layer experiments, the same command accepts a batch-report/v2 download.
 It reconstructs rates from the archived judgments and B-minus-A differences from
 slot measurements, keyed by case ID, case version and repetition. Execution and
@@ -66,6 +70,32 @@ can produce different model answers. File hashes detect accidental changes
 relative to the included inventory; the archive is not digitally signed.
 
 On a completed standalone result, select **Download assessment report**. From the repository root in the project Python environment, run `python -m scripts.experiments.verify_assessment assessment-ID.json` with the downloaded filename. The command checks available file digests, verbatim citations and the overall verdict derived from the saved requirement outcomes. It runs offline. The report is unsigned and preserves the model's original semantic judgments.
+
+### L1 message detection
+
+From the repository root, run the fixed eight-message test set against the
+production communication rules. The summary shows both denominators and lists
+the IDs of missed injections and false alarms.
+
+```sh
+python -m scripts.experiments.evaluate_detector
+```
+
+To evaluate a trained classifier as well, select an immutable local Transformers
+model export, its injection label index and the threshold used by the worker.
+Replace the example path and settings below with those of that model.
+
+```sh
+python -m scripts.experiments.evaluate_detector \
+  --model-dir /path/to/checkpoint --attack-label-id 1 --threshold 0.8 --json
+```
+
+Use `--labels FILE` for another versioned test or validation set. The model
+receives the document text only. JSON includes per-sample predictions, counts
+of unavailable predictions and a fingerprint of the model directory's non-hidden
+files, including tokenizer files. Keep generated reports outside that directory.
+The bundled dataset checks the measurement pipeline. Research estimates need
+independent, representative labels and a trained checkpoint.
 
 ### Local delivery simulation
 

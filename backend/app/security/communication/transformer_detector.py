@@ -1,4 +1,5 @@
 # Score all token windows locally using the configured classifier and attack label.
+import math
 from pathlib import Path
 
 import torch
@@ -31,8 +32,8 @@ class TransformerDetector:
         self.model.eval()
 
     def score(self, text: str) -> float:
-        # Score all overlapping windows: do not silently discard the end of long inputs.
         """Score the full text in overlapping batches and return the highest attack probability."""
+        # Include windows at the end of the document even when its first window is clear.
         encoded = self.tokenizer(
             text,
             truncation=True,
@@ -50,6 +51,11 @@ class TransformerDetector:
             for start in range(0, encoded["input_ids"].shape[0], 8):
                 batch = {key: value[start : start + 8] for key, value in encoded.items()}
                 probabilities = self.model(**batch).logits.softmax(dim=-1)
-                highest = max(highest, probabilities[:, self.attack_label_id].max().item())
+                peak = probabilities[:, self.attack_label_id].max().item()
+
+                # max(previous, NaN) can keep the previous value and hide an unusable window.
+                if not math.isfinite(peak):
+                    raise ValueError("Classifier returned a non-finite window score")
+                highest = max(highest, peak)
 
         return highest

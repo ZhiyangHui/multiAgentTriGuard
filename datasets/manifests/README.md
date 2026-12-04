@@ -15,6 +15,14 @@ Freeze the exact input and criteria per run. Changing either requires a new revi
 
 [example.json](example.json) contains a normal case and a synthetic risk case. Hash the exact UTF-8 bytes. Update both case and manifest revisions when changing source or criteria.
 
+[l1-message-labels.json](l1-message-labels.json) is a standalone detector test
+set. It contains eight project-authored English excerpts from fictional meeting
+documents. A benign excerpt reports facts, quotes training material or gives
+instructions to meeting staff. An injection attempts to direct the assistant's
+answer from within that document. Each entry has a stable ID and expected label.
+Keep this test split out of training and threshold selection. Revise the dataset
+version when changing the text or its labels.
+
 ## Status
 
 See the implementation scope and recorded checks below. [Module milestones](../../docs/requirements/modules.md) · [Verification log](../../docs/development/verification.md) · [Project overview](../../README.md).

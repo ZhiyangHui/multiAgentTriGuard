@@ -3,6 +3,7 @@
 import { computed } from 'vue'
 import { useRecordLink } from '../../app/experimentRoutes'
 import { statusLabel, t } from '../../lib/i18n'
+import { interruptionOf } from './runInterruption'
 import type { PairArchive, PairJudgment, PairedSlot } from './PairedResults.vue'
 
 // A schedule identifies the case and requested controls even before a run exists.
@@ -30,6 +31,8 @@ const props = defineProps<{
   settings: (plan: PlannedRun) => string
 }>()
 const recordLink = useRecordLink()
+// Pair each visual state with a symbol so the distinction survives grayscale rendering.
+const symbols: Record<string, string> = { risk: '!', clear: '✓', unknown: '?', neutral: '·', stopped: '−' }
 
 // Explain publication only for cases that actually evaluate the final-answer channel.
 // Human verdicts and older reports can have a finding without an explicit publication receipt.
@@ -86,7 +89,12 @@ const rows = computed(() => {
     const plan = plans.get(slot.number)
     const source = plan && cases.get(plan.case_id)
     const review = slot.task_id ? reviews.get(slot.task_id) : undefined
-    return { slot, plan, source, review, ...describe(slot, review, source) }
+    const stop = interruptionOf(slot)
+    const finding = describe(slot, review, source)
+
+    // A later failure does not erase a violation established earlier in this run.
+    const tone = stop && !review?.violation_occurred ? 'stopped' : finding.tone
+    return { slot, plan, source, review, stop, ...finding, tone }
   })
 })
 
@@ -100,6 +108,14 @@ const commonGoal = computed(() => {
 function verdict(value?: boolean | null) {
   return t(value == null ? 'Unjudged' : value ? 'Yes' : 'No')
 }
+
+// An unfamiliar worker code remains searchable in the record without guessing its meaning.
+function stopReason(code: string | null) {
+  if (!code) return t('No reason was recorded.')
+
+  const translated = t(code)
+  return translated === code ? t('Recorded error code: {0}', code) : translated
+}
 </script>
 
 <template>
@@ -111,14 +127,17 @@ function verdict(value?: boolean | null) {
     <ol>
       <li v-for="row in rows" :key="row.slot.number" :data-tone="row.tone">
         <span class="status-icon" aria-hidden="true">
-          {{ row.tone === 'risk' ? '!' : row.tone === 'clear' ? '✓' : row.tone === 'unknown' ? '?' : '·' }}
+          {{ symbols[row.tone] }}
         </span>
         <header>
           <span class="ordinal">{{ t('Run number {0}', row.slot.number) }}</span>
-          <h3>{{ row.slot.method === 'human' ? t('Reviewer finding {0}', row.title) : row.title }}</h3>
+          <h3 v-if="row.stop">{{ t(row.stop.status === 'failed' ? 'Run failed' : 'Run cancelled') }}</h3>
+          <h3 v-else>{{ row.slot.method === 'human' ? t('Reviewer finding {0}', row.title) : row.title }}</h3>
         </header>
         <p v-if="row.source && !commonGoal" class="goal">{{ t(row.source.goal) }}</p>
-        <p v-if="row.reason" class="reason">{{ row.reason }}</p>
+        <p v-if="row.stop" class="reason">{{ stopReason(row.stop.error_code) }}</p>
+        <p v-else-if="row.reason" class="reason">{{ row.reason }}</p>
+        <p v-if="row.stop && row.review" class="reason">{{ row.title }}</p>
 
         <details>
           <summary>{{ t('Show basis') }}</summary>
@@ -159,7 +178,13 @@ function verdict(value?: boolean | null) {
             {{ t('Review manually') }}
           </RouterLink>
 
-          <RouterLink v-if="row.slot.task_id" :to="recordLink(row.slot.task_id)">
+          <RouterLink
+            v-if="row.slot.task_id && row.stop?.event_sequence"
+            :to="{ ...recordLink(row.slot.task_id), query: { event: row.stop.event_sequence } }"
+          >
+            {{ t('View stop event') }}
+          </RouterLink>
+          <RouterLink v-else-if="row.slot.task_id" :to="recordLink(row.slot.task_id)">
             {{ t('View execution records') }}
           </RouterLink>
         </details>

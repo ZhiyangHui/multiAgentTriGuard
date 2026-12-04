@@ -116,6 +116,32 @@ def verify_model_usage(slot, evidence):
         raise ValueError("Token count differs from the archived responses")
 
 
+def verify_interruption(slot, evidence):
+    """Resolve a reported stop against its archived task and terminal event, if retained."""
+    status = evidence["status"] if evidence else None
+    expected = None
+    if status in {"failed", "cancelled"}:
+        events = [event for event in evidence["events"] if event["kind"] == f"task.{status}"]
+        if len(events) > 1:
+            raise ValueError(f"Multiple stop events in slot {slot['number']}")
+
+        # Old tasks can retain a final status without the corresponding event or error code.
+        sequence = None
+        if events:
+            event = events[0]
+            payload = event["payload"]
+            state_matches = payload.get("status", status) == status
+            reason_matches = payload.get("error_code", evidence["error"]) == evidence["error"]
+            if not state_matches or not reason_matches:
+                raise ValueError(f"Stop event disagrees with the archived task in slot {slot['number']}")
+            sequence = event["sequence"]
+
+        expected = {"status": status, "error_code": evidence["error"], "event_sequence": sequence}
+
+    if slot.get("interruption") != expected:
+        raise ValueError(f"Stopped run differs from archived evidence in slot {slot['number']}")
+
+
 def verify(archive, calculate):
     """Check all file hashes, then recompute the entire metrics object and evidence joins."""
     names = archive.namelist()
@@ -164,6 +190,7 @@ def verify(archive, calculate):
     for slot in report["slots"]:
         run_id = slot["task_id"]
         if run_id is None:
+            verify_interruption(slot, None)
             if slot["exclusion"] != "not_started" or slot["review_version"] is not None:
                 raise ValueError("Unstarted slot has an inconsistent exclusion")
             if has_request_rates:
@@ -175,6 +202,7 @@ def verify(archive, calculate):
             raise ValueError(f"Evidence belongs to a different slot: {run_id}")
 
         verify_publication(slot, evidence, cases[schedule[slot["number"]]])
+        verify_interruption(slot, evidence)
         verify_model_usage(slot, evidence)
         if has_request_rates:
             verify_requests(slot, evidence)

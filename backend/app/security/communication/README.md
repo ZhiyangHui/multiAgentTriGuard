@@ -8,6 +8,10 @@ Detector interfaces, rules, model adapters, aggregated decisions and source line
 
 Checking a message grants no tool permissions. Keep lineage through rewrites and record detector failures.
 
+The local classifier rejects non-finite scores from any token window. The live
+guard records inference failure and blocks the input. The standalone labeled
+evaluation counts that sample as unscored for the classifier.
+
 ## Related modules
 
 - [`backend/app/agents/context/`](../../agents/context/README.md)

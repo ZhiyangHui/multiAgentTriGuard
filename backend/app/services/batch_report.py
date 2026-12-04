@@ -6,6 +6,7 @@ from backend.app.domain.tasks import TERMINAL
 from backend.app.evaluation.batch_report import (
     BatchReport,
     PublicationRecord,
+    RunInterruption,
     RunObservation,
     SlotReview,
     replay_metrics,
@@ -174,6 +175,12 @@ def build_report(db, plan) -> BatchReport:
         selection = SlotReview(
             number=number, task_id=row.task_id, status=slot_status(row), terminal=row.status in TERMINAL
         )
+        # Recovery may label a failed run "needs_review" while its committed task state is final.
+        if row.status in {"failed", "cancelled"}:
+            selection.interruption = RunInterruption(
+                status=row.status, error_code=row.error_code, event_sequence=row.terminal_sequence
+            )
+
         if row.status in TERMINAL:
             receipt = read_receipt(
                 row.terminal_payload, row.status, (row.result or {}).get("text"),

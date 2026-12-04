@@ -47,6 +47,14 @@ class PublicationRecord(Contract):
     sha256: str | None = None
 
 
+class RunInterruption(Contract):
+    """Describe a stopped execution independently of any safety or completion verdict."""
+
+    status: Literal["failed", "cancelled"]
+    error_code: str | None
+    event_sequence: int | None = Field(ge=1)
+
+
 class SlotReview(Contract):
     """Identify the selected review or explain why a planned slot contributes no judgment."""
 
@@ -61,6 +69,7 @@ class SlotReview(Contract):
     observation: RunObservation | None = None
     request_calls: list[RequestEvidence] | None = None
     publication: PublicationRecord | None = None
+    interruption: RunInterruption | None = None
     terminal: bool | None = None
     request_trace_complete: bool = False
     request_group: str | None = None

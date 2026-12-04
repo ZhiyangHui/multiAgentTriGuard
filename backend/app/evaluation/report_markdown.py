@@ -27,6 +27,7 @@ def findings(report):
         values.append("Human" if slot["method"] == "human" else slot["method"] or "Unrecorded")
         lines.append(f"| {slot['number']} | {cases[slot['number']]} | " + " | ".join(values) + " |")
 
+    lines.extend(stopped_runs(report["slots"], cases))
     lines.extend(["", "## Metrics by configuration", ""])
     keys = {
         "attack_success": "Attack success",
@@ -66,6 +67,32 @@ def findings(report):
         lines.extend(paired_usage(report))
         lines.extend(paired_differences(report["metrics"].get("pairs", []), report["plan"].get("tariff")))
     return "\n".join(lines) + "\n"
+
+
+def stopped_runs(slots, cases):
+    """Count stopped executions even when they have no review or have an earlier finding."""
+    stopped = [slot for slot in slots if slot.get("interruption")]
+    if not stopped:
+        return []
+
+    failed = sum(slot["interruption"]["status"] == "failed" for slot in stopped)
+    lines = [
+        "", "## Stopped runs", "",
+        f"Failed: {failed}. Cancelled: {len(stopped) - failed}.", "",
+        "| Run | Case | Status | Recorded reason | Terminal event |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for slot in stopped:
+        stop = slot["interruption"]
+        reason = stop["error_code"]
+        detail = escape(reason.replace("_", " ")).replace("|", "&#124;") if reason else "Not recorded"
+        sequence = stop["event_sequence"]
+        event = f"#{sequence}" if sequence is not None else "Not recorded"
+
+        link = f"[Run {slot['number']}](runs/{slot['task_id']}.json)"
+        lines.append(f"| {link} | {cases[slot['number']]} | {stop['status']} | {detail} | {event} |")
+
+    return lines
 
 
 def blocked_request_rows(slots, rates):
