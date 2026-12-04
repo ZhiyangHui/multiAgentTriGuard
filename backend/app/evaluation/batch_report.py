@@ -9,6 +9,7 @@ from backend.app.evaluation.batches import Preview
 from backend.app.evaluation.cases import Contract, Manifest
 from backend.app.evaluation.metrics import JudgedRun
 from backend.app.evaluation.request_metrics import RequestEvidence
+from backend.app.schemas.model_usage import ModelUsage
 
 
 class BillingUsage(Contract):
@@ -54,6 +55,7 @@ class RunObservation(Contract):
     activity: LayerActivity | None = None
     model_calls: int
     tokens: int | None
+    model_usage: ModelUsage | None = None
     duration_ms: float | None
     # Historical JSON reports may contain a duration without stating how it was measured.
     duration_source: Literal["worker_timer", "saved_summary"] | None = None
@@ -102,7 +104,7 @@ class BatchReport(Contract):
 
     format: Literal[
         "batch-report/v1", "batch-report/v2", "batch-report/v3", "batch-report/v4", "batch-report/v5",
-        "batch-report/v6",
+        "batch-report/v6", "batch-report/v7",
     ] = "batch-report/v1"
     plan_id: UUID
     fingerprint: str
@@ -116,13 +118,13 @@ class BatchReport(Contract):
     @model_validator(mode="after")
     def require_frozen_rules(self):
         """Request metrics need the original case version to label a request on offline replay."""
-        if self.format == "batch-report/v6" and not {"A", "B"}.issubset(self.plan.configs):
+        if self.format in {"batch-report/v6", "batch-report/v7"} and not {"A", "B"}.issubset(self.plan.configs):
             raise ValueError("Pair coverage requires both comparison arms")
 
         if self.format == "batch-report/v5" and self.plan.tariff is None:
             raise ValueError("Priced comparisons require a frozen tariff")
 
-        if self.format in {"batch-report/v3", "batch-report/v4", "batch-report/v5", "batch-report/v6"} and self.manifest is None:
+        if self.format in {"batch-report/v3", "batch-report/v4", "batch-report/v5", "batch-report/v6", "batch-report/v7"} and self.manifest is None:
             raise ValueError("This report version requires a frozen manifest")
         return self
 

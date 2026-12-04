@@ -1,8 +1,20 @@
 // Translate saved evidence into report labels while preserving unknown judgments.
-import { t } from '../../lib/i18n'
-import type { Task, TaskEvent } from '../../types/tasks'
+import { languageTag, t } from '../../lib/i18n'
+import type { ModelUsage, Task, TaskEvent } from '../../types/tasks'
 
 import type { EffectiveConfig } from '../../types/evaluation'
+
+// A legacy batch may have a verified total without saving receipts individually.
+export function tokenUsageLabel(usage?: ModelUsage | null, archivedTotal?: number | null) {
+  const total = usage ? usage.total_tokens : archivedTotal
+  if (total != null) return total.toLocaleString(languageTag.value)
+
+  if (usage?.known_tokens != null) {
+    return t('{0} confirmed · total unknown', usage.known_tokens.toLocaleString(languageTag.value))
+  }
+
+  return t(usage?.calls.length ? 'Total unknown' : 'Not recorded')
+}
 
 // Saved runtime measurements; checks currently originate from L1.
 export interface RunMetrics {

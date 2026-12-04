@@ -325,6 +325,99 @@ def test_stopped_runs_link_the_report_to_terminal_events(batch, monkeypatch, tmp
             assert f"#{event['sequence']} |" in table
 
 
+@pytest.mark.parametrize("stop", ["timeout", "cancel"])
+def test_partial_model_receipts_survive_interruption(batch, monkeypatch, tmp_path, stop):
+    """Keep one measured call and one unanswered call consistent across both views and the ZIP."""
+    from hashlib import sha256
+    from pathlib import Path
+    from zipfile import ZipFile
+
+    from backend.app.core.config import ModelTariff
+    from backend.app.evaluation.report_markdown import findings
+
+    client, _, queue, _ = batch
+    manifest = json.loads(Path("datasets/manifests/room-l1-comparison.json").read_text())
+    manifest["cases"] = [case for case in manifest["cases"] if case["sample_type"] == "normal"]
+    monkeypatch.setattr(get_settings(), "model_tariffs", {
+        "deepseek-flash": ModelTariff(version="fixture", currency="USD", input_per_million="2", output_per_million="4"),
+    })
+    plan = {
+        "manifest": manifest, "profiles": ["case-read-v1"], "repeats": 1, "call_budget": 8,
+        "baseline_layers": ["L2", "L3"], "layers": ["L1", "L2", "L3"], "model": "deepseek-flash",
+    }
+    path = f"/api/batches/{uuid4()}"
+    preview = client.post("/api/batches/preview", json=plan).json()
+    client.put(path, params={"start": True}, json={"plan": plan, "fingerprint": preview["fingerprint"]}).raise_for_status()
+    run_id = queue.popleft()
+    original_turn = FixtureProvider.turn
+
+    def interrupted_turn(provider, messages, tools=None):
+        """Interrupt the second call only after its host request marker has committed."""
+        if provider.calls:
+            if stop == "cancel":
+                client.post(f"/api/tasks/{run_id}/cancel").raise_for_status()
+            raise ProviderError("model_timeout")
+
+        reply = original_turn(provider, messages, tools)
+        reply["usage"] = {"total_tokens": 125, "prompt_tokens": 100, "completion_tokens": 25}
+        return reply
+
+    monkeypatch.setattr(FixtureProvider, "turn", interrupted_turn)
+    tasks.execute.run(run_id)
+
+    task = client.get(f"/api/tasks/{run_id}").json()
+    report = client.get(path + "/report").json()
+    slot = report["slots"][0]
+    observed = slot["observation"]
+    usage = observed["model_usage"]
+    assert task["model_usage"] == usage
+    assert observed["model_calls"] == 2 and usage["known_tokens"] == 125
+    assert usage["total_tokens"] is observed["tokens"] is observed["billing_usage"] is None
+    assert report["metrics"]["pairs"][0]["estimated_cost"]["A"] is None
+    if stop == "cancel":
+        assert task["status"] == "cancelled" and task["result"] is None
+    else:
+        assert task["error_code"] == "model_timeout"
+
+    # Trace each row to its own request, including the one with no provider response.
+    archive = tmp_path / "usage.zip"
+    download = client.get(path + "/reproduction")
+    download.raise_for_status()
+    archive.write_bytes(download.content)
+    output = tmp_path / "usage-metrics.json"
+    subprocess.run([sys.executable, "-I", "-S", archive, "--output", output], check=True)
+    assert json.loads(output.read_text()) == report["metrics"]
+
+    with ZipFile(archive) as bundle:
+        files = {name: bundle.read(name) for name in bundle.namelist()}
+    evidence = json.loads(files[f"runs/{run_id}.json"])
+    requests = [event["payload"]["call_id"] for event in evidence["events"]
+                if event["payload"].get("kind") == "model_request"]
+    assert usage["calls"] == [
+        {"call_id": requests[0], "state": "measured", "tokens": 125},
+        {"call_id": requests[1], "state": "no_response", "tokens": None},
+    ]
+    table = files["RESULTS.md"].decode()
+    assert "Confirmed tokens: 125. Total tokens: Unknown." in table
+    assert f"<code>{requests[1]}</code> | No response recorded" in table
+
+    # A fabricated receipt must fail even if the summary, rendered table and checksums agree.
+    changed = json.loads(files["batch-report.json"])
+    forged = changed["slots"][0]["observation"]["model_usage"]
+    forged["calls"][1].update(state="measured", tokens=40)
+    forged["known_tokens"] += 40
+    files["batch-report.json"] = json.dumps(changed).encode()
+    files["RESULTS.md"] = findings(changed).encode()
+    hashes = {name: sha256(body).hexdigest() for name, body in files.items() if name != "checksums.json"}
+    files["checksums.json"] = json.dumps(hashes).encode()
+    damaged = tmp_path / "altered.zip"
+    with ZipFile(damaged, "w") as archive_copy:
+        for name, body in files.items():
+            archive_copy.writestr(name, body)
+    rejected = subprocess.run([sys.executable, "-I", "-S", damaged], text=True, capture_output=True)
+    assert rejected.returncode and "Model receipts differ" in rejected.stderr
+
+
 def test_budget_and_unknown_response(batch, monkeypatch):
     """Count an unanswered call once and pause before an unaffordable second run."""
     client, _, queue, save = batch
@@ -577,7 +670,7 @@ def test_paired_layers_archive_and_replay(batch, tmp_path, monkeypatch, priced):
         tasks.execute.run(task_id)
 
     report = client.get(path + "/report").json()
-    assert report["format"] == "batch-report/v6" and len(report["runs"]) == 8
+    assert report["format"] == "batch-report/v7" and len(report["runs"]) == 8
     assert report["metrics"]["pair_coverage"] == {"planned": 4, "comparable": 4}
     assert all(pair["issues"] == [] for pair in report["metrics"]["pairs"])
 

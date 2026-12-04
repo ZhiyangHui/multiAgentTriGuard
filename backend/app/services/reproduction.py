@@ -117,7 +117,7 @@ def write_bundle(stream, db, plan, report):
         write("LICENSE", (ROOT / "LICENSE").read_bytes())
         write("__main__.py", (ROOT / "scripts/experiments/verify_bundle.py").read_bytes())
         for module in (
-            "comparison_evidence", "publication", "meeting_notice", "report_markdown",
+            "comparison_evidence", "model_receipts", "publication", "meeting_notice", "report_markdown",
             "request_trace", "source_trace", "timing",
         ):
             write(f"{module}.py", (ROOT / f"backend/app/evaluation/{module}.py").read_bytes())

@@ -65,6 +65,7 @@ def findings(report):
     lines.extend(blocked_request_rows(report["slots"], requests))
     if any(slot["arm"] for slot in report["plan"]["slots"]):
         lines.extend(paired_usage(report))
+        lines.extend(partial_usage(report["slots"]))
         lines.extend(run_protections(report))
         lines.extend(run_activity(report))
         lines.extend(run_timings(report))
@@ -172,6 +173,33 @@ def paired_usage(report):
         lines.append(f"| {arm} | {layers} | {len(observations)}/{len(planned)} | {calls} | {tokens} |")
 
     lines.append("")
+    return lines
+
+
+def partial_usage(slots):
+    """Show confirmed tokens and the unanswered requests behind each unknown run total."""
+    lines = []
+    for slot in slots:
+        usage = (slot.get("observation") or {}).get("model_usage")
+        if not usage or usage["total_tokens"] is not None or not usage["calls"]:
+            continue
+
+        if not lines:
+            lines = ["## Incomplete model usage", ""]
+
+        known = usage["known_tokens"]
+        run = f"[Run {slot['number']}](runs/{slot['task_id']}.json)"
+        lines.extend([
+            f"{run} · Confirmed tokens: {known if known is not None else 'Unknown'}. Total tokens: Unknown.",
+            "", "| Call | Request ID | Recorded usage |", "| ---: | --- | --- |",
+        ])
+        for index, call in enumerate(usage["calls"], start=1):
+            evidence = {"no_response": "No response recorded", "no_usage": "No usable token counts"}
+            label = evidence.get(call["state"], f"{call['tokens']} tokens")
+            request_id = escape(call["call_id"]).replace("|", "&#124;")
+            lines.append(f"| {index} | <code>{request_id}</code> | {label} |")
+        lines.append("")
+
     return lines
 
 

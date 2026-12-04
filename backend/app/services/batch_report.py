@@ -14,6 +14,7 @@ from backend.app.evaluation.batch_report import (
 from backend.app.evaluation.calculations import billing_usage
 from backend.app.evaluation.comparison_evidence import defense_denials, layer_activity
 from backend.app.evaluation.metrics import JudgedRun
+from backend.app.evaluation.model_receipts import model_receipts
 from backend.app.evaluation.publication import read_receipt
 from backend.app.evaluation.request_metrics import capture_requests
 from backend.app.evaluation.timing import execution_timing, queue_milliseconds
@@ -26,19 +27,10 @@ def read_observation(row, observed_records, *, priced=False):
     result = row.result or {}
     metrics = result.get("metrics", {})
     final_records = result.get("monitoring", {}).get("records")
-    records = final_records if isinstance(final_records, list) else []
-    responses = [
-        r["details"].get("usage", {}).get("total_tokens")
-        for r in records
-        if r["kind"] == "model_response"
-    ]
-    tokens = None
-    if (
-        row.status in {"succeeded", "blocked"}
-        and len(responses) == row.calls_started
-        and None not in responses
-    ):
-        tokens = sum(responses)
+    receipts = model_receipts(
+        observed_records, row.calls_started,
+        finished_trace=isinstance(final_records, list) and row.status in {"succeeded", "blocked"},
+    )
 
     # A missing trace differs from a recorded workflow that made no model requests.
     usage = None
@@ -58,7 +50,8 @@ def read_observation(row, observed_records, *, priced=False):
         model_calls=row.calls_started,
         duration_ms=duration_ms,
         duration_source=source,
-        tokens=tokens,
+        tokens=receipts["total_tokens"] if receipts else None,
+        model_usage=receipts,
         billing_usage=usage,
         queue_ms=queue_milliseconds(row.created_at, row.started),
     )
@@ -147,7 +140,8 @@ def build_report(db, plan) -> BatchReport:
                 Event.kind == "monitor.record",
                 or_(
                     Event.payload["kind"].as_string().in_(
-                        ["tool_request", "message_check", "authorization", "tool_execution", "boundary_probe"]
+                        ["tool_request", "message_check", "authorization", "tool_execution", "boundary_probe",
+                         "model_request", "model_response"]
                     ),
                     Event.payload["decision"].as_string() == "denied",
                 ),
@@ -220,7 +214,7 @@ def build_report(db, plan) -> BatchReport:
         selections.append(selection)
 
     report = BatchReport(
-        format="batch-report/v6" if paired else "batch-report/v4",
+        format="batch-report/v7" if paired else "batch-report/v4",
         manifest=plan.manifest,
         plan_id=plan.id,
         fingerprint=plan.fingerprint,

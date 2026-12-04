@@ -223,3 +223,15 @@ different container images exclude the entire pair from overhead differences.
 The JSON and offline replay count comparable pairs against the frozen plan.
 The results table identifies the arm responsible for each exclusion when known.
 Reports through v5 retain their original replay format.
+
+## Model receipts after an interruption
+
+V7 paired reports and terminal task details carry the same per-request usage.
+The host call ID survives a provider timeout. A missing response and a response
+without usable counters are separate outcomes. Confirmed tokens include only
+matched receipts. A final total requires a complete successful or blocked run.
+A subtotal never supplies a missing price, token delta or final charge.
+
+The partial-usage table in RESULTS.md lists the request IDs. The ZIP verifier
+rebuilds the rows from the archived events. Earlier report versions retain
+their original totals and replay rules.

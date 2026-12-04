@@ -369,10 +369,11 @@ def replay_metrics(report):
         "batch-report/v4",
         "batch-report/v5",
         "batch-report/v6",
+        "batch-report/v7",
     }:
         raise ValueError("Unsupported batch format")
 
-    explain_pairs = report["format"] == "batch-report/v6"
+    explain_pairs = report["format"] in {"batch-report/v6", "batch-report/v7"}
     with_members = explain_pairs or report["format"] in {"batch-report/v4", "batch-report/v5"}
     metrics = summarize(report["runs"], include_members=with_members)
     # Keep the aggregate contract identical to standalone review reports. Evidence is

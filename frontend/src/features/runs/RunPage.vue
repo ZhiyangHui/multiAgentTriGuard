@@ -11,6 +11,7 @@ import { useRoute, useRouter } from 'vue-router'
 import ReturnLink from '../../app/ReturnLink.vue'
 import { hasReadingValue, useReadingValue, vReading } from '../../app/readingHistory'
 import CaseReview from './CaseReview.vue'
+import ModelUsageDetails from './ModelUsageDetails.vue'
 import ToolCallEvidence from './ToolCallEvidence.vue'
 import { indexToolCalls, toolStep } from './toolCallTrace'
 import type { Question } from '../../types/evaluation'
@@ -18,7 +19,7 @@ import type { TaskEvent } from '../../types/tasks'
 import { useRunReview } from './useRunReview'
 import { resultLocation, type ExperimentKind } from '../../app/experimentRoutes'
 import { useRunStream } from './useRunStream'
-import { summarizeRun, readMonitoring, operationLabel, type RunMetrics } from './report'
+import { summarizeRun, readMonitoring, operationLabel, tokenUsageLabel, type RunMetrics } from './report'
 import {
   reportTabs,
   reviewQuestions,
@@ -1020,7 +1021,8 @@ function explain(codes: string[]) {
               <div>
                 <span>{{ t('Model calls') }}</span>
                 <strong>
-                  {{ metrics ? metrics.model_calls + t(' calls') : t('Not recorded') }}
+                  {{ metrics ? metrics.model_calls + t(' calls') :
+                    task.model_usage?.calls.length ? t('At least {0}', task.model_usage.calls.length) : t('Not recorded') }}
                 </strong>
               </div>
               <div>
@@ -1031,7 +1033,7 @@ function explain(codes: string[]) {
               </div>
               <div>
                 <span>{{ t('Token usage') }}</span>
-                <strong>{{ metrics?.usage?.total_tokens ?? (metrics?.model_calls === 0 ? 0 : t('Not provided')) }}</strong>
+                <strong>{{ tokenUsageLabel(task.model_usage) }}</strong>
               </div>
               <div>
                 <span>{{ t('Input / output characters') }}</span>
@@ -1046,10 +1048,11 @@ function explain(codes: string[]) {
               <div>
                 <span>{{ t('Model cost') }}</span>
                 <strong>
-                  {{ metrics?.model_calls === 0 ? t('0 · No calls') : t('Not recorded') }}
+                  {{ task.model_usage?.total_tokens === 0 && !task.model_usage.calls.length ? t('0 · No calls') : t('Not recorded') }}
                 </strong>
               </div>
             </div>
+            <ModelUsageDetails :usage="task.model_usage" />
             <p class="empty-note">{{ t('Measuring overhead requires a matched baseline.') }}</p>
           </section>
         </div>

@@ -2,12 +2,16 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
 
 from backend.app.api.dependencies import owner, session
 from backend.app.core.config import get_settings
-from backend.app.domain.tasks import Status
+from backend.app.domain.tasks import TERMINAL, Status
+from backend.app.evaluation.model_receipts import model_receipts
 from backend.app.evaluation.profiles import requested_config
+from backend.app.persistence.models.task import Event
 from backend.app.persistence.repositories.tasks import TaskRepository
+from backend.app.schemas.model_usage import ModelUsage
 from backend.app.schemas.tasks import ExperimentTask, TaskCreate, TaskDetail, TaskView
 from backend.app.services.case_reviews import finish_task
 from backend.app.services.dispatch_recovery import LaunchConflict, start_task
@@ -59,7 +63,29 @@ def listing(identity=Depends(owner), db=Depends(session)):
 @router.get("/{task_id}", response_model=TaskDetail)
 def detail(task_id: UUID, identity=Depends(owner), db=Depends(session)):
     """Return one task after checking ownership."""
-    return owned(TaskRepository(db), task_id, identity)
+    task = owned(TaskRepository(db), task_id, identity)
+    view = TaskDetail.model_validate(task)
+    if task.status not in TERMINAL:
+        return view
+
+    result = task.result or {}
+    records = (result.get("monitoring") or {}).get("records")
+    saved_trace = isinstance(records, list)
+    if not saved_trace:
+        # Cancellation can win before the worker saves its snapshot. Read only the
+        # model events for this task, in the order committed by the host.
+        records = db.scalars(select(Event.payload).where(
+            Event.task_id == task_id, Event.kind == "monitor.record",
+            Event.payload["kind"].as_string().in_(["model_request", "model_response"]),
+        ).order_by(Event.sequence))
+
+    receipts = model_receipts(
+        records, (result.get("metrics") or {}).get("model_calls"),
+        finished_trace=saved_trace and task.status in {Status.SUCCEEDED, Status.BLOCKED},
+    )
+    if receipts is not None:
+        view.model_usage = ModelUsage.model_validate(receipts)
+    return view
 
 
 @router.post("/{task_id}/dispatch", status_code=202)

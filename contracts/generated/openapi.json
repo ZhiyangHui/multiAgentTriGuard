@@ -1395,7 +1395,8 @@
               "batch-report/v3",
               "batch-report/v4",
               "batch-report/v5",
-              "batch-report/v6"
+              "batch-report/v6",
+              "batch-report/v7"
             ],
             "title": "Format",
             "default": "batch-report/v1"
@@ -1547,6 +1548,44 @@
         ],
         "title": "BillingUsage",
         "description": "Input and output totals from matched receipts, including the observed cache split."
+      },
+      "CallReceipt": {
+        "properties": {
+          "call_id": {
+            "type": "string",
+            "title": "Call Id"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "measured",
+              "no_response",
+              "no_usage"
+            ],
+            "title": "State"
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "call_id",
+          "state",
+          "tokens"
+        ],
+        "title": "CallReceipt",
+        "description": "Link the host's request ID to the usage the provider returned for that call."
       },
       "Case": {
         "properties": {
@@ -2225,6 +2264,50 @@
         ],
         "title": "ModelTariff",
         "description": "Account-specific rates in one currency per million tokens for a selected model."
+      },
+      "ModelUsage": {
+        "properties": {
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/CallReceipt"
+            },
+            "type": "array",
+            "title": "Calls"
+          },
+          "known_tokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Known Tokens"
+          },
+          "total_tokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Tokens"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "calls",
+          "known_tokens",
+          "total_tokens"
+        ],
+        "title": "ModelUsage",
+        "description": "Separate evidence for individual requests from the final token total for the run."
       },
       "OutputRule": {
         "properties": {
@@ -2911,6 +2994,16 @@
             ],
             "title": "Tokens"
           },
+          "model_usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "duration_ms": {
             "anyOf": [
               {
@@ -3489,6 +3582,16 @@
           "document": {
             "type": "string",
             "title": "Document"
+          },
+          "model_usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",

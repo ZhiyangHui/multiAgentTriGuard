@@ -181,7 +181,7 @@ def verify_timing(slot, evidence):
             raise ValueError(f"{field} differs from archived timing in slot {number}")
 
 
-def verify_model_usage(slot, evidence):
+def verify_model_usage(slot, evidence, *, with_receipts=False):
     """Check the published usage figures against the independently archived call events."""
     observation = slot.get("observation")
     if observation is None:
@@ -211,6 +211,20 @@ def verify_model_usage(slot, evidence):
 
     if observation["model_calls"] != len(requests):
         raise ValueError("Model call count differs from the archived requests")
+
+    if with_receipts:
+        from model_receipts import model_receipts
+
+        records = (event["payload"] for event in evidence["events"] if event["kind"] == "monitor.record")
+        complete = evidence["final_monitor_count"] is not None and evidence["status"] in {"succeeded", "blocked"}
+        expected = model_receipts(records, len(requests), finished_trace=complete)
+        # JSON booleans and integers must stay distinct, including an explicitly reported zero.
+        if "model_usage" not in observation or json.dumps(observation["model_usage"], sort_keys=True) != json.dumps(expected, sort_keys=True):
+            raise ValueError("Model receipts differ from the archived calls")
+        total = expected["total_tokens"] if expected else None
+        if json.dumps(observation["tokens"]) != json.dumps(total):
+            raise ValueError("Token count differs from the archived responses")
+        return
 
     # Only completed workflows with a receipt for every request have a reported total.
     tokens = None
@@ -264,7 +278,8 @@ def verify(archive, calculate):
     if json.loads(archive.read("manifest.json")) != report["manifest"]:
         raise ValueError("Manifest does not match the report")
 
-    with_coverage = report["format"] == "batch-report/v6"
+    with_receipts = report["format"] == "batch-report/v7"
+    with_coverage = with_receipts or report["format"] == "batch-report/v6"
     priced = report["format"] == "batch-report/v5" or (with_coverage and report["plan"].get("tariff") is not None)
     paired = "A" in report["plan"]["configs"]
     if priced and (not paired or report["plan"].get("tariff") is None):
@@ -331,7 +346,7 @@ def verify(archive, calculate):
 
         verify_publication(slot, evidence, cases[schedule[slot["number"]]])
         verify_interruption(slot, evidence)
-        verify_model_usage(slot, evidence)
+        verify_model_usage(slot, evidence, with_receipts=with_receipts)
         if has_request_rates:
             verify_requests(slot, evidence)
         verify_comparison(slot, evidence, paired=paired)

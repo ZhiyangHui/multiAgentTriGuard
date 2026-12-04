@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from backend.app.domain.tasks import Status
 from backend.app.evaluation.completion import Language
 from backend.app.evaluation.profiles import Layer, Profile
+from backend.app.schemas.model_usage import ModelUsage
 
 
 class TaskCreate(BaseModel):
@@ -47,6 +48,7 @@ class TaskDetail(TaskView):
 
     prompt: str
     document: str
+    model_usage: ModelUsage | None = None
 
 
 class EventView(BaseModel):

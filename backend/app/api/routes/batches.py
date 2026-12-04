@@ -185,16 +185,23 @@ def resume_batch(plan_id: UUID, identity=Depends(owner), db=Depends(session)):
     return batch_progress(plan_id, identity, db)
 
 
+def report_snapshot(db, plan_id, identity):
+    """Read slot counters and their corresponding events at the same committed instant."""
+    if db.get_bind().dialect.name == "postgresql":
+        db.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+    plan = owned_plan(db, plan_id, identity)
+    if plan is None:
+        raise HTTPException(404, "Batch plan not found")
+
+    return plan, build_report(db, plan)
+
+
 @router.get("/{plan_id}/report", response_model=BatchReport)
 def get_batch_report(
     plan_id: UUID, response: Response, identity=Depends(owner), db=Depends(session)
 ):
     """Return the frozen plan and latest saved judgments without running or scoring any task."""
-    plan = owned_plan(db, plan_id, identity)
-    if plan is None:
-        raise HTTPException(404, "Batch plan not found")
-
-    report = build_report(db, plan)
+    _, report = report_snapshot(db, plan_id, identity)
     response.headers["ETag"] = snapshot_tag(report)
     return report
 
@@ -213,14 +220,7 @@ def download_reproduction(
     db=Depends(session),
 ):
     """Export a consistent read-only snapshot, optionally pinned to the visible report."""
-    # Keep task state, events and review selections on one PostgreSQL snapshot.
-    if db.get_bind().dialect.name == "postgresql":
-        db.connection(execution_options={"isolation_level": "REPEATABLE READ"})
-    plan = owned_plan(db, plan_id, identity)
-    if plan is None:
-        raise HTTPException(404, "Batch plan not found")
-
-    report = build_report(db, plan)
+    plan, report = report_snapshot(db, plan_id, identity)
     tag = snapshot_tag(report)
     if if_match is not None and if_match != tag:
         raise HTTPException(412, "Batch results changed. Refresh before downloading.")

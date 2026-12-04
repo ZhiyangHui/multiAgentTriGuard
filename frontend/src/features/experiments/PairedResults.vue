@@ -1,6 +1,7 @@
 <!-- Compare matched executions using the same observations and deltas as the offline report. -->
 <script lang="ts">
 import type { LayerActivity, PublicationRecord } from '../../types/evaluation'
+import type { ModelUsage } from '../../types/tasks'
 import type { RunInterruption } from './runInterruption'
 
 // Case text stays verbatim so the reader can check the model's answer against the source.
@@ -38,6 +39,7 @@ export interface PairedSlot {
     activity?: LayerActivity | null
     model_calls: number
     tokens: number | null
+    model_usage?: ModelUsage | null
     duration_ms: number | null
     duration_source?: 'worker_timer' | 'saved_summary' | null
     queue_ms: number | null
@@ -96,6 +98,8 @@ export interface PairMeasurements {
 <script setup lang="ts">
 import { hasReadingValue, vReading } from '../../app/readingHistory'
 import LayerActivityTable from './LayerActivityTable.vue'
+import { tokenUsageLabel } from '../runs/report'
+import ModelUsageDetails from '../runs/ModelUsageDetails.vue'
 import PublicationEvidence from '../runs/PublicationEvidence.vue'
 import { batchViews, positivePosition, useRecordLink } from '../../app/experimentRoutes'
 import { computed, nextTick, onMounted, ref } from 'vue'
@@ -441,7 +445,9 @@ function amount(value: number | null | undefined, signed = false) {
                 >
                   <dt>{{ t(label) }}</dt>
                   <dd>
-                    {{ amount(slot.observation[field]) }}
+                    {{ field === 'tokens'
+                      ? tokenUsageLabel(slot.observation.model_usage, slot.observation.tokens)
+                      : amount(slot.observation[field]) }}
                     <small
                       v-if="field === 'duration_ms' && slot.observation.duration_ms != null
                         && slot.observation.duration_source !== 'worker_timer'"
@@ -455,6 +461,8 @@ function amount(value: number | null | undefined, signed = false) {
                   <dd>{{ money(pair.estimated_cost?.[arm]) }}</dd>
                 </template>
               </dl>
+
+              <ModelUsageDetails :usage="slot.observation.model_usage" />
             </template>
           </template>
         </section>

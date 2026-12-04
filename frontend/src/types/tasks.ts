@@ -4,6 +4,7 @@
 export interface Task {
   prompt?: string
   document?: string
+  model_usage?: ModelUsage | null
 
   id: string
   title: string
@@ -21,4 +22,18 @@ export interface TaskEvent {
   kind: string
   payload: Record<string, unknown>
   created_at: string
+}
+
+// A request keeps its host-assigned ID even when the provider never returns a response.
+export interface ModelCallReceipt {
+  call_id: string
+  state: 'measured' | 'no_response' | 'no_usage'
+  tokens: number | null
+}
+
+// A subtotal covers identified receipts. A total requires complete evidence for the run.
+export interface ModelUsage {
+  known_tokens: number | null
+  total_tokens: number | null
+  calls: ModelCallReceipt[]
 }

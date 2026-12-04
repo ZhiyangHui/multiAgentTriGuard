@@ -52,3 +52,7 @@ from one run by the host-assigned call ID. Each numbered link opens the original
 event. A partial snapshot can establish permission or dispatch while leaving
 execution unknown. A check that withholds returned content leaves a recorded
 successful execution intact.
+
+Under **Measured run data**, an incomplete token count shows only confirmed
+usage. Expand **View usage by model call** for the request IDs and missing
+receipts. Case comparison uses the same labels and receipt component.

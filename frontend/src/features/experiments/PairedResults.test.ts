@@ -263,3 +263,29 @@ it.each(['Simplified Chinese', 'Traditional Chinese', 'English'] as const)(
     expect(complete).not.toContain('class="pair-link"')
   },
 )
+
+// An interrupted run keeps the same receipt explanation when switching interface language.
+it.each(['Simplified Chinese', 'Traditional Chinese', 'English'] as const)(
+  'labels a confirmed subtotal and distinguishes two kinds of missing usage in %s', async language => {
+    locale.value = language
+    const observation: NonNullable<PairedSlot['observation']> = {
+      answer: null, model_calls: 3, tokens: null, queue_ms: null, duration_ms: null, denials: [],
+      model_usage: {
+        known_tokens: 125, total_tokens: null, calls: [
+          { call_id: 'first', state: 'measured', tokens: 125 },
+          { call_id: 'second', state: 'no_usage', tokens: null },
+          { call_id: 'third', state: 'no_response', tokens: null },
+        ],
+      },
+    }
+    const slot: PairedSlot = { number: 1, task_id: 'interrupted', status: 'failed', observation }
+
+    const html = await renderPair(undefined, [slot])
+    expect(html).toContain(t('{0} confirmed · total unknown', 125))
+    expect(html).toContain(t('View usage by model call'))
+    expect(html).toContain(t('Response did not provide usable token counts'))
+    expect(html).toContain(t('No response recorded'))
+    expect(html).toContain('<code')
+    expect(html).toContain('>third</code>')
+  },
+)
