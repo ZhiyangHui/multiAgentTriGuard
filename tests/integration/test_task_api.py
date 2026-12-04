@@ -72,6 +72,7 @@ def test_event_backlog_drains_before_waiting_for_live_work(harness, monkeypatch)
     sequences = [int(line[4:]) for line in response.text.splitlines() if line.startswith("id: ")]
 
     assert response.status_code == 200
+    assert client.get(f"/api/tasks/{task_id}").json()["event_sequence"] == sequences[-1]
     assert sequences == list(range(4, last_observation + 2))
     wait.assert_awaited_once()
 
@@ -150,7 +151,9 @@ def test_detail_preserves_inputs_without_expanding_list(harness):
 
     assert detail["prompt"] == payload["prompt"]
     assert detail["document"] == payload["document"]
-    assert "document" not in client.get("/api/tasks").json()[0]
+    assert detail["event_sequence"] == 2  # The queue entry and the frozen configuration.
+    listed = client.get("/api/tasks").json()[0]
+    assert "document" not in listed and "event_sequence" not in listed
 
 
 def test_missing_model_key_and_frozen_selection(harness, monkeypatch):

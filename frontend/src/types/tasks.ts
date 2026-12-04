@@ -11,6 +11,8 @@ export interface IsolationFailure {
 export interface Task {
   prompt?: string
   document?: string
+  // Only the task detail response carries the end of its committed event history.
+  event_sequence?: number
   model_usage?: ModelUsage | null
   isolation_failures?: IsolationFailure[]
 

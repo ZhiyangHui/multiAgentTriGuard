@@ -3624,6 +3624,12 @@
             "type": "string",
             "title": "Document"
           },
+          "event_sequence": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Event Sequence",
+            "description": "Latest event sequence committed for this task."
+          },
           "model_usage": {
             "anyOf": [
               {
@@ -3652,7 +3658,8 @@
           "result",
           "error_code",
           "prompt",
-          "document"
+          "document",
+          "event_sequence"
         ],
         "title": "TaskDetail",
         "description": "Expose persisted inputs for one experiment without expanding task list responses."

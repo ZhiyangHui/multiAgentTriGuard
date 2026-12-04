@@ -68,6 +68,12 @@ const section = useReadingValue<string>('record-tab', 'evidence')
 const inProgress = computed(() => ['queued', 'running'].includes(task.value?.status ?? ''))
 const { dossier, reviewError, refreshReview } = useRunReview(task)
 
+// Refresh the saved assessment even when the run kept the same terminal status.
+function refresh() {
+  void load()
+  if (task.value) void refreshReview()
+}
+
 // Highlight only published facts verified against this specific read. Keep every source character.
 function passageParts(text: string, read: number) {
   const citations = dossier.value?.source_trace?.citations ?? []
@@ -268,8 +274,8 @@ function explain(codes: string[]) {
 
       <div v-if="!manualReview" class="header-actions">
         <el-button
-          :disabled="!task"
-          @click="load"
+          :disabled="!task && !error"
+          @click="refresh"
         >
           {{ t('Refresh') }}
         </el-button>

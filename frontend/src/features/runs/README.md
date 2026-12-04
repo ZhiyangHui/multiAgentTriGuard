@@ -56,3 +56,10 @@ successful execution intact.
 Under **Measured run data**, an incomplete token count shows only confirmed
 usage. Expand **View usage by model call** for the request IDs and missing
 receipts. Case comparison uses the same labels and receipt component.
+
+An execution record compares its last received sequence with the latest one
+saved in the task detail. A short response resumes at the last complete event,
+including when the task has ended but a later cleanup event is still missing.
+After three consecutive attempts with no progress, the page keeps the evidence
+already on screen and offers **Refresh**. An in-page refresh resumes the same
+run. A full browser reload rebuilds the timeline from durable server records.

@@ -127,3 +127,144 @@ it('cancels a pending review when the viewer leaves the page', async () => {
   expect(signal?.aborted).toBe(true)
   expect(run.dossier.value).toBeUndefined()
 })
+
+// Give each simulated response the same committed sequence exposed by the task detail endpoint.
+function savedTask(status: string, sequence: number) {
+  return { ...snapshot(status, null), event_sequence: sequence }
+}
+
+// Record only the lifecycle or observation data needed by the timeline.
+function observation(sequence: number, kind = 'monitor.record', status?: string) {
+  return { sequence, kind, created_at: '', payload: status ? { status } : {} }
+}
+
+it('continues a live run after a clean disconnect and reads its final answer', async () => {
+  vi.useFakeTimers()
+  const completed = { ...savedTask('succeeded', 4), result: { text: 'Room 402' } }
+  vi.mocked(request)
+    .mockResolvedValueOnce(savedTask('running', 2))
+    .mockResolvedValueOnce(savedTask('running', 2))
+    .mockResolvedValueOnce(completed)
+  vi.mocked(streamEvents)
+    .mockImplementationOnce(async (_id, _after, _signal, receive) => {
+      receive(observation(1, 'task.queued', 'queued'))
+      receive(observation(2))
+    })
+    .mockImplementationOnce(async (_id, _after, _signal, receive) => {
+      receive(observation(2))
+      receive(observation(3))
+      receive(observation(4, 'task.succeeded', 'succeeded'))
+    })
+
+  const run = scope.run(() => useRunStream('record'))!
+  await vi.advanceTimersByTimeAsync(2500)
+
+  expect(vi.mocked(streamEvents).mock.calls.map(call => call[1])).toEqual([0, 2])
+  expect(run.events.value.map(event => event.sequence)).toEqual([1, 2, 3, 4])
+  expect(run.task.value?.result?.text).toBe('Room 402')
+  expect(run.error.value).toBe('')
+})
+
+it('finishes a truncated terminal replay, including evidence recorded after cancellation', async () => {
+  vi.useFakeTimers()
+  vi.mocked(request).mockResolvedValue(savedTask('cancelled', 3))
+  vi.mocked(streamEvents)
+    .mockImplementationOnce(async (_id, _after, _signal, receive) => {
+      receive(observation(1, 'task.running', 'running'))
+      receive(observation(2, 'task.cancelled', 'cancelled'))
+    })
+    .mockImplementationOnce(async (_id, _after, _signal, receive) => {
+      receive(observation(3, 'isolation.failure'))
+    })
+
+  const run = scope.run(() => useRunStream('record'))!
+  await vi.advanceTimersByTimeAsync(2500)
+
+  expect(run.task.value?.status).toBe('cancelled')
+  expect(run.events.value.map(event => event.kind)).toEqual(['task.running', 'task.cancelled', 'isolation.failure'])
+  expect(vi.mocked(streamEvents).mock.calls.map(call => call[1])).toEqual([0, 2])
+  expect(request).toHaveBeenCalledTimes(1)
+})
+
+it('keeps confirmed events through an outage and resumes at the same cursor on refresh', async () => {
+  vi.useFakeTimers()
+  vi.mocked(request).mockResolvedValue(savedTask('failed', 2))
+  vi.mocked(streamEvents).mockImplementationOnce(async (_id, _after, _signal, receive) => {
+    receive(observation(1))
+    throw new Error('lost connection')
+  }).mockResolvedValue(undefined)
+
+  const run = scope.run(() => useRunStream('record'))!
+  await vi.advanceTimersByTimeAsync(10000)
+  expect(run.error.value).not.toBe('')
+  expect(run.events.value.map(event => event.sequence)).toEqual([1])
+
+  vi.mocked(streamEvents).mockImplementationOnce(async (_id, _after, _signal, receive) => {
+    receive(observation(2, 'task.failed', 'failed'))
+  })
+  await run.load()
+
+  expect(vi.mocked(streamEvents).mock.lastCall?.[1]).toBe(1)
+  expect(run.events.value.map(event => event.sequence)).toEqual([1, 2])
+  expect(run.error.value).toBe('')
+})
+
+it('continues past three short connections when each delivers new evidence', async () => {
+  vi.useFakeTimers()
+  vi.mocked(request).mockResolvedValue(savedTask('failed', 5))
+  vi.mocked(streamEvents).mockImplementation(async (_id, after, _signal, receive) => {
+    receive(observation(after + 1))
+  })
+
+  const run = scope.run(() => useRunStream('record'))!
+  await vi.advanceTimersByTimeAsync(6000)
+
+  expect(vi.mocked(streamEvents).mock.calls.map(call => call[1])).toEqual([0, 1, 2, 3, 4])
+  expect(run.events.value.map(event => event.sequence)).toEqual([1, 2, 3, 4, 5])
+  expect(run.error.value).toBe('')
+})
+
+it('ignores a queued event replayed against a running snapshot', async () => {
+  vi.mocked(request).mockResolvedValue(savedTask('running', 2))
+  let finish!: () => void
+  vi.mocked(streamEvents).mockImplementation((_id, _after, _signal, receive) => new Promise(resolve => {
+    receive(observation(1, 'task.queued', 'queued'))
+    finish = resolve
+  }))
+
+  const run = scope.run(() => useRunStream('record'))!
+  await flushPromises()
+  expect(run.task.value?.status).toBe('running')
+
+  // Navigating away while the connection closes must suppress every subsequent read.
+  scope.stop()
+  finish()
+  await flushPromises()
+  expect(request).toHaveBeenCalledTimes(1)
+})
+
+it('discards late frames from a superseded refresh of the same run', async () => {
+  vi.mocked(request).mockResolvedValue(savedTask('failed', 3))
+  let deliverStale!: () => void
+  vi.mocked(streamEvents)
+    .mockImplementationOnce((_id, _after, _signal, receive) => new Promise(resolve => {
+      receive(observation(1))
+      deliverStale = () => {
+        receive(observation(3, 'obsolete.frame'))
+        resolve()
+      }
+    }))
+    .mockImplementationOnce(async (_id, _after, _signal, receive) => {
+      receive(observation(2))
+      receive(observation(3, 'task.failed', 'failed'))
+    })
+
+  const run = scope.run(() => useRunStream('record'))!
+  await flushPromises()
+  await run.load()
+  deliverStale()
+  await flushPromises()
+
+  expect(vi.mocked(streamEvents).mock.calls.map(call => call[1])).toEqual([0, 1])
+  expect(run.events.value.map(event => event.kind)).toEqual(['monitor.record', 'monitor.record', 'task.failed'])
+})

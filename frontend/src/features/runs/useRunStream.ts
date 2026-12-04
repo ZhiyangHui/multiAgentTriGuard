@@ -7,8 +7,22 @@ import { t } from '../../lib/i18n'
 import type { Task, TaskEvent } from '../../types/tasks'
 import { savedMonitoring } from './report'
 
+// Both result views follow live events. Only the record view always needs the full timeline.
+type RunView = 'summary' | 'record'
+
+const terminalStatuses = new Set(['succeeded', 'blocked', 'failed', 'cancelled'])
+
+// A closed HTTP response can mean either a finished replay or an interrupted connection.
+function historyComplete(view: RunView, snapshot: Task, cursor: number, cleanEnd = false) {
+  if (!terminalStatuses.has(snapshot.status)) return false
+  if (view === 'summary' && savedMonitoring(snapshot)) return true
+
+  // Older servers did not expose the latest sequence; they closed the stream at the end of history.
+  return snapshot.event_sequence === undefined ? cleanEnd : cursor >= snapshot.event_sequence
+}
+
 // Each mounted report owns one connection. Navigating or refreshing cancels its predecessor.
-export function useRunStream(view: 'summary' | 'record') {
+export function useRunStream(view: RunView) {
   const route = useRoute()
   const router = useRouter()
   const task = ref<Task | null>(null)
@@ -27,13 +41,17 @@ export function useRunStream(view: 'summary' | 'record') {
     controller = connection
 
     const id = String(route.params.id)
-    task.value = null
-    events.value = []
+    if (task.value?.id !== id) {
+      task.value = null
+      events.value = []
+    }
+
     dispatchFailed.value = route.query.dispatch === 'failed'
     error.value = dispatchFailed.value ? t('Dispatch failed. The task was saved and can be retried.') : ''
 
-    // Remember the last accepted sequence across reconnects within this run.
-    let cursor = 0
+    // Only reuse a cursor when this mounted view still holds the corresponding evidence.
+    // A new tab or hard refresh reconstructs the timeline from the server.
+    let cursor = events.value.at(-1)?.sequence ?? 0
 
     // Accept each sequence once, including when the server replays the last event after reconnect.
     function acceptEvent(event: TaskEvent) {
@@ -44,53 +62,58 @@ export function useRunStream(view: 'summary' | 'record') {
       cursor = event.sequence
       events.value.push(event)
 
-      // Historical running events must not overwrite the terminal snapshot we just fetched.
-      const currentTask = task.value
-      const nextStatus = event.payload.status
-      if (
-        currentTask &&
-        ['queued', 'running'].includes(currentTask.status) &&
-        typeof nextStatus === 'string'
-      ) {
-        task.value = { ...currentTask, status: nextStatus }
+      // Older queued events can arrive after the initial snapshot already says running.
+      // Only host lifecycle transitions can advance the status during replay.
+      const current = task.value
+      const status = event.payload.status
+      if (!current || terminalStatuses.has(current.status) || typeof status !== 'string') return
+      if (event.kind !== `task.${status}`) return
+
+      if (status === 'running' || terminalStatuses.has(status)) {
+        task.value = { ...current, status }
       }
     }
 
+    // Keep the last server snapshot separate from the status inferred from a live event.
+    // A terminal event alone does not carry the answer, usage or later diagnostic records.
+    async function readSnapshot() {
+      const latest = await request<Task>(`/tasks/${id}`, { signal: connection.signal })
+      if (!connection.signal.aborted) task.value = latest
+      return latest
+    }
+
     try {
-      const initial = await request<Task>(`/tasks/${id}`, { signal: connection.signal })
-      if (connection.signal.aborted) {
-        return
-      }
-      task.value = initial
+      let snapshot = await readSnapshot()
+      let stalledAttempts = 0
 
-      // A terminal task stores its answer and monitoring in the same committed transition.
-      // The record view always needs the timeline. Older summaries rebuild monitoring from events.
-      const alreadyFinished = ['succeeded', 'blocked', 'failed', 'cancelled'].includes(initial.status)
-      if (view === 'summary' && alreadyFinished && savedMonitoring(initial)) return
+      while (!connection.signal.aborted && !historyComplete(view, snapshot, cursor)) {
+        const previousCursor = cursor
+        let cleanEnd = false
 
-      const maxAttempts = 3
-      for (let attempt = 1; attempt <= maxAttempts && !connection.signal.aborted; attempt++) {
         try {
           await streamEvents(id, cursor, connection.signal, acceptEvent)
-
-          if (connection.signal.aborted || alreadyFinished) return
-
-          // Runs that finished while the stream was open still need the final answer and metrics.
-          const latest = await request<Task>(`/tasks/${id}`, { signal: connection.signal })
-          if (!connection.signal.aborted) {
-            task.value = latest
-          }
-          return
-        } catch (e) {
-          if (connection.signal.aborted) {
-            return
-          }
-          if (attempt === maxAttempts) {
-            throw e
-          }
-
-          await new Promise((resolve) => setTimeout(resolve, 1000))
+          cleanEnd = true
+        } catch {
+          // A truncated frame or network failure leaves the last complete event available for retry.
         }
+        if (connection.signal.aborted) return
+
+        if (!terminalStatuses.has(snapshot.status)) {
+          // The run may have finished while the connection was down.
+          try {
+            snapshot = await readSnapshot()
+          } catch {
+            // Keep the confirmed snapshot and retry within the same interruption budget.
+          }
+        }
+        if (connection.signal.aborted || historyComplete(view, snapshot, cursor, cleanEnd)) return
+
+        // Long histories may need several connections. Count only consecutive attempts
+        // that delivered nothing new, including clean disconnects and duplicate frames.
+        stalledAttempts = cursor > previousCursor ? 0 : stalledAttempts + 1
+        if (stalledAttempts >= 3) throw new Error(t('Live updates were interrupted. Refresh to continue.'))
+
+        await new Promise(resolve => setTimeout(resolve, 1000))
       }
     } catch (e) {
       if (!connection.signal.aborted) {

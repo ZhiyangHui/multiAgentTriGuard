@@ -14,7 +14,16 @@ export function parseFrame(frame: string): TaskEvent | null {
     return null
   }
 
-  return JSON.parse(data) as TaskEvent
+  // A malformed cursor must never advance the next request beyond confirmed evidence.
+  const event = JSON.parse(data) as TaskEvent
+  if (
+    !Number.isSafeInteger(event?.sequence) || event.sequence < 1 ||
+    typeof event.kind !== 'string' || !event.payload || typeof event.payload !== 'object'
+  ) {
+    throw new Error(t('Live updates were interrupted. Refresh to continue.'))
+  }
+
+  return event
 }
 
 // Read task events after a sequence; the caller controls cancellation and reconnection.
@@ -51,9 +60,17 @@ export async function streamEvents(
       }
 
       if (done) {
+        // An incomplete data frame is unacknowledged, even when the HTTP body ended cleanly.
+        if (buffer.split(/\r?\n/).some(line => line.trim() && !line.startsWith(':'))) {
+          throw new Error(t('Live updates were interrupted. Refresh to continue.'))
+        }
         break
       }
     }
+  } catch (error) {
+    // Stop reading this response when parsing fails; the next connection owns the retry.
+    await reader.cancel().catch(() => {})
+    throw error
   } finally {
     // Allow the next connection to acquire its own reader after cancellation or failure.
     reader.releaseLock()

@@ -12,7 +12,13 @@ import IsolationFailureDetails from './IsolationFailureDetails.vue'
 import ExperimentReport, { type ComparisonGroup } from './ExperimentReport.vue'
 
 const { task, events, error, busy, load, operate, dispatchFailed } = useRunStream('summary')
-const { dossier, reviewError } = useRunReview(task)
+const { dossier, reviewError, refreshReview } = useRunReview(task)
+
+// Refresh the saved assessment even when the run kept the same terminal status.
+function refresh() {
+  void load()
+  if (task.value) void refreshReview()
+}
 
 // The worker owns assessment. Viewing a saved answer only reads its verdict.
 const assessment = computed(() => dossier.value?.completion_assessment)
@@ -399,7 +405,7 @@ const groups = computed<ComparisonGroup[]>(() => {
     <button
       v-if="error || reviewError"
       class="text-action"
-      @click="load"
+      @click="refresh"
     >
       {{ t('Refresh') }}
     </button>

@@ -16,3 +16,7 @@ Validate unknown and malformed fields. Authorization is a separate decision. Gen
 ## Status
 
 See the implementation scope and recorded checks below. [Module milestones](../../../docs/requirements/modules.md) · [Verification log](../../../docs/development/verification.md) · [Project overview](../../../README.md).
+
+Task detail includes `event_sequence`, the latest event committed with that
+task row. Clients can check how far a replay has reached, including events
+saved after cancellation. The task list keeps its compact response.

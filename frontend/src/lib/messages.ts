@@ -1185,6 +1185,9 @@ export const messages: Record<string, Translation> = {
     '队列投递失败，任务已保存，可重试执行。',
     '隊列投遞失敗，任務已保存，可重試執行。',
   ],
+  'Live updates were interrupted. Refresh to continue.': [
+    '更新已中断。点击「刷新数据」继续查看。', '更新已中斷。點選「刷新資料」繼續查看。',
+  ],
   'Could not read the run': ['读取失败', '讀取失敗'],
   'Operation failed': ['操作失败', '操作失敗'],
   '{0} denied a tool operation': [
