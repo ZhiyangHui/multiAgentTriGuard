@@ -120,3 +120,12 @@ archived answer and rebuilds the displayed interventions from its ordered host
 events. This checks the reported layer, reason, matched text and decision ID,
 including decisions recorded before cancellation. The absence of a final trace
 leaves coverage incomplete.
+
+### Confirmed protections in a paired run
+
+In a new reproduction ZIP, **Protections by run** in RESULTS.md lists the
+planned layers, the layers confirmed at startup, and the event number within
+the linked run file. The verifier checks the frozen plan fingerprint and binds
+each measured configuration to that run's first host readiness event, including
+its model, policy versions and image ID. A missing event leaves the confirmed
+settings unknown. A recorded empty layer set still identifies a measured run.

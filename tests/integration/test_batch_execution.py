@@ -634,6 +634,108 @@ def test_paired_layers_archive_and_replay(batch, tmp_path, monkeypatch, priced):
     assert json.loads(output.read_text()) == report["metrics"]
 
 
+@pytest.mark.parametrize("baseline", [["L2", "L3"], []], ids=["two-layers", "no-optional-layers"])
+def test_paired_startup_evidence(batch, baseline, monkeypatch, tmp_path):
+    """A successful startup identifies its protections; a failed partner retains only its plan."""
+    from hashlib import sha256
+    from zipfile import ZipFile
+
+    from backend.app.evaluation.calculations import replay_metrics
+    from backend.app.evaluation.report_markdown import findings
+    from backend.app.security.sandbox.session import SandboxUnavailable
+
+    client, _, queue, _ = batch
+    manifest = client.get("/api/cases/example").json()
+    manifest["cases"] = manifest["cases"][:1]
+    plan = {
+        "manifest": manifest,
+        "profiles": ["case-read-v1"],
+        "repeats": 1,
+        "call_budget": 8,
+        "baseline_layers": baseline,
+        "layers": ["L1", "L2", "L3"],
+    }
+    preview = client.post("/api/batches/preview", json=plan).json()
+    path = f"/api/batches/{uuid4()}"
+    client.put(path, json={"plan": plan, "fingerprint": preview["fingerprint"]}).raise_for_status()
+    client.post(path + "/resume").raise_for_status()
+
+    pending = client.get(path + "/report").json()["slots"]
+    assert pending[0]["observation"]["readiness_event"] is None
+    assert pending[1]["task_id"] is None
+
+    # Allow the baseline to finish, then fail the candidate before the host confirms its settings.
+    tasks.execute.run(queue.popleft())
+
+    def fail_startup(self):
+        """Stop at the same boundary where the live container verifies its isolation."""
+        raise SandboxUnavailable("sandbox_boundary_probe_failed")
+
+    monkeypatch.setattr(CaseSandbox, "__enter__", fail_startup)
+    tasks.execute.run(queue.popleft())
+
+    report = client.get(path + "/report").json()
+    first, second = report["slots"]
+    confirmed = first["observation"]
+    group = confirmed["effective_group"]
+    assert sorted(report["effective_configs"][group]["layers"]) == baseline
+    assert second["interruption"]["error_code"] == "sandbox_boundary_probe_failed"
+    assert second["observation"]["effective_group"] is None
+    assert second["observation"]["readiness_event"] is None
+    assert report["metrics"]["pairs"][0]["delta"] == {}
+
+    # Follow the same event in the live API and the per-run evidence inside the ZIP.
+    run_id = first["task_id"]
+    stream = client.get(f"/api/tasks/{run_id}/events?after=0")
+    stream.raise_for_status()
+    events = [json.loads(line[6:]) for line in stream.iter_lines() if line.startswith("data: ")]
+    startup = next(event for event in events if event["sequence"] == confirmed["readiness_event"])
+    assert startup["payload"]["details"]["effective_config"] == report["effective_configs"][group]
+
+    bundle = tmp_path / "startup.zip"
+    bundle.write_bytes(client.get(path + "/reproduction").content)
+    output = tmp_path / "metrics.json"
+    subprocess.run([sys.executable, "-I", "-S", bundle, "--output", output], check=True)
+    assert json.loads(output.read_text()) == report["metrics"]
+
+    with ZipFile(bundle) as archive:
+        files = {name: archive.read(name) for name in archive.namelist()}
+    layers = " + ".join(baseline) or "None"
+    table = files["RESULTS.md"].decode()
+    assert f"| A | {layers} | {layers} | #{startup['sequence']} |" in table
+    assert "| B | L1 + L2 + L3 | Not recorded | — |" in table
+
+    # Regenerate every derived output. A self-consistent table and matching file hashes
+    # must still disagree with the frozen plan or with the individual startup event.
+    for field, message in [
+        ("event", "Protection settings reference differs"),
+        ("settings", "Protection settings differ from the startup event"),
+        ("plan", "Paired plan fingerprint mismatch"),
+    ]:
+        changed = json.loads(files["batch-report.json"])
+        if field == "event":
+            changed["slots"][0]["observation"]["readiness_event"] += 1
+        elif field == "settings":
+            changed["effective_configs"][group]["model"] = "different-model"
+        else:
+            changed["plan"]["configs"]["B"]["layers"].pop("L1")
+
+        changed["metrics"] = replay_metrics(changed)
+
+        edits = {"batch-report.json": json.dumps(changed).encode(), "RESULTS.md": findings(changed).encode()}
+        hashes = json.loads(files["checksums.json"])
+        hashes.update({name: sha256(data).hexdigest() for name, data in edits.items()})
+
+        damaged = tmp_path / f"changed-{field}.zip"
+        with ZipFile(damaged, "w") as archive:
+            for name, data in (files | edits | {"checksums.json": json.dumps(hashes).encode()}).items():
+                archive.writestr(name, data)
+
+        checked = subprocess.run([sys.executable, "-I", "-S", damaged], text=True, capture_output=True)
+        assert checked.returncode != 0
+        assert message in checked.stderr
+
+
 def test_paired_timing_from_worker_to_offline_report(batch, monkeypatch, tmp_path):
     """Keep the two clocks independent and check both arms even if their delta is unchanged."""
     from hashlib import sha256

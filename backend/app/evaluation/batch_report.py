@@ -31,6 +31,8 @@ class RunObservation(Contract):
 
     answer: str | None
     effective_group: str | None
+    # A batch link addresses the host event by its sequence within this run.
+    readiness_event: int | None = Field(default=None, ge=1)
     denials: list[dict]
     model_calls: int
     tokens: int | None

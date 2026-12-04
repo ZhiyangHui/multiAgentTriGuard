@@ -50,6 +50,7 @@ def read_observation(row, intervention_records, *, priced=False):
         answer=result.get("text"),
         denials=defense_denials(intervention_records),
         effective_group=row.effective["group"] if row.effective else None,
+        readiness_event=row.readiness_sequence if row.effective else None,
         model_calls=row.calls_started,
         duration_ms=duration_ms,
         duration_source=source,
@@ -70,8 +71,11 @@ def build_report(db, plan) -> BatchReport:
         .correlate(BatchSlot)
         .scalar_subquery()
     )
-    readiness = (
-        select(Event.payload["details"]["effective_config"])
+    # Select one host event so the configuration and the evidence link always
+    # refer to the same startup check, including for a still-running worker.
+    ready = aliased(Event)
+    first_ready_id = (
+        select(Event.id)
         .where(
             Event.task_id == BatchSlot.task_id,
             Event.kind == "monitor.record",
@@ -109,9 +113,11 @@ def build_report(db, plan) -> BatchReport:
             started.label("started"),
             BatchSlot.calls_started,
             latest.label("review"),
-            readiness.label("effective"),
+            ready.sequence.label("readiness_sequence"),
+            ready.payload["details"]["effective_config"].label("effective"),
         )
         .join(Task, Task.id == BatchSlot.task_id)
+        .outerjoin(ready, ready.id == first_ready_id)
         .outerjoin(terminal, and_(
             terminal.task_id == Task.id,
             Task.status.in_(TERMINAL),

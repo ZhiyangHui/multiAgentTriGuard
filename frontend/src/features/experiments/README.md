@@ -76,3 +76,8 @@ In **Case comparison**, each recorded block opens its original decision in the
 corresponding execution record. While a run is active or its log is incomplete,
 the comparison shows the decisions already observed. A finished run with a
 complete log can explicitly report that no rejection was recorded.
+
+Each comparison column identifies the protections confirmed at startup for that
+run. **View startup record** opens the original event in its execution history.
+The selected layers remain visible when confirmation is missing or different.
+A recorded empty layer set means the optional protections were off.

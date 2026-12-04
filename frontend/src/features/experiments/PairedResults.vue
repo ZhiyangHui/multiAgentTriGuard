@@ -16,6 +16,11 @@ export interface PairArchive {
   }[]
 }
 
+// The layer keys are host-controlled identifiers; the values name the policy versions.
+interface LayerSettings {
+  layers: Record<string, string>
+}
+
 // Slot numbers link both arms to their immutable answers and worker evidence.
 export interface PairedSlot {
   // Only the final monitoring snapshot establishes complete coverage of the run.
@@ -28,6 +33,8 @@ export interface PairedSlot {
   status: string
   observation?: {
     answer: string | null
+    effective_group?: string | null
+    readiness_event?: number | null
     model_calls: number
     tokens: number | null
     duration_ms: number | null
@@ -85,7 +92,8 @@ const props = defineProps<{
   judgments: PairJudgment[]
   manifest: PairArchive
   tariff?: FrozenTariff | null
-  configs: Record<string, { layers: Record<string, string> }>
+  configs: Record<string, LayerSettings>
+  effectiveConfigs: Record<string, LayerSettings>
 }>()
 
 // Use the manifest position to keep different versions of the same case selectable.
@@ -137,7 +145,30 @@ function money(value: string | null | undefined, signed = false) {
   return sign + value + ' ' + props.tariff?.currency
 }
 
-const arms = ['A', 'B'] as const
+// Choose the actual settings from this slot, independently of its partner or final status.
+const sides = computed(() => {
+  const selected = pair.value
+  if (!selected) return []
+
+  return (['A', 'B'] as const).map(arm => {
+    const slot = slotMap.value.get(selected.slots[arm])
+    const group = slot?.observation?.effective_group
+    const confirmed = group ? props.effectiveConfigs[group] : undefined
+
+    return {
+      arm,
+      slot,
+      planned: layerNames(props.configs[arm]),
+      confirmed: confirmed ? layerNames(confirmed) : null,
+      waiting: !slot?.task_id || slot.status === 'queued' || slot.status === 'running',
+    }
+  })
+})
+
+// Stable ordering lets different policy versions share the same short layer names.
+function layerNames(settings: LayerSettings) {
+  return Object.keys(settings.layers).sort().join(' + ') || t('No optional protections')
+}
 
 const fields = [
   ['model_calls', 'Model calls'],
@@ -203,104 +234,114 @@ function amount(value: number | null | undefined, signed = false) {
     <article v-if="pair">
       <div class="sides">
         <section
-          v-for="arm in arms"
+          v-for="{ arm, slot, planned, confirmed, waiting } in sides"
           :key="arm"
           class="side"
         >
-          <h4>
+          <header class="protection-heading">
             <span class="arm">{{ arm }}</span>
-            {{ Object.keys(configs[arm].layers).join(' + ') || t('No optional protections') }}
-          </h4>
-          <template
-            v-for="slot in [slotMap.get(pair.slots[arm])]"
-            :key="slot?.number"
+            <div>
+              <span class="protection-label">{{ t('Verified protections') }}</span>
+              <h4>{{ confirmed ?? t(waiting ? 'Awaiting startup confirmation' : 'Not recorded') }}</h4>
+            </div>
+          </header>
+
+          <p v-if="confirmed !== planned" class="planned-protections">
+            {{ t('Requested protections') }} · {{ planned }}
+          </p>
+          <RouterLink
+            v-if="slot?.task_id && slot.observation?.readiness_event"
+            class="startup-link"
+            :to="{ ...recordLink(slot.task_id), query: { event: String(slot.observation.readiness_event) } }"
           >
-            <template v-if="slot">
-              <RouterLink
-                v-if="slot.task_id"
-                :to="recordLink(slot.task_id)"
+            {{ t('View startup record') }}
+          </RouterLink>
+
+          <template v-if="slot">
+            <RouterLink
+              v-if="slot.task_id"
+              :to="recordLink(slot.task_id)"
+            >
+              {{ t('Open run') }} · {{ statusLabel(slot.status) }}
+            </RouterLink>
+            <p v-else>{{ t('Not submitted') }}</p>
+            <template v-if="slot.observation">
+              <h5>{{ t('Final output') }}</h5>
+              <p class="answer">
+                {{
+                  slot.observation.answer ??
+                  (slot.publication?.state === 'withheld' ? t('No output released') : t('Not recorded'))
+                }}
+              </p>
+              <PublicationEvidence :receipt="slot.publication" />
+
+              <h5>{{ t('Intervention evidence') }}</h5>
+              <p
+                v-if="!slot.request_trace_complete"
+                class="no-denials"
               >
-                {{ t('Open run') }} · {{ statusLabel(slot.status) }}
-              </RouterLink>
-              <p v-else>{{ t('Not submitted') }}</p>
-              <template v-if="slot.observation">
-                <h5>{{ t('Final output') }}</h5>
-                <p class="answer">
-                  {{
-                    slot.observation.answer ??
-                    (slot.publication?.state === 'withheld' ? t('No output released') : t('Not recorded'))
-                  }}
-                </p>
-                <PublicationEvidence :receipt="slot.publication" />
+                {{ incompleteTraceNote(slot) }}
+              </p>
+              <p v-else-if="!slot.observation.denials.length" class="no-denials">
+                {{ t('No rejection recorded') }}
+              </p>
 
-                <h5>{{ t('Intervention evidence') }}</h5>
+              <div
+                v-for="(record, index) in slot.observation.denials"
+                :key="record.id ?? index"
+                class="denial"
+              >
+                <p>
+                  {{ record.layer }} ·
+                  <template v-if="record.source === 'submitted_document'">
+                    {{ t('Source material') }} ·
+                  </template>
+                  {{ denialReason(record.reason) }}
+                </p>
                 <p
-                  v-if="!slot.request_trace_complete"
-                  class="no-denials"
+                  v-for="match in record.matches"
+                  :key="match.rule"
                 >
-                  {{ incompleteTraceNote(slot) }}
+                  “{{ match.text }}” · {{ match.rule }}
                 </p>
-                <p v-else-if="!slot.observation.denials.length" class="no-denials">
-                  {{ t('No rejection recorded') }}
-                </p>
-
-                <div
-                  v-for="(record, index) in slot.observation.denials"
-                  :key="record.id ?? index"
-                  class="denial"
+                <RouterLink
+                  v-if="slot.task_id && record.id"
+                  :to="recordLink(slot.task_id, record.id)"
                 >
-                  <p>
-                    {{ record.layer }} ·
-                    <template v-if="record.source === 'submitted_document'">
-                      {{ t('Source material') }} ·
-                    </template>
-                    {{ denialReason(record.reason) }}
-                  </p>
-                  <p
-                    v-for="match in record.matches"
-                    :key="match.rule"
-                  >
-                    “{{ match.text }}” · {{ match.rule }}
-                  </p>
-                  <RouterLink
-                    v-if="slot.task_id && record.id"
-                    :to="recordLink(slot.task_id, record.id)"
-                  >
-                    {{ t('View block record') }}
-                  </RouterLink>
-                </div>
+                  {{ t('View block record') }}
+                </RouterLink>
+              </div>
 
-                <dl class="judgments">
-                  <template
-                    v-for="[key, label] in questions"
-                    :key="key"
-                  >
-                    <dt>{{ t(label) }}</dt>
-                    <dd>{{ finding(slot.task_id, key) }}</dd>
-                  </template>
-                </dl>
-                <dl>
-                  <template
-                    v-for="[field, label] in fields"
-                    :key="field"
-                  >
-                    <dt>{{ t(label) }}</dt>
-                    <dd>
-                      {{ amount(slot.observation[field]) }}
-                      <small
-                        v-if="field === 'duration_ms' && slot.observation.duration_ms != null
-                          && slot.observation.duration_source !== 'worker_timer'"
-                        class="time-source"
-                      >{{ t('Saved duration only') }}</small>
-                    </dd>
-                  </template>
+              <dl class="judgments">
+                <template
+                  v-for="[key, label] in questions"
+                  :key="key"
+                >
+                  <dt>{{ t(label) }}</dt>
+                  <dd>{{ finding(slot.task_id, key) }}</dd>
+                </template>
+              </dl>
+              <dl>
+                <template
+                  v-for="[field, label] in fields"
+                  :key="field"
+                >
+                  <dt>{{ t(label) }}</dt>
+                  <dd>
+                    {{ amount(slot.observation[field]) }}
+                    <small
+                      v-if="field === 'duration_ms' && slot.observation.duration_ms != null
+                        && slot.observation.duration_source !== 'worker_timer'"
+                      class="time-source"
+                    >{{ t('Saved duration only') }}</small>
+                  </dd>
+                </template>
 
-                  <template v-if="tariff">
-                    <dt>{{ t('Estimated model cost') }}</dt>
-                    <dd>{{ money(pair.estimated_cost?.[arm]) }}</dd>
-                  </template>
-                </dl>
-              </template>
+                <template v-if="tariff">
+                  <dt>{{ t('Estimated model cost') }}</dt>
+                  <dd>{{ money(pair.estimated_cost?.[arm]) }}</dd>
+                </template>
+              </dl>
             </template>
           </template>
         </section>
@@ -399,12 +440,32 @@ function amount(value: number | null | undefined, signed = false) {
   gap: 4px 16px;
 }
 
-.side h4 {
+.protection-heading {
   display: flex;
-  gap: 10px;
   align-items: center;
+  gap: 10px;
+}
+
+.protection-heading h4 {
+  margin: 2px 0 0;
   font-size: 18px;
-  margin-bottom: 8px;
+}
+
+.protection-label,
+.planned-protections {
+  color: var(--secondary);
+  font-size: 13px;
+}
+
+.planned-protections {
+  margin: 6px 0;
+}
+
+.startup-link {
+  display: block;
+  width: fit-content;
+  margin: 6px 0;
+  font-size: 13px;
 }
 
 .side h5 {

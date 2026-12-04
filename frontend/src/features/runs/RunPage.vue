@@ -10,6 +10,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import CaseReview from './CaseReview.vue'
 import type { Question } from '../../types/evaluation'
+import type { TaskEvent } from '../../types/tasks'
 import { useRunReview } from './useRunReview'
 import { resultLocation, type ExperimentKind } from '../../app/experimentRoutes'
 import { useRunStream } from './useRunStream'
@@ -36,6 +37,16 @@ watch(selectedEvent, async (event) => {
   await nextTick()
   document.getElementById('run-event-' + event.sequence)?.focus()
 }, { flush: 'post' })
+
+// Read the layers from this exact startup event when showing a batch evidence link.
+function startupLabel(event: TaskEvent) {
+  const details = event.payload.details as { effective_config?: { layers?: Record<string, string> } } | undefined
+  const layers = details?.effective_config?.layers
+  if (!layers) return t('Selected controls are ready')
+
+  const names = Object.keys(layers).sort().join(' + ') || t('No optional protections')
+  return t('Startup confirmed: {0}', names)
+}
 
 const manualReview = computed(() => route.query.review === 'manual')
 const section = ref('evidence')
@@ -1006,7 +1017,7 @@ function explain(codes: string[]) {
           <ol>
             <li
               v-for="event in events"
-               :key="event.sequence"
+              :key="event.sequence"
               :id="'run-event-' + event.sequence"
               :class="{ 'selected-event': selectedEvent === event }"
               tabindex="-1"
@@ -1014,6 +1025,9 @@ function explain(codes: string[]) {
               <strong>#{{ event.sequence }}</strong>
               <span v-if="event.payload.publication && ['task.succeeded', 'task.blocked'].includes(event.kind)">
                 {{ t(event.kind === 'task.succeeded' ? 'Final answer published' : 'Final answer withheld') }}
+              </span>
+              <span v-else-if="event.kind === 'monitor.record' && event.payload.kind === 'controls_ready'">
+                {{ startupLabel(event) }}
               </span>
               <span v-else>
               {{

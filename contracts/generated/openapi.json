@@ -2793,6 +2793,18 @@
             ],
             "title": "Effective Group"
           },
+          "readiness_event": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readiness Event"
+          },
           "denials": {
             "items": {
               "additionalProperties": true,

@@ -99,6 +99,31 @@ def verify_comparison(slot, evidence, *, paired):
         raise ValueError(f"Compared interventions differ from archived events in slot {slot['number']}")
 
 
+def verify_readiness(slot, evidence, configurations):
+    """Resolve one paired run's effective settings and link against its own startup event."""
+    ready = next((
+        event for event in evidence["events"]
+        if event["kind"] == "monitor.record" and event["payload"].get("kind") == "controls_ready"
+    ), None)
+    details = (ready["payload"].get("details") or {}) if ready else {}
+    config = details.get("effective_config")
+    number = slot["number"]
+    observation = slot["observation"]
+
+    # No startup evidence is different from a recorded configuration with zero layers.
+    group = config["group"] if config else None
+    sequence = ready["sequence"] if config else None
+    reference = observation["readiness_event"]
+    if (observation["effective_group"] != group or reference != sequence
+            or (reference is not None and type(reference) is not int)):
+        raise ValueError(f"Protection settings reference differs from the startup event in slot {number}")
+
+    if config and configurations.get(group) != config:
+        raise ValueError(f"Protection settings differ from the startup event in slot {number}")
+
+    return group
+
+
 def verify_timing(slot, evidence):
     """Rebuild queue wait and execution time independently of the A/B report values."""
     from timing import execution_timing, queue_milliseconds
@@ -226,14 +251,20 @@ def verify(archive, calculate):
         raise ValueError("Manifest does not match the report")
 
     priced = report["format"] == "batch-report/v5"
-    if priced:
+    paired = "A" in report["plan"]["configs"]
+    if priced and (not paired or report["plan"].get("tariff") is None):
+        raise ValueError("Priced comparisons require a paired plan with a frozen tariff")
+
+    if paired:
         # The API fingerprint uses typed fields with absent optional values omitted.
         # Keep configuration dictionaries verbatim, including meaningful null read limits.
         plan = dict(report["plan"])
-        plan["tariff"] = {key: value for key, value in plan["tariff"].items() if value is not None}
+        tariff = plan.pop("tariff", None)
+        if tariff is not None:
+            plan["tariff"] = {key: value for key, value in tariff.items() if value is not None}
         canonical = json.dumps(plan, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         if hashlib.sha256(canonical.encode()).hexdigest() != report["fingerprint"]:
-            raise ValueError("Priced plan fingerprint mismatch")
+            raise ValueError("Paired plan fingerprint mismatch")
 
     metrics = calculate(report)
     if metrics != report["metrics"]:
@@ -251,7 +282,7 @@ def verify(archive, calculate):
     cases = {case["case_id"]: case for case in report["manifest"]["cases"]}
     schedule = {item["number"]: item["case_id"] for item in report["plan"]["slots"]}
     judgments = {run["run_id"]: run for run in report["runs"]}
-    paired = "A" in report["plan"]["configs"]
+    recorded_groups = set()
     has_request_rates = "request_false_blocks" in metrics
     reviewed = set()
     for slot in report["slots"]:
@@ -276,6 +307,9 @@ def verify(archive, calculate):
             verify_requests(slot, evidence)
         verify_comparison(slot, evidence, paired=paired)
         if paired:
+            group = verify_readiness(slot, evidence, report["effective_configs"])
+            if group is not None:
+                recorded_groups.add(group)
             verify_timing(slot, evidence)
         if priced and slot.get("observation") is not None:
             from calculations import billing_usage
@@ -315,6 +349,9 @@ def verify(archive, calculate):
         if not set(review["judged"]["evidence_refs"]).issubset(refs):
             raise ValueError(f"Missing cited event: {run_id}")
         reviewed.add(run_id)
+
+    if paired and recorded_groups != set(report["effective_configs"]):
+        raise ValueError("Reported protection settings include a group with no startup event")
 
     if reviewed != set(judgments):
         raise ValueError("Archived judgments do not match reviewed slots")

@@ -65,6 +65,7 @@ def findings(report):
     lines.extend(blocked_request_rows(report["slots"], requests))
     if any(slot["arm"] for slot in report["plan"]["slots"]):
         lines.extend(paired_usage(report))
+        lines.extend(run_protections(report))
         lines.extend(run_timings(report))
         lines.extend(paired_differences(report["metrics"].get("pairs", []), report["plan"].get("tariff")))
     return "\n".join(lines) + "\n"
@@ -168,6 +169,35 @@ def paired_usage(report):
 
     lines.append("")
     return lines
+
+
+def run_protections(report):
+    """Distinguish the planned layers from the settings the host confirmed for each run."""
+    lines = [
+        "## Protections by run", "",
+        "| Run | Arm | Planned protections | Confirmed protections | Startup event |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    schedule = {slot["number"]: slot for slot in report["plan"]["slots"]}
+    for slot in report["slots"]:
+        number = slot["number"]
+        arm = schedule[number]["arm"]
+        planned = report["plan"]["configs"][arm]["layers"]
+        observation = slot.get("observation") or {}
+        confirmed = report["effective_configs"].get(observation.get("effective_group"))
+
+        # An empty layer selection is measurable. A missing confirmation stays unknown.
+        actual = "Not recorded"
+        if confirmed is not None:
+            actual = " + ".join(sorted(confirmed["layers"])) or "None"
+
+        requested = " + ".join(sorted(planned)) or "None"
+        run = f"[{number}](runs/{slot['task_id']}.json)" if slot["task_id"] else str(number)
+        event = observation.get("readiness_event")
+        reference = f"#{event}" if event is not None else "—"
+        lines.append(f"| {run} | {arm} | {requested} | {actual} | {reference} |")
+
+    return [*lines, ""]
 
 
 def run_timings(report):

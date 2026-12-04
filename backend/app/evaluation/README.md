@@ -194,3 +194,8 @@ The reproduction ZIP derives each arm's numbers from its archived evidence
 before checking B minus A. Historical workers saved only a rounded duration.
 A new export labels that value as summary-only. A missing measurement stays
 unknown, including when the other arm has enough evidence.
+
+Paired observations carry the sequence of the first startup event that supplies
+their effective configuration. The live result and offline evidence resolve
+that sequence within the same run. A startup failure can leave early layer
+events without ever confirming the full protection configuration.

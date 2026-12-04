@@ -18,6 +18,7 @@ const cost = { currency: 'USD', A: '0.00072', B: '0', difference: '-0.00072' }
 async function renderPair(
   estimate?: PairMeasurements['estimated_cost'],
   savedSlots?: PairedSlot[],
+  effectiveConfigs: Record<string, { layers: Record<string, string> }> = {},
 ) {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -37,7 +38,9 @@ async function renderPair(
       slots: savedSlots ?? [1, 2].map(number => ({ number, task_id: null, status: 'blocked', observation })),
       pairs: [{ case_id: 'risk', case_version: '1', repeat: 1, slots: { A: 1, B: 2 },
         delta: {}, exclusion: null, estimated_cost: estimate }],
-      judgments: [], configs: { A: { layers: {} }, B: { layers: {} } },
+      judgments: [],
+      configs: { A: { layers: { L2: 'read' } }, B: { layers: { L1: 'check', L2: 'read' } } },
+      effectiveConfigs,
       tariff: estimate ? tariff : null,
     }),
   })
@@ -121,5 +124,34 @@ it.each(['Simplified Chinese', 'Traditional Chinese', 'English'] as const)(
     expect(html).toContain('300')
     expect(html.split(t('Saved duration only'))).toHaveLength(2)
     expect(html).toContain(t('Queue wait runs from task creation to worker pickup. Execution time starts after pickup.'))
+  },
+)
+
+// A run can reach startup with no optional layers, or fail to record any configuration at all.
+it.each(['Simplified Chinese', 'Traditional Chinese', 'English'] as const)(
+  'distinguishes confirmed protections from the plan and links to the host event in %s', async language => {
+    locale.value = language
+    const observation = { answer: null, model_calls: 0, tokens: null, duration_ms: null, queue_ms: null, denials: [] }
+    const slots: PairedSlot[] = [
+      { number: 1, task_id: 'baseline', status: 'running', observation: {
+        ...observation, effective_group: 'startup-group', readiness_event: 7,
+      } },
+      { number: 2, task_id: 'candidate', status: 'failed', observation },
+    ]
+
+    const html = await renderPair(undefined, slots, { 'startup-group': { layers: {} } })
+    const [, baseline, candidate] = html.split(/<section class="side"/)
+    expect(baseline).toContain(t('No optional protections'))
+    expect(baseline).toContain(t('Requested protections') + ' · L2')
+    expect(baseline).toContain('/experiments/batch/comparison/records/baseline?event=7')
+    expect(candidate).toMatch(new RegExp('<h4[^>]*>' + t('Not recorded') + '</h4>'))
+    expect(candidate).toContain(t('Requested protections') + ' · L1 + L2')
+    expect(candidate).not.toContain(t('View startup record'))
+
+    // Old reports may identify the group without recording the linkable event number.
+    slots[0].observation!.readiness_event = null
+    const historic = await renderPair(undefined, slots, { 'startup-group': { layers: { L2: 'read' } } })
+    expect(historic).toMatch(/<h4[^>]*>L2<\/h4>/)
+    expect(historic).not.toContain('?event=')
   },
 )

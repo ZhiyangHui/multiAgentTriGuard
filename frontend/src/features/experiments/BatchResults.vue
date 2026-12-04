@@ -542,6 +542,7 @@ onBeforeUnmount(() => {
           :slots="report.slots"
           :manifest="report.manifest"
           :configs="report.plan.configs"
+          :effective-configs="report.effective_configs"
         />
         <section
           v-if="activeSection === 'Evaluation metrics'"

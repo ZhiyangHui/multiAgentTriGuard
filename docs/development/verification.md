@@ -268,3 +268,18 @@ verifier rejects both the altered execution times and the altered queue waits.
 When a worker timer is removed to represent a historical run, the report
 labels the saved duration as summary-only. These fixed timings test the
 calculation and do not measure the overhead of a protection layer.
+
+## Protection startup evidence (2026-12-04)
+
+Two fixed paired comparisons used the normal room-lookup case. In the first,
+the baseline worker confirmed L2 and L3. In the second it confirmed an empty
+set of optional layers. In both comparisons the candidate requested all three
+layers and failed its simulated container check before recording readiness.
+Its confirmed configuration was unknown, and the incomplete pair had no
+overhead difference. The test uses a fixed provider and a simulated startup
+failure to exercise the reporting path.
+
+The browser followed the baseline's **View startup record** link and focused
+the exact event that named L2 and L3. The ZIP verifier reproduced the API
+metrics. It rejected a changed event number, a substituted model, and an
+edited unpriced plan after the affected tables and file hashes were rebuilt.
