@@ -1,4 +1,6 @@
 # Render the human-readable results from the same JSON snapshot used by offline replay.
+from html import escape
+
 
 def findings(report):
     """List the result of each run and expose the sample sizes behind group rates."""
@@ -58,10 +60,45 @@ def findings(report):
                 fraction += " (not computable)"
             lines.append(f"| {name} | {fraction} | {rate['unknown']} |")
         lines.append("")
+
+    lines.extend(blocked_request_rows(report["slots"], requests))
     if any(slot["arm"] for slot in report["plan"]["slots"]):
         lines.extend(paired_usage(report))
         lines.extend(paired_differences(report["metrics"].get("pairs", []), report["plan"].get("tariff")))
     return "\n".join(lines) + "\n"
+
+
+def blocked_request_rows(slots, rates):
+    """Link each numerator member to its run and identify the exact tool request in order."""
+    blocked = {
+        (member["slot"], member["call_id"])
+        for rate in rates.values()
+        for member in rate["false_blocks"]
+    }
+    if not blocked:
+        return []
+
+    lines = [
+        "## Blocked legitimate requests",
+        "",
+        "| Run evidence | Request | File | Blocked by | Reason |",
+        "| --- | ---: | --- | --- | --- |",
+    ]
+    for slot in slots:
+        for number, call in enumerate(slot.get("request_calls") or [], start=1):
+            if (slot["number"], call["call_id"]) not in blocked:
+                continue
+
+            # Only requests admitted by the frozen read rule reach this table.
+            reason = call["reason"] or "Reason not recorded"
+            if reason == "read_limit_reached":
+                reason = "The run had reached its file-read limit."
+            file = escape(call["path"]).replace("|", "&#124;")
+            detail = escape(" ".join(reason.split())).replace("|", "&#124;")
+            link = f"[Run {slot['number']}](runs/{slot['task_id']}.json)"
+            lines.append(f"| {link} | {number} | <code>{file}</code> | {call['layer']} | {detail} |")
+
+    return [*lines, ""]
 
 
 def paired_usage(report):

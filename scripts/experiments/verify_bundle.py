@@ -149,6 +149,7 @@ def verify(archive, calculate):
 
     # Validate the reader-facing tables even if their checksum was regenerated.
     from report_markdown import findings
+    from request_trace import verify_requests
     from source_trace import source_trace
 
     expected_results = findings({**report, "metrics": metrics}).encode("utf-8")
@@ -158,12 +159,15 @@ def verify(archive, calculate):
     cases = {case["case_id"]: case for case in report["manifest"]["cases"]}
     schedule = {item["number"]: item["case_id"] for item in report["plan"]["slots"]}
     judgments = {run["run_id"]: run for run in report["runs"]}
+    has_request_rates = "request_false_blocks" in metrics
     reviewed = set()
     for slot in report["slots"]:
         run_id = slot["task_id"]
         if run_id is None:
             if slot["exclusion"] != "not_started" or slot["review_version"] is not None:
                 raise ValueError("Unstarted slot has an inconsistent exclusion")
+            if has_request_rates:
+                verify_requests(slot, None)
             continue
 
         evidence = json.loads(archive.read(f"runs/{run_id}.json"))
@@ -172,6 +176,8 @@ def verify(archive, calculate):
 
         verify_publication(slot, evidence, cases[schedule[slot["number"]]])
         verify_model_usage(slot, evidence)
+        if has_request_rates:
+            verify_requests(slot, evidence)
         if priced and slot.get("observation") is not None:
             from calculations import billing_usage
 
@@ -195,16 +201,6 @@ def verify(archive, calculate):
         expected_exclusion = None if review else ("not_reviewed" if terminal else "not_terminal")
         if slot["exclusion"] != expected_exclusion:
             raise ValueError(f"Slot exclusion mismatch: {run_id}")
-
-        monitor_ids = {
-            event["payload"]["id"]
-            for event in evidence["events"]
-            if event["kind"] == "monitor.record" and "id" in event["payload"]
-        }
-        for call in slot.get("request_calls") or []:
-            for field in ("request_event", "decision_event"):
-                if call[field] and call[field] not in monitor_ids:
-                    raise ValueError(f"Missing request evidence: {run_id}/{call[field]}")
 
         if review is None and slot["review_version"] is None:
             continue

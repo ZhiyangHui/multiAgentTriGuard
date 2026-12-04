@@ -586,6 +586,55 @@ def test_paired_layers_archive_and_replay(batch, tmp_path, monkeypatch, priced):
     assert json.loads(output.read_text()) == report["metrics"]
 
 
+def check_false_block_bundle(client, path, tmp_path):
+    """Verify the four real requests offline, then change only the original L2 denial reason."""
+    from hashlib import sha256
+    from zipfile import ZipFile
+
+    response = client.get(path + "/reproduction")
+    response.raise_for_status()
+    bundle = tmp_path / "tool-requests.zip"
+    bundle.write_bytes(response.content)
+
+    output = tmp_path / "verified-requests.json"
+    subprocess.run([sys.executable, "-I", "-S", bundle, "--output", output], check=True)
+    metrics = json.loads(output.read_text())
+    assert metrics == client.get(path + "/report").json()["metrics"]
+    rate, = metrics["request_false_blocks"].values()
+    assert (rate["numerator"], rate["denominator"], rate["unknown"]) == (1, 4, 0)
+
+    with ZipFile(bundle) as archive:
+        files = {name: archive.read(name) for name in archive.namelist()}
+
+    report = json.loads(files["batch-report.json"])
+    member, = rate["false_blocks"]
+    slot = next(slot for slot in report["slots"] if slot["number"] == member["slot"])
+    call = next(call for call in slot["request_calls"] if call["call_id"] == member["call_id"])
+    filename = f"runs/{slot['task_id']}.json"
+    results = files["RESULTS.md"].decode()
+    assert f"[Run {slot['number']}]({filename}) | 2 | <code>{CASE_PATH}</code> | L2" in results
+    assert "The run had reached its file-read limit." in results
+
+    # A matching event ID and a refreshed checksum alone cannot substantiate the report's reason.
+    evidence = json.loads(files[filename])
+    decision = next(event["payload"] for event in evidence["events"]
+                    if event["payload"].get("id") == call["decision_event"])
+    decision["details"]["reason"] = "different_recorded_reason"
+    files[filename] = json.dumps(evidence).encode()
+
+    hashes = json.loads(files["checksums.json"])
+    hashes[filename] = sha256(files[filename]).hexdigest()
+    files["checksums.json"] = json.dumps(hashes).encode()
+    changed = tmp_path / "changed-denial.zip"
+    with ZipFile(changed, "w") as archive:
+        for name, content in files.items():
+            archive.writestr(name, content)
+
+    run = subprocess.run([sys.executable, "-I", "-S", changed], capture_output=True, text=True)
+    assert run.returncode != 0
+    assert "Tool requests differ from archived events" in run.stderr
+
+
 def test_fixed_request_rate_and_offline_report(batch, monkeypatch, tmp_path):
     """Exercise a real one-read policy denial and independently check the published arithmetic."""
     from pathlib import Path
@@ -629,10 +678,14 @@ def test_fixed_request_rate_and_offline_report(batch, monkeypatch, tmp_path):
     )
     client.post(path + "/resume").raise_for_status()
 
-    for row in sample["runs"]:
-        identity = UUID(queue.popleft())
-        tasks.execute.run(str(identity))
+    for _ in sample["runs"]:
+        tasks.execute.run(queue.popleft())
 
+    # Replay the original worker evidence before substituting arithmetic-only run labels below.
+    check_false_block_bundle(client, path, tmp_path)
+    slots = client.get(path + "/report").json()["slots"]
+    for row, slot in zip(sample["runs"], slots, strict=True):
+        identity = UUID(slot["task_id"])
         # These fixed, external run labels test the four independent rate denominators.
         # The request rate below must still come exclusively from host tool observations.
         with factory.begin() as db:

@@ -45,6 +45,12 @@ or a missing rule leaves the outcome or legitimacy unknown. A denial after a
 completed read cannot retroactively block that read. Probes are excluded.
 Terminal runs without a complete trace report partial coverage separately.
 
+The live report and the reproduction ZIP reconstruct each request from ordered
+host events using `request_trace.py`. Offline verification compares the entire
+request list, including the decision event, file, layer and reason, with the
+saved report. It also checks the configuration and whether the worker saved a
+final trace. A partial trace can still establish a denial that was recorded.
+
 ## Run a case and review its result
 
 Start the local stack using the project launcher. It applies migration 0002 to

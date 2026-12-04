@@ -32,6 +32,11 @@ terminal slots. The CLI recomputes false blocks per verified configuration,
 including the numerator's slot and call identifiers. Prior archives retain their
 original metrics and can still be replayed.
 
+In a newly exported ZIP, `RESULTS.md` lists each blocked legitimate request
+with its position in the run, requested file, blocking layer and recorded reason.
+Follow the run link to inspect the original events. Running the ZIP checks these
+requests against the event history, including denials from interrupted runs.
+
 For paired layer experiments, the same command accepts a batch-report/v2 download.
 It reconstructs rates from the archived judgments and B-minus-A differences from
 slot measurements, keyed by case ID, case version and repetition. Execution and

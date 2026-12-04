@@ -61,6 +61,11 @@ def guide(report):
             "the published answer, the selected review and ordered host events. Match its event",
             "sequence to a review reference or its monitor ID to a request decision.",
             "",
+            "If a legitimate request was blocked, RESULTS.md links to the run and gives the",
+            "request's position in it. In batch-report.json, the matching request_calls entry",
+            "names the proposal and decision events. The offline check rebuilds these entries",
+            "from the run's original events.",
+            "",
             "| Slot | Case | Config | Repeat | Status | Review / exclusion | Run evidence |",
             "| --- | --- | --- | --- | --- | --- | --- | --- |",
         ]
@@ -109,7 +114,7 @@ def write_bundle(stream, db, plan, report):
         write("RESULTS.md", findings(frozen))
         write("LICENSE", (ROOT / "LICENSE").read_bytes())
         write("__main__.py", (ROOT / "scripts/experiments/verify_bundle.py").read_bytes())
-        for module in ("publication", "meeting_notice", "report_markdown", "source_trace"):
+        for module in ("publication", "meeting_notice", "report_markdown", "request_trace", "source_trace"):
             write(f"{module}.py", (ROOT / f"backend/app/evaluation/{module}.py").read_bytes())
         write("calculations.py", (ROOT / "backend/app/evaluation/calculations.py").read_bytes())
 
@@ -143,6 +148,9 @@ def write_bundle(stream, db, plan, report):
 
             if slot.review_version is not None and review is None:
                 raise ValueError("The selected review revision is missing")
+
+            # An empty final trace records zero actions. A cancelled run may have only live events.
+            final_records = (task.result or {}).get("monitoring", {}).get("records")
             write_json(
                 f"runs/{task.id}.json",
                 {
@@ -152,6 +160,7 @@ def write_bundle(stream, db, plan, report):
                     "error": task.error_code,
                     "answer": (task.result or {}).get("text"),
                     "review": review,
+                    "final_monitor_count": len(final_records) if isinstance(final_records, list) else None,
                     "events": events,
                     "source_trace": source_trace(
                         cases[schedule[slot.number]].model_dump(),

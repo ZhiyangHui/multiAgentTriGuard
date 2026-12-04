@@ -8,10 +8,18 @@ Review workflow definitions, job permissions and time limits here.
 
 Untrusted changes must not receive credentials. Paid experiments and deployment require separate authorization.
 
-The Python job runs `python -m ruff check backend workers tests database` before
-`python -m pytest`. Run the same full-directory check locally to catch import
-ordering issues in files outside the current change. The frontend job selects
-Node.js 24, then reads the pnpm version from `frontend/package.json`.
+On every push and pull request, the Python job runs
+`python -m ruff check backend workers tests database`. It applies the Alembic
+migrations to a fresh PostgreSQL 17 service with pgvector and builds
+`triguard-tools:local` from the checked-out Dockerfile.
+
+The job sets `TRIGUARD_TEST_DATABASE_URL` and `TRIGUARD_TEST_DOCKER=1` for
+pytest so the database and container tests run alongside the unit tests. It
+checks the JUnit report for skipped cases and fails the job if it finds any.
+New tests are included automatically.
+
+The frontend job selects Node.js 24, then reads the pnpm version from
+`frontend/package.json`.
 
 ## Related modules
 
