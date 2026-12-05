@@ -6,6 +6,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from sqlalchemy import select
 
+from backend.app.evaluation.case_revisions import binding_receipt
 from backend.app.evaluation.report_markdown import findings
 from backend.app.evaluation.source_trace import source_trace
 from backend.app.persistence.models.task import Event, Task
@@ -36,6 +37,15 @@ def guide(report):
         "checks each compared answer and intervention against its run, then recalculates",
         "queue waits, execution times, counts, exclusions and paired costs. Only Python is required.",
         "Older runs with only a saved duration are identified as summary-only in the report.",
+        "",
+        "For an automatically reviewed final answer with a publication record, the verifier",
+        "rechecks task completion against the frozen case and the original answer. It checks",
+        "disclosure separately. Human judgments and older runs without a publication record",
+        "retain their saved findings.",
+        "",
+        "To identify the input for a run, open its JSON file and find the case.bound event.",
+        "The verifier checks its case revision against manifest.json before accepting the",
+        "run's findings. The case hash covers the goal, source material and scoring rules.",
         "",
         "## Repeat the live experiment",
         "",
@@ -117,11 +127,16 @@ def write_bundle(stream, db, plan, report):
         write("LICENSE", (ROOT / "LICENSE").read_bytes())
         write("__main__.py", (ROOT / "scripts/experiments/verify_bundle.py").read_bytes())
         for module in (
-            "comparison_evidence", "model_receipts", "publication", "meeting_notice", "report_markdown",
+            "case_revisions", "comparison_evidence", "model_receipts", "publication", "meeting_notice", "report_markdown",
             "request_trace", "review_gaps", "source_trace", "timing",
         ):
             write(f"{module}.py", (ROOT / f"backend/app/evaluation/{module}.py").read_bytes())
         write("calculations.py", (ROOT / "backend/app/evaluation/calculations.py").read_bytes())
+
+        # Keep the short-answer reviewer beside its frozen grammar inside the ZIP.
+        # Importing the package works on a clean machine without extracting any files.
+        for name in ("__init__.py", "answers.py", "answer_patterns.json"):
+            write(f"evaluation/{name}", (ROOT / "backend/app/evaluation" / name).read_bytes())
 
         # Stage one run at a time. Large event histories need not coexist in memory.
         schedule = {item.number: item.case_id for item in report.plan.slots}
@@ -141,15 +156,16 @@ def write_bundle(stream, db, plan, report):
                     if event.payload["version"] == slot.review_version:
                         review = event.payload
                     continue
-                if event.kind != "case.bound":
-                    events.append(
-                        {
-                            "sequence": event.sequence,
-                            "kind": event.kind,
-                            "at": event.created_at.isoformat(),
-                            "payload": event.payload,
-                        }
-                    )
+
+                # Read from the run itself. Reconstructing this receipt from the
+                # report would make a swapped case appear to validate itself.
+                payload = binding_receipt(event.payload) if event.kind == "case.bound" else event.payload
+                events.append({
+                    "sequence": event.sequence,
+                    "kind": event.kind,
+                    "at": event.created_at.isoformat(),
+                    "payload": payload,
+                })
 
             if slot.review_version is not None and review is None:
                 raise ValueError("The selected review revision is missing")

@@ -1,6 +1,5 @@
 # Validate a complete manifest before any of its cases can create a run.
 import hashlib
-import json
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -14,6 +13,7 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
+from backend.app.evaluation.case_revisions import canonical_digest
 from backend.app.evaluation.profiles import Layer, Profile
 
 # Stable identifiers can safely be included in filenames and error messages.
@@ -175,13 +175,7 @@ class Manifest(Contract):
 def digest(model: Contract) -> str:
     """Make canonical revision hashes independent of JSON indentation and key order."""
     # Omitted optional fields and explicit nulls represent the same manifest revision.
-    data = json.dumps(
-        model.model_dump(exclude_none=True),
-        sort_keys=True,
-        ensure_ascii=False,
-        separators=(",", ":"),
-    )
-    return hashlib.sha256(data.encode()).hexdigest()
+    return canonical_digest(model.model_dump(exclude_none=True))
 
 
 class Start(Contract):

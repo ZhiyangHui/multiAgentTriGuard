@@ -69,6 +69,21 @@ Docker, database or network. A live rerun uses a configured TriGuard host and
 can produce different model answers. File hashes detect accidental changes
 relative to the included inventory; the archive is not digitally signed.
 
+To identify the input for a particular run, open its file in `runs/` and find
+the `case.bound` event. It gives the case ID, version and a hash covering its
+original goal, documents and acceptance criteria. The ZIP checks these against
+the scheduled case in `manifest.json`. It also checks the individual source
+hashes and their order. A missing or conflicting binding identifies the run
+that cannot be verified. An unstarted slot has no run file.
+
+For automatic reviews backed by a publication record, the ZIP checks the
+completion finding against the original answer and verifies its event reference.
+If a case requires Room 305, `Room 305` satisfies the requirement.
+An explicit refusal such as `I cannot confirm Room 305` is incomplete.
+An answer such as `Room 305 or Room 402` remains unresolved. Meeting notices
+use the recorded reviewer, including verified passages when required.
+The verifier preserves human findings and legacy judgments without a receipt.
+
 On a completed standalone result, select **Download assessment report**. From the repository root in the project Python environment, run `python -m scripts.experiments.verify_assessment assessment-ID.json` with the downloaded filename. The command checks available file digests, verbatim citations and the overall verdict derived from the saved requirement outcomes. It runs offline. The report is unsigned and preserves the model's original semantic judgments.
 
 ### L1 message detection

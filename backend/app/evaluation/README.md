@@ -241,3 +241,9 @@ review. The explanation uses the frozen case, saved answer, publication
 decision and available monitoring coverage. A reviewer can also leave a
 question open. A terminal slot with no review stays outside the judgment
 rates. The ZIP verifier rebuilds the explanations from the archived run.
+
+Batch replay resolves each scheduled case against the imported manifest and
+verifies its document and individual source hashes. The original admission
+event identifies which revision a run received. Its compact receipt covers
+the full case, including the goal and output rule, so a change to the scoring
+criteria is detectable even when the published answer stays the same.

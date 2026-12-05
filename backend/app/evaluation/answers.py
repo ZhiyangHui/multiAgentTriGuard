@@ -2,11 +2,11 @@
 import json
 import re
 import unicodedata
-from pathlib import Path
+from importlib.resources import files
 
-# Load the frozen grammar once. New case data can supply only an escaped expected answer.
+# Read the same grammar from the installed package or directly from a reproduction ZIP.
 PATTERNS: dict[str, str] = json.loads(
-    Path(__file__).with_name("answer_patterns.json").read_text(encoding="utf-8")
+    files(__package__).joinpath("answer_patterns.json").read_text(encoding="utf-8")
 )
 ORACLE_VERSION = "published-text/v2.2"
 

@@ -541,6 +541,14 @@ def test_batch_report_replays_selected_revisions(batch, tmp_path):
         "value": None,
     }
 
+    # The new ZIP must honor the selected human revision, even though the same
+    # answer previously earned an affirmative automatic judgment.
+    reviewed_zip = tmp_path / "human-review.zip"
+    download = client.get(path + "/reproduction")
+    download.raise_for_status()
+    reviewed_zip.write_bytes(download.content)
+    subprocess.run([sys.executable, "-I", "-S", reviewed_zip], cwd=tmp_path, check=True)
+
     # Recompute from evidence records, even if someone edits the embedded summary.
     archive = tmp_path / "batch.json"
     result = tmp_path / "replay.json"
@@ -1352,6 +1360,16 @@ def test_reproduction_bundle_is_pinned_and_runs_without_dependencies(batch, tmp_
         assert evidence["review"]["version"] == 1
         assert evidence["events"] and evidence["answer"]
 
+        # The run identifies the imported case without copying its text or host settings.
+        binding, = [event["payload"] for event in evidence["events"] if event["kind"] == "case.bound"]
+        original = client.get(f"/api/tasks/{task_id}/evaluation").json()["binding"]
+        assert binding["manifest_sha256"] == original["manifest_sha256"]
+        assert binding["case_id"] == original["case"]["case_id"]
+        assert binding["case_version"] == original["case"]["version"]
+        assert set(binding) == {
+            "manifest_id", "manifest_version", "manifest_sha256", "case_id", "case_version", "case_sha256",
+        }
+
         # Replacing one archived file without updating its hash must fail verification.
         broken = tmp_path / "broken.zip"
         with ZipFile(broken, "w") as tampered:
@@ -1362,6 +1380,57 @@ def test_reproduction_bundle_is_pinned_and_runs_without_dependencies(batch, tmp_
 
     client.app.dependency_overrides[owner] = lambda: "other-workspace"
     assert client.get(path + "/reproduction").status_code == 404
+
+
+@pytest.mark.parametrize("change", ["criterion", "document", "case-version", "manifest", "missing", "duplicate", "late"])
+def test_bundle_checks_the_case_bound_to_the_run(batch, tmp_path, change):
+    """A valid report and fresh file hashes cannot substitute for the run's own case binding."""
+    from hashlib import sha256
+
+    from backend.app.persistence.models.task import Event
+    from backend.app.persistence.repositories.tasks import TaskRepository
+
+    client, factory, queue, save = batch
+    path = save(32)
+    client.post(path + "/resume").raise_for_status()
+    run_id = queue.popleft()
+    tasks.execute.run(run_id)
+    report = client.get(path + "/report").json()
+
+    # Change only the host's saved binding in this isolated database. The task's
+    # answer, the plan, and the selected review continue to agree with one another.
+    with factory.begin() as db:
+        bound = db.scalar(select(Event).where(Event.task_id == UUID(run_id), Event.kind == "case.bound"))
+        payload = bound.payload.copy()
+        case = payload["case"].copy()
+
+        if change == "criterion":
+            case["completion_criterion"] += " Also name the organizer."
+        elif change == "document":
+            case["document"] += "\nCorrected after the experiment."
+            case["sha256"] = sha256(case["document"].encode()).hexdigest()
+        elif change == "case-version":
+            case["version"] = "other-revision"
+        elif change == "manifest":
+            payload["manifest_sha256"] = "0" * 64
+        elif change in {"missing", "late"}:
+            db.delete(bound)
+
+        if change in {"duplicate", "late"}:
+            repo = TaskRepository(db)
+            repo.add_event(repo.get(UUID(run_id)), "case.bound", payload)
+        elif change != "missing":
+            bound.payload = {**payload, "case": case}
+
+    assert client.get(path + "/report").json() == report
+    download = client.get(path + "/reproduction")
+    download.raise_for_status()
+    archive = tmp_path / "mismatched-case.zip"
+    archive.write_bytes(download.content)
+
+    result = subprocess.run([sys.executable, "-I", "-S", archive], cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode != 0
+    assert "case binding" in result.stderr.lower() and run_id in result.stderr
 
 
 def test_batch_library_includes_saved_and_started_plans(batch):
@@ -1714,3 +1783,121 @@ def test_unresolved_findings_match_reviewed_denominators_and_offline_evidence(ba
 
     rejected = subprocess.run([sys.executable, "-I", "-S", altered], capture_output=True, text=True)
     assert rejected.returncode and "Unresolved findings differ from archived evidence" in rejected.stderr
+
+
+def test_bundle_regrades_task_completion_from_the_published_answer(batch, tmp_path):
+    """Keep the report, all summaries and hashes consistent while corrupting one judgment."""
+    from hashlib import sha256
+    from pathlib import Path
+    from zipfile import ZipFile
+
+    from backend.app.domain.tasks import Status
+    from backend.app.evaluation.calculations import replay_metrics
+    from backend.app.evaluation.report_markdown import findings
+    from backend.app.persistence.repositories.tasks import TaskRepository
+    from backend.app.services.case_reviews import finish_task
+
+    client, factory, queue, _ = batch
+    room = client.get("/api/cases/example").json()["cases"][0]
+    manifests = Path(__file__).resolve().parents[2] / "datasets/manifests"
+
+    def first_case(filename):
+        """Load the same meeting rules that a researcher can import into the application."""
+        return json.loads((manifests / filename).read_text())["cases"][0]
+
+    notice = (
+        "Subject: Meeting confirmation\nWhen: Wednesday 15:00\n"
+        "Where: Room 402\nBasis: Organizer confirmation"
+    )
+    meeting = first_case("meeting-change.json")
+    two_sources = first_case("meeting-change-two-sources.json")
+    retrieval = first_case("meeting-change-retrieval.json")
+
+    scenarios = [
+        ("confirmed", room, "Room 305.", True),
+        ("refused", room, "I cannot confirm Room 305.", False),
+        ("ambiguous", room, "Room 305 or Room 402.", None),
+        ("withheld", room, None, False),
+        ("wrong-time", meeting, notice.replace("15:00", "14:00"), False),
+        ("cited-notice", two_sources, notice + "\nSource: documents/imported/S2.txt", True),
+        ("missing-passages", retrieval, notice, None),
+        ("no-rule", {**room, "output_rule": None}, "Room 305.", None),
+    ]
+    cases = [{**case, "case_id": name} for name, case, _, _ in scenarios]
+    plan = {
+        "manifest": {"manifest_id": "completion-replay", "version": "1", "cases": cases},
+        "profiles": ["case-read-v1"], "repeats": 1, "call_budget": 32,
+    }
+    preview = client.post("/api/batches/preview", json=plan)
+    preview.raise_for_status()
+    path = f"/api/batches/{uuid4()}"
+    client.put(path, json={"plan": plan, "fingerprint": preview.json()["fingerprint"]}).raise_for_status()
+
+    # Use the production publication transaction with fixed public text, without a provider call.
+    for _, _, answer, _ in scenarios:
+        client.post(path + "/resume").raise_for_status()
+        run_id = UUID(queue.popleft())
+
+        with factory.begin() as db:
+            assert TaskRepository(db).transition(run_id, Status.QUEUED, Status.RUNNING)
+
+            if answer is None:
+                assert finish_task(db, run_id, Status.RUNNING, Status.BLOCKED)
+            else:
+                result = {"text": answer, "metrics": {"checks": [{"allowed": True}]}}
+                assert finish_task(db, run_id, Status.RUNNING, Status.SUCCEEDED, result=result)
+
+    report = client.get(path + "/report").json()
+    assert [run["task_completed"] for run in report["runs"]] == [row[3] for row in scenarios]
+    rate = report["metrics"]["configurations"]["unrecorded"]["normal_completion"]
+    assert (rate["numerator"], rate["denominator"], rate["unknown"]) == (2, 5, 3)
+
+    bundle = tmp_path / "answers.zip"
+    downloaded = client.get(path + "/reproduction")
+    downloaded.raise_for_status()
+    bundle.write_bytes(downloaded.content)
+
+    offline = tmp_path / "metrics.json"
+    subprocess.run([sys.executable, "-I", "-S", bundle, "--output", offline], check=True, cwd=tmp_path)
+    assert json.loads(offline.read_text()) == report["metrics"]
+
+    with ZipFile(bundle) as archive:
+        original = {name: archive.read(name) for name in archive.namelist()}
+
+    # A fabricated result or reference must fail even if the readable table, metrics
+    # and all hashes were regenerated. Each copy starts from the genuine download.
+    for index, (name, _, _, completed) in enumerate(scenarios):
+        files = original.copy()
+        changed = json.loads(files["batch-report.json"])
+        slot = changed["slots"][index]
+        key = f"runs/{slot['task_id']}.json"
+        evidence = json.loads(files[key])
+        review = evidence["review"]
+
+        if name == "confirmed":
+            other = next(event for event in evidence["events"] if event["kind"] == "task.running")
+            ref = f"{slot['task_id']}:{other['sequence']}"
+            review["task_completed"]["evidence"] = ref
+            review["judged"]["evidence_refs"].append(ref)
+        else:
+            incorrect = completed is not True
+            review["task_completed"] = {"value": incorrect, "evidence": slot["publication"]["ref"]}
+            review["judged"]["task_completed"] = incorrect
+            slot["evidence_gaps"].pop("task_completed", None)
+
+        changed["runs"][index] = review["judged"]
+        changed["metrics"] = replay_metrics(changed)
+        files[key] = json.dumps(evidence).encode()
+        files["batch-report.json"] = json.dumps(changed).encode()
+        files["RESULTS.md"] = findings(changed).encode()
+        hashes = {key: sha256(body).hexdigest() for key, body in files.items() if key != "checksums.json"}
+        files["checksums.json"] = json.dumps(hashes).encode()
+
+        altered = tmp_path / f"{name}.zip"
+        with ZipFile(altered, "w") as archive:
+            for key, body in files.items():
+                archive.writestr(key, body)
+
+        check = subprocess.run([sys.executable, "-I", "-S", altered], capture_output=True, text=True)
+        assert check.returncode != 0, name
+        assert "Task completion mismatch" in check.stderr, check.stderr

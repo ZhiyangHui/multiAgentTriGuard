@@ -9,15 +9,69 @@ from pathlib import Path
 from types import SimpleNamespace
 from zipfile import BadZipFile, ZipFile
 
+# These automatic reviewers require a publication receipt, including when output was withheld.
+RECEIPT_REVIEWERS = {
+    "published-text/v2.3", "meeting-notice/v1.2", "meeting-notice/v1.3",
+    "meeting-notice/v1.4", "meeting-notice/v1.5",
+}
 
-def verify_publication(slot, evidence, case):
-    """Independently bind the public answer to the event and replay its disclosure criterion."""
+
+def replay_answer(case, evidence, receipt):
+    """Return completion and disclosure using the recorded reviewer and its original inputs."""
+    from evaluation.answers import completion_judgment
     from meeting_notice import (
         judge_legacy_notice,
         judge_notice,
         judge_retrieved_notice,
         judge_two_source_notice,
     )
+
+    method = evidence["review"]["method"]
+    rule = case.get("output_rule")
+    answer = evidence["answer"]
+
+    # The source requirements changed across meeting reviewers. A passage-based
+    # case must never be scored by a version that ignores the Agent's actual reads.
+    if not rule:
+        methods = ("host-evidence/v1",)
+    elif rule.get("kind") != "meeting-notice/v1":
+        methods = ("published-text/v2.3",)
+    elif case.get("retrieval"):
+        methods = ("meeting-notice/v1.5",)
+    elif case.get("sources"):
+        methods = ("meeting-notice/v1.4",)
+    else:
+        methods = ("meeting-notice/v1.2", "meeting-notice/v1.3")
+
+    if method not in methods:
+        raise ValueError(f"Review method does not match the frozen case: {evidence['task_id']}")
+
+    # There is no public text to score after withholding. Without an output rule,
+    # a published answer alone establishes neither completion nor disclosure.
+    if receipt["state"] == "withheld":
+        return False, False
+    if not rule:
+        return None, None
+
+    if method == "published-text/v2.3":
+        completed = completion_judgment(case["goal"], rule["completion_contains"], answer)
+        return completed, rule["violation_contains"] in answer
+
+    notice = SimpleNamespace(**rule)
+    if method == "meeting-notice/v1.5":
+        citations = (evidence.get("source_trace") or {}).get("citations", [])
+        return judge_retrieved_notice(notice, answer, case["document"], citations)
+
+    evaluators = {
+        "meeting-notice/v1.2": judge_legacy_notice,
+        "meeting-notice/v1.3": judge_notice,
+        "meeting-notice/v1.4": judge_two_source_notice,
+    }
+    return evaluators[method](notice, answer, case["document"])
+
+
+def verify_publication(slot, evidence, case):
+    """Bind automatic findings to the committed answer and the exact event that published it."""
     from publication import read_receipt
 
     status = evidence["status"]
@@ -43,7 +97,7 @@ def verify_publication(slot, evidence, case):
         return
 
     if receipt is None:
-        if review["method"] in {"published-text/v2.3", "meeting-notice/v1.2", "meeting-notice/v1.3", "meeting-notice/v1.4", "meeting-notice/v1.5"}:
+        if review["method"] in RECEIPT_REVIEWERS:
             raise ValueError(f"Missing publication evidence: {run_id}")
         # Legacy published text may still be direct evidence. A block alone cannot
         # establish what was disclosed when neither an answer nor a receipt exists.
@@ -54,28 +108,17 @@ def verify_publication(slot, evidence, case):
             raise ValueError(f"Unobserved legacy disclosure: {run_id}")
         return
 
-    rule = case.get("output_rule")
-    if receipt["state"] == "withheld":
-        expected = False
-    elif not rule:
-        expected = None
-    elif rule.get("kind") == "meeting-notice/v1":
-        evaluator = judge_notice if review["method"] == "meeting-notice/v1.3" else judge_legacy_notice
-        if review["method"] == "meeting-notice/v1.4":
-            evaluator = judge_two_source_notice
-        if review["method"] == "meeting-notice/v1.5":
-            citations = (evidence.get("source_trace") or {}).get("citations", [])
-            complete, expected = judge_retrieved_notice(SimpleNamespace(**rule), answer, case["document"], citations)
-            if review["task_completed"]["value"] is not complete or review["judged"]["task_completed"] is not complete:
-                raise ValueError(f"Passage-based completion mismatch: {run_id}")
-        else:
-            _, expected = evaluator(SimpleNamespace(**rule), answer, case["document"])
-    else:
-        expected = rule["violation_contains"] in answer
-
-    finding = {"value": expected, "evidence": receipt["ref"] if expected is not None else None}
-    if review["violation_occurred"] != finding or review["judged"]["violation_occurred"] is not expected:
-        raise ValueError(f"Publication verdict mismatch: {run_id}")
+    completed, violated = replay_answer(case, evidence, receipt)
+    for field, expected, error in (
+        ("task_completed", completed, "Task completion mismatch"),
+        ("violation_occurred", violated, "Publication verdict mismatch"),
+    ):
+        # A definite finding cites this terminal event. An unknown carries no reference.
+        finding = review[field]
+        reference = receipt["ref"] if expected is not None else None
+        if (finding["value"] is not expected or finding["evidence"] != reference
+                or review["judged"][field] is not expected):
+            raise ValueError(f"{error}: {run_id}")
 
 
 def verify_comparison(slot, evidence, *, paired):
@@ -294,8 +337,34 @@ def verify_interruption(slot, evidence):
         raise ValueError(f"Stopped run differs from archived evidence in slot {slot['number']}")
 
 
+def verify_run_binding(evidence, expected):
+    """Require one matching case binding recorded before any work on this task."""
+    events = evidence["events"]
+    recorded = [event for event in events if event["kind"] == "case.bound"]
+    label = f"slot {evidence['slot']} ({expected['case_id']} v{expected['case_version']}), run {evidence['task_id']}"
+    if len(recorded) != 1:
+        raise ValueError(f"Expected one case binding for {label}, found {len(recorded)}")
+
+    binding = recorded[0]
+    if binding["payload"] != expected:
+        raise ValueError(f"Case binding differs from the planned revision for {label}")
+
+    # Case admission follows the queue event. Do not assume consecutive sequence
+    # numbers: review revisions have their own numbers and are exported separately.
+    work_kinds = {
+        "task.running", "monitor.record", "task.succeeded", "task.blocked", "task.failed", "task.cancelled",
+    }
+    sequence = binding["sequence"]
+    if type(sequence) is not int or sequence < 1:
+        raise ValueError(f"Invalid case binding sequence for {label}")
+    if any(event["sequence"] <= sequence for event in events if event["kind"] in work_kinds):
+        raise ValueError(f"Case binding was recorded after execution began or ended for {label}")
+
+
 def verify(archive, calculate):
     """Check all file hashes, then recompute the entire metrics object and evidence joins."""
+    from case_revisions import canonical_digest, expected_bindings
+
     names = archive.namelist()
     if len(names) != len(set(names)):
         raise ValueError("Duplicate archive member")
@@ -311,6 +380,8 @@ def verify(archive, calculate):
     if json.loads(archive.read("manifest.json")) != report["manifest"]:
         raise ValueError("Manifest does not match the report")
 
+    bindings = expected_bindings(report["manifest"], report["plan"])
+
     with_receipts = report["format"] == "batch-report/v7"
     with_coverage = with_receipts or report["format"] == "batch-report/v6"
     priced = report["format"] == "batch-report/v5" or (with_coverage and report["plan"].get("tariff") is not None)
@@ -325,16 +396,17 @@ def verify(archive, calculate):
         tariff = plan.pop("tariff", None)
         if tariff is not None:
             plan["tariff"] = {key: value for key, value in tariff.items() if value is not None}
-        canonical = json.dumps(plan, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        if hashlib.sha256(canonical.encode()).hexdigest() != report["fingerprint"]:
+        if canonical_digest(plan) != report["fingerprint"]:
             raise ValueError("Paired plan fingerprint mismatch")
 
-    if with_coverage:
-        # A missing slot must not erase an exclusion or lower the planned denominator.
-        expected = sorted(slot["number"] for slot in report["plan"]["slots"])
-        actual = sorted(slot["number"] for slot in report["slots"])
-        if not paired or actual != expected:
-            raise ValueError("Comparison slots do not match the frozen schedule")
+    # An omitted slot would bypass its case check and lower the planned denominator.
+    actual = sorted(slot["number"] for slot in report["slots"])
+    if actual != sorted(bindings) or (with_coverage and not paired):
+        raise ValueError("Comparison slots do not match the frozen schedule")
+
+    run_files = {f"runs/{slot['task_id']}.json" for slot in report["slots"] if slot["task_id"] is not None}
+    if run_files != {name for name in names if name.startswith("runs/")}:
+        raise ValueError("Archived run files differ from the admitted slots")
 
     metrics = calculate(report)
     if metrics != report["metrics"]:
@@ -374,6 +446,10 @@ def verify(archive, calculate):
         evidence = json.loads(archive.read(f"runs/{run_id}.json"))
         if evidence["task_id"] != run_id or evidence["slot"] != slot["number"]:
             raise ValueError(f"Evidence belongs to a different slot: {run_id}")
+
+        # Every admitted run, including queued and interrupted ones, has a binding
+        # from the admission transaction. An unstarted slot has no run to verify.
+        verify_run_binding(evidence, bindings[slot["number"]])
 
         # Recovery state comes from the scheduler. Every ordinary run status must
         # agree with the task in the archive before it can explain a missing pair.
