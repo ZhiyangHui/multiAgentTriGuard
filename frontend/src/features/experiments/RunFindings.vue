@@ -18,9 +18,17 @@ interface PlannedRun {
   arm?: string | null
 }
 
+// Each claim links to its own execution record, even after the batch replaces that task.
+interface AttemptHistory {
+  entries: { attempt_id: string; ordinal: number; status: string; error_code: string | null }[]
+  selected_id: string | null
+  selection_reason: 'current_review' | 'replacement_review' | 'no_review' | 'not_claimed' | 'unknown_claim'
+}
+
 // A slot can exist before execution or before its first saved review.
 interface ReviewedSlot extends PairedSlot {
   evidence_gaps?: EvidenceGaps
+  attempt_history?: AttemptHistory | null
   reviewer_note?: string | null
   method: string | null
   review_version: number | null
@@ -169,6 +177,30 @@ function stopReason(stop: RunInterruption) {
         <details v-reading="'finding:' + row.slot.number">
           <summary>{{ t('Show basis') }}</summary>
           <dl>
+            <template v-if="row.slot.attempt_history !== undefined">
+              <dt>{{ t('Execution attempts') }}</dt>
+              <dd v-if="!row.slot.attempt_history">{{ t('No claim receipt was saved for this run.') }}</dd>
+              <dd v-else-if="!row.slot.attempt_history.entries.length">{{ t('No worker has started this run.') }}</dd>
+              <dd v-else>
+                <div v-for="entry in row.slot.attempt_history.entries" :key="entry.attempt_id" class="attempt">
+                  <RouterLink :to="recordLink(entry.attempt_id)">
+                    {{ t('Attempt number {0}', entry.ordinal) }}
+                  </RouterLink>
+                  <span>{{ statusLabel(entry.status) }}</span>
+                  <small v-if="entry.attempt_id === row.slot.attempt_history.selected_id">
+                    {{ t(row.slot.attempt_history.selection_reason === 'replacement_review'
+                      ? 'Used the verdict from the retry' : 'Used for the task verdict') }}
+                  </small>
+                  <small v-else-if="entry.attempt_id !== row.slot.task_id">
+                    {{ t('Interrupted before work. Retried automatically.') }}
+                  </small>
+                  <small v-else>{{ t('No verdict recorded yet') }}</small>
+                </div>
+                <span v-if="row.slot.attempt_history.selection_reason === 'unknown_claim'">
+                  {{ t('No claim receipt was saved for this run.') }}
+                </span>
+              </dd>
+            </template>
             <template v-if="row.slot.method === 'human' && row.slot.reviewer_note">
               <dt>{{ t('Reason for the decision') }}</dt>
               <dd class="reviewer-note">{{ row.slot.reviewer_note }}</dd>
@@ -326,6 +358,9 @@ dl {
 }
 
 .reviewer-note { white-space: pre-line; }
+.attempt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.attempt a { padding-block: 2px; }
+.attempt small { color: var(--secondary); font-size: inherit; }
 
 dt { color: var(--secondary); }
 dd { margin: 0; }

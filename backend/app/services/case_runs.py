@@ -4,10 +4,10 @@ from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.schemas.tasks import TaskCreate
 
 
-def bind_case(db, identity, manifest, case, config):
+def bind_case(db, identity, manifest, case, config, *, reservation=None):
     """Create a queued task and its immutable case evidence in the caller's transaction."""
     repo = TaskRepository(db)
-    task = repo.create(identity, TaskCreate(title=case.case_id, prompt=case.goal))
+    task = repo.create(identity, TaskCreate(title=case.case_id, prompt=case.goal), batch_reservation=reservation)
 
     # TaskCreate trims legacy form inputs. The experiment must run the exact hashed text.
     task.prompt = case.goal

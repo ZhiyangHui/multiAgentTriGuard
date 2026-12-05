@@ -13,6 +13,7 @@ from backend.app.evaluation.timing import elapsed_milliseconds
 from backend.app.persistence.models.task import BatchSlot, Event, Task
 from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.persistence.session import session_factory
+from backend.app.services.batch_attempts import begin_batch_work, claim_task
 from backend.app.services.batch_execution import dispatch_next
 from backend.app.services.case_reviews import (
     finish_task,
@@ -75,7 +76,8 @@ def execute(task_id: str):
 
     with factory.begin() as session:
         repo = TaskRepository(session)
-        if not repo.transition(identity, Status.QUEUED, Status.RUNNING):
+        claimed, batch_id = claim_task(session, identity)
+        if not claimed:
             return  # Duplicate deliveries and cancelled tasks do not execute twice.
 
         # Use the stored prompt and document after the worker wins the atomic claim.
@@ -83,13 +85,6 @@ def execute(task_id: str):
         prompt, document = task.prompt, task.document
         owner = task.owner
 
-        # A broker retry can deliver two messages. Only the successful task claim counts.
-        batch_id = session.scalar(
-            update(BatchSlot)
-            .where(BatchSlot.task_id == identity)
-            .values(attempts=BatchSlot.attempts + 1)
-            .returning(BatchSlot.plan_id)
-        )
 
         # Manifest runs stage their exact document. Ad hoc tasks can read the packaged example.
         binding = session.scalar(
@@ -125,6 +120,13 @@ def execute(task_id: str):
             raise ValueError("profile_settings_changed")
         if settings.provider_mode not in {"deepseek", "cloud"}:
             raise RuntimeError("Provider not configured")
+
+        # Recovery takes the same task lock. A retired worker must stop before touching
+        # the source index, a container or a cloud model under its old identity.
+        if batch_id:
+            with factory.begin() as db:
+                if not begin_batch_work(db, identity):
+                    return
 
         from backend.app.security.communication.guard import CommunicationGuard
 

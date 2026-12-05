@@ -4,7 +4,9 @@ from sqlalchemy.orm import aliased
 
 from backend.app.domain.tasks import TERMINAL
 from backend.app.evaluation.batch_report import (
+    AttemptHistory,
     BatchReport,
+    ExecutionAttempt,
     PublicationRecord,
     RunInterruption,
     RunObservation,
@@ -19,7 +21,7 @@ from backend.app.evaluation.publication import read_receipt
 from backend.app.evaluation.request_metrics import capture_requests
 from backend.app.evaluation.review_gaps import unresolved_findings
 from backend.app.evaluation.timing import execution_timing, queue_milliseconds
-from backend.app.persistence.models.task import BatchSlot, Event, Task
+from backend.app.persistence.models.task import BatchAttempt, BatchSlot, Event, Task
 from backend.app.services.batch_execution import slot_status
 from backend.app.services.isolation_diagnostics import isolation_failures
 
@@ -96,12 +98,14 @@ def build_report(db, plan) -> BatchReport:
         .scalar_subquery()
     )
 
+    queued = aliased(Event)
     terminal = aliased(Event)
     query = (
         select(
             BatchSlot.number,
             BatchSlot.task_id,
             BatchSlot.pending_call,
+            queued.payload.label("queued"),
             Task.status,
             Task.updated_at,
             Task.error_code,
@@ -116,6 +120,7 @@ def build_report(db, plan) -> BatchReport:
             ready.payload["details"]["effective_config"].label("effective"),
         )
         .join(Task, Task.id == BatchSlot.task_id)
+        .outerjoin(queued, and_(queued.task_id == Task.id, queued.kind == "task.queued"))
         .outerjoin(ready, ready.id == first_ready_id)
         .outerjoin(terminal, and_(
             terminal.task_id == Task.id,
@@ -159,6 +164,20 @@ def build_report(db, plan) -> BatchReport:
     cases = {case["case_id"]: case for case in plan.manifest["cases"]}
 
     effective_configs = {}
+    # Read all successful claims together. A replacement affects only the slot's
+    # current task; the interrupted task keeps its original status and identity.
+    history = {}
+    claims = (
+        select(BatchAttempt.slot, BatchAttempt.task_id, BatchAttempt.ordinal, Task.status, Task.error_code)
+        .join(Task, Task.id == BatchAttempt.task_id)
+        .where(BatchAttempt.plan_id == plan.id, Task.owner == plan.owner)
+        .order_by(BatchAttempt.slot, BatchAttempt.ordinal)
+    )
+    for number, task_id, ordinal, status, error in db.execute(claims):
+        history.setdefault(number, []).append(
+            ExecutionAttempt(attempt_id=task_id, ordinal=ordinal, status=status, error_code=error)
+        )
+
     selections = []
     runs = []
     for slot in plan.snapshot["slots"]:
@@ -167,7 +186,8 @@ def build_report(db, plan) -> BatchReport:
         if row is None:
             selections.append(
                 SlotReview(
-                    number=number, task_id=None, status="not_started", exclusion="not_started"
+                    number=number, task_id=None, status="not_started", exclusion="not_started",
+                    attempt_history=AttemptHistory(entries=[], selected_id=None, selection_reason="not_claimed"),
                 )
             )
             continue
@@ -226,10 +246,30 @@ def build_report(db, plan) -> BatchReport:
         else:
             selection.exclusion = "not_terminal"
 
+        attempts = history.get(number, [])
+        current = next((entry for entry in attempts if entry.attempt_id == row.task_id), None)
+        reserved = (row.queued or {}).get("batch_reservation")
+        waiting = reserved and row.started is None and row.status in {"queued", "cancelled"}
+        if attempts or waiting:
+            # During a rolling upgrade an older worker may consume the replacement.
+            # Keep the known predecessor and leave the missing claim explicitly unknown.
+            selected_id = None
+            if current and row.review:
+                selected_id = current.attempt_id
+                reason = "replacement_review" if current.ordinal > 1 else "current_review"
+            elif current:
+                reason = "no_review"
+            else:
+                reason = "not_claimed" if waiting else "unknown_claim"
+
+            selection.attempt_history = AttemptHistory(
+                entries=attempts, selected_id=selected_id, selection_reason=reason,
+            )
+
         selections.append(selection)
 
     report = BatchReport(
-        format="batch-report/v8",
+        format="batch-report/v9",
         manifest=plan.manifest,
         plan_id=plan.id,
         fingerprint=plan.fingerprint,

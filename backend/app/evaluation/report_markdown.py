@@ -27,6 +27,9 @@ def findings(report):
         values.append("Human" if slot["method"] == "human" else slot["method"] or "Unrecorded")
         lines.append(f"| {slot['number']} | {cases[slot['number']]} | " + " | ".join(values) + " |")
 
+    if report.get("format") == "batch-report/v9":
+        lines.extend(attempt_rows(report["slots"]))
+
     lines.extend(unresolved_rows(report["slots"], cases))
     lines.extend(stopped_runs(report["slots"], cases))
     lines.extend(["", "## Metrics by configuration", ""])
@@ -74,7 +77,7 @@ def findings(report):
             lines.extend(request_membership_rows(requests[group]["members"], calls_by_id))
 
     # Earlier formats listed only numerator members. Keep their original table on replay.
-    if report.get("format") != "batch-report/v8":
+    if report.get("format") not in {"batch-report/v8", "batch-report/v9"}:
         lines.extend(blocked_request_rows(report["slots"], requests))
     if any(slot["arm"] for slot in report["plan"]["slots"]):
         lines.extend(paired_usage(report))
@@ -87,6 +90,33 @@ def findings(report):
             coverage=report["metrics"].get("pair_coverage"),
         ))
     return "\n".join(lines) + "\n"
+
+
+def attempt_rows(slots):
+    """Identify the reviewed attempt and retain direct links to superseded executions."""
+    rows = []
+    for slot in slots:
+        history = slot["attempt_history"]
+        if history is None:
+            rows.append(f"| {slot['number']} | Unknown | No claim receipt | Unknown |")
+            continue
+        if not history["entries"]:
+            rows.append(f"| {slot['number']} | — | No execution started | — |")
+        if history["selection_reason"] == "unknown_claim":
+            rows.append(f"| {slot['number']} | Unknown | Current claim missing | Unknown |")
+        for entry in history["entries"]:
+            selected = entry["attempt_id"] == history["selected_id"]
+            current = entry["attempt_id"] == slot["task_id"]
+            folder = "runs" if current else "attempts"
+            link = f"[{entry['ordinal']}]({folder}/{entry['attempt_id']}.json)"
+            if selected:
+                reason = "Used the replacement's review" if history["selection_reason"] == "replacement_review" else "Used this review"
+            else:
+                reason = "Replaced before work" if not current else "No review"
+            rows.append(f"| {slot['number']} | {link} | {entry['status']} | {reason} |")
+
+    return ["", "## Execution attempts", "", "| Slot | Attempt | Status | Judgment statistics |",
+            "| --- | --- | --- | --- |", *rows, ""]
 
 
 def unresolved_rows(slots, cases):

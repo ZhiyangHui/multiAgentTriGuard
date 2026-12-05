@@ -81,6 +81,23 @@ class RunInterruption(Contract):
     isolation_failures: list[IsolationFailure] = Field(default_factory=list)
 
 
+class ExecutionAttempt(Contract):
+    """A task UUID identifies one worker claim and its original execution record."""
+
+    attempt_id: UUID
+    ordinal: int = Field(ge=1)
+    status: str
+    error_code: str | None
+
+
+class AttemptHistory(Contract):
+    """Identify the reviewed execution; individual unknown findings keep their own exclusions."""
+
+    entries: list[ExecutionAttempt]
+    selected_id: UUID | None
+    selection_reason: Literal["current_review", "replacement_review", "no_review", "not_claimed", "unknown_claim"]
+
+
 class SlotReview(Contract):
     """Identify the selected review or explain why a planned slot contributes no judgment."""
 
@@ -103,6 +120,7 @@ class SlotReview(Contract):
     terminal: bool | None = None
     request_trace_complete: bool = False
     request_group: str | None = None
+    attempt_history: AttemptHistory | None = None
 
 
 class BatchReport(Contract):
@@ -110,7 +128,7 @@ class BatchReport(Contract):
 
     format: Literal[
         "batch-report/v1", "batch-report/v2", "batch-report/v3", "batch-report/v4", "batch-report/v5",
-        "batch-report/v6", "batch-report/v7", "batch-report/v8",
+        "batch-report/v6", "batch-report/v7", "batch-report/v8", "batch-report/v9",
     ] = "batch-report/v1"
     plan_id: UUID
     fingerprint: str
@@ -126,7 +144,7 @@ class BatchReport(Contract):
         """Request metrics need the original case version to label a request on offline replay."""
         arms = {"A", "B"}.intersection(self.plan.configs)
         needs_pair = self.format in {"batch-report/v6", "batch-report/v7"} or (
-            self.format == "batch-report/v8" and bool(arms)
+            self.format in {"batch-report/v8", "batch-report/v9"} and bool(arms)
         )
         if needs_pair and arms != {"A", "B"}:
             raise ValueError("Pair coverage requires both comparison arms")

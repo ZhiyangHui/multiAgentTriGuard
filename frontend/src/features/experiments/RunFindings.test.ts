@@ -25,6 +25,13 @@ async function renderStoppedRuns(errorCode = 'model_timeout', diagnostics?: Isol
         {
           number: 1, task_id: 'first', status: 'needs_review', method: 'human',
           review_version: 1, exclusion: null,
+          attempt_history: {
+            entries: [
+              { attempt_id: 'retired', ordinal: 1, status: 'failed', error_code: 'batch_worker_interrupted' },
+              { attempt_id: 'first', ordinal: 2, status: 'failed', error_code: errorCode },
+            ],
+            selected_id: 'first', selection_reason: 'replacement_review',
+          },
           evidence_gaps: { task_completed: 'The reviewer left this question open.' },
           interruption: { status: 'failed', error_code: errorCode, event_sequence: 12, isolation_failures: diagnostics },
         },
@@ -49,6 +56,10 @@ it.each(['Simplified Chinese', 'Traditional Chinese', 'English'] as const)(
     const html = await renderStoppedRuns()
 
     expect(html).toContain(t('Run failed'))
+    expect(html).toContain(t('Attempt number {0}', 2))
+    expect(html).toContain(t('Used the verdict from the retry'))
+    expect(html).toContain(t('Interrupted before work. Retried automatically.'))
+    expect(html).toContain('/experiments/batch/example/records/retired')
     expect(html).toContain(t('model_timeout'))
     expect(html).toContain(t('Violation confirmed'))
     expect(html).toContain('/experiments/batch/example/records/first?event=12')

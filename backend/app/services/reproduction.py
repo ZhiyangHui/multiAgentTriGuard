@@ -108,6 +108,26 @@ def guide(report):
     return "\n".join(lines) + "\n"
 
 
+def run_events(db, task_id, review_version=None):
+    """Archive the original sequence and project bulky inputs to their immutable case receipt."""
+    events = []
+    review = None
+    query = select(Event).where(Event.task_id == task_id).order_by(Event.sequence)
+    for event in db.scalars(query):
+        if event.kind == "case.reviewed":
+            if event.payload["version"] == review_version:
+                review = event.payload
+            continue
+
+        payload = binding_receipt(event.payload) if event.kind == "case.bound" else event.payload
+        events.append({
+            "sequence": event.sequence, "kind": event.kind,
+            "at": event.created_at.isoformat(), "payload": payload,
+        })
+
+    return events, review
+
+
 def write_bundle(stream, db, plan, report):
     """Write only the selected batch and fixed reviewer resources to the provided file."""
     hashes = {}
@@ -152,24 +172,21 @@ def write_bundle(stream, db, plan, report):
             if task is None:
                 raise ValueError("Archived task is missing from its workspace")
 
-            events = []
-            review = None
-            query = select(Event).where(Event.task_id == task.id).order_by(Event.sequence)
-            for event in db.scalars(query):
-                if event.kind == "case.reviewed":
-                    if event.payload["version"] == slot.review_version:
-                        review = event.payload
+            # Superseded attempts keep a separate evidence file and never enter the run totals.
+            for entry in slot.attempt_history.entries if slot.attempt_history else ():
+                if entry.attempt_id == task.id:
                     continue
+                prior = db.scalar(select(Task).where(Task.id == entry.attempt_id, Task.owner == plan.owner))
+                if prior is None:
+                    raise ValueError("Prior attempt is missing from its workspace")
 
-                # Read from the run itself. Reconstructing this receipt from the
-                # report would make a swapped case appear to validate itself.
-                payload = binding_receipt(event.payload) if event.kind == "case.bound" else event.payload
-                events.append({
-                    "sequence": event.sequence,
-                    "kind": event.kind,
-                    "at": event.created_at.isoformat(),
-                    "payload": payload,
+                prior_events, _ = run_events(db, prior.id)
+                write_json(f"attempts/{prior.id}.json", {
+                    "slot": slot.number, "task_id": str(prior.id), "status": prior.status,
+                    "error": prior.error_code, "events": prior_events,
                 })
+
+            events, review = run_events(db, task.id, slot.review_version)
 
             if slot.review_version is not None and review is None:
                 raise ValueError("The selected review revision is missing")

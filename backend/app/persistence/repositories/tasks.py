@@ -22,12 +22,14 @@ class TaskRepository:
             Event(task_id=task.id, sequence=task.event_sequence, kind=kind, payload=payload)
         )
 
-    def create(self, owner, data, *, assessment_language=None):
+    def create(self, owner, data, *, assessment_language=None, batch_reservation=None):
         """Create a task and queue event, flushing to make the task ID available."""
         task = Task(owner=owner, **data.model_dump())
         self.session.add(task)
         self.session.flush()
         queued = {"status": "queued"}
+        if batch_reservation is not None:
+            queued["batch_reservation"] = batch_reservation
         if assessment_language:
             queued["assessment_language"] = assessment_language
         self.add_event(task, "task.queued", queued)
@@ -71,7 +73,7 @@ class TaskRepository:
 
     def transition(
         self, task_id, before, after, result=None, error_code=None, *,
-        publication=None, worker_elapsed_ns=None,
+        publication=None, worker_elapsed_ns=None, batch_attempt=None,
     ):
         """Update only when the expected state matches; return False without an event on contention."""
         validate_transition(Status(before), Status(after))
@@ -90,6 +92,8 @@ class TaskRepository:
         self.session.expire_all()
         task = self.get(task_id)
         payload = {"status": str(after), "error_code": error_code}
+        if batch_attempt is not None:
+            payload["batch_attempt"] = batch_attempt
         if publication is not None:
             payload["publication"] = publication
 

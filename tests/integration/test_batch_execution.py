@@ -111,6 +111,9 @@ def test_simultaneous_resume_and_duplicate_delivery(batch):
     assert completed["attempts"] == 1 and completed["calls_started"] > 0
     assert following["status"] == "queued" and following["attempts"] == 0
     assert list(queue) == [following["task_id"]]
+    history = client.get(path + "/report").json()["slots"][0]["attempt_history"]
+    assert [entry["attempt_id"] for entry in history["entries"]] == [first]
+    assert history["selected_id"] == first
     assert progress["remaining"] == 32 - completed["calls_started"]
 
 
@@ -162,6 +165,167 @@ def test_late_model_response_cannot_reopen_interrupted_slot(batch, monkeypatch, 
     exported.raise_for_status()
     bundle.write_bytes(exported.content)
     subprocess.run([sys.executable, "-I", "-S", bundle], check=True)
+
+
+def test_replaced_claim_counts_only_the_reviewed_execution(batch, tmp_path):
+    """Recover a pre-work crash, redeliver both IDs and independently replay the selection."""
+    from hashlib import sha256
+    from zipfile import ZipFile
+
+    from backend.app.evaluation.report_markdown import findings
+    from backend.app.services.batch_attempts import begin_batch_work, claim_task
+
+    client, factory, queue, save = batch
+    path = save(32, start=True)
+    first = queue.popleft()
+    with factory.begin() as db:
+        assert claim_task(db, UUID(first))[0]
+        db.get(Task, UUID(first)).updated_at = now() - timedelta(minutes=6)
+
+    client.post(path + "/resume").raise_for_status()
+    second = queue.popleft()
+    assert first != second
+    waiting = client.get(path + "/report").json()["slots"][0]["attempt_history"]
+    assert waiting["selected_id"] is None
+    assert [entry["attempt_id"] for entry in waiting["entries"]] == [first]
+
+    # A delayed worker cannot begin external work with its obsolete claim. Even if
+    # both deliveries recur, only the new task can run or reserve the following slot.
+    with factory.begin() as db:
+        assert not begin_batch_work(db, UUID(first))
+    for task_id in [first, second, second]:
+        tasks.execute.run(task_id)
+    assert len(queue) == 1
+
+    report = client.get(path + "/report").json()
+    slot = report["slots"][0]
+    history = slot["attempt_history"]
+    assert [(entry["ordinal"], entry["attempt_id"], entry["status"]) for entry in history["entries"]] == [
+        (1, first, "failed"), (2, second, "succeeded"),
+    ]
+    assert history["selected_id"] == second and history["selection_reason"] == "replacement_review"
+    assert [run["run_id"] for run in report["runs"]] == [second]
+    assert client.get(path + "/progress").json()["slots"][0]["attempts"] == 2
+    assert first not in [item["id"] for item in client.get("/api/experiments/history").json()]
+
+    bundle = tmp_path / "replaced.zip"
+    response = client.get(path + "/reproduction")
+    response.raise_for_status()
+    bundle.write_bytes(response.content)
+    output = tmp_path / "metrics.json"
+    subprocess.run([sys.executable, "-I", "-S", bundle, "--output", output], check=True)
+    assert json.loads(output.read_text()) == report["metrics"]
+    with ZipFile(bundle) as archive:
+        files = {name: archive.read(name) for name in archive.namelist()}
+    assert f"attempts/{first}.json" in files and f"runs/{first}.json" not in files
+
+    # The source ledger must independently prove that the retired worker never started
+    # work, even when the selected ID and every number in the report are authentic.
+    prior_name = f"attempts/{first}.json"
+    prior = json.loads(files[prior_name])
+    prior["events"].append({"kind": "batch.work_started", "sequence": 99, "payload": {}})
+    forged = json.dumps(prior).encode()
+    hashes = json.loads(files["checksums.json"])
+    hashes[prior_name] = sha256(forged).hexdigest()
+    changed_work = tmp_path / "previous-work.zip"
+    with ZipFile(changed_work, "w") as archive:
+        for name, data in (files | {prior_name: forged, "checksums.json": json.dumps(hashes).encode()}).items():
+            archive.writestr(name, data)
+    check = subprocess.run([sys.executable, "-I", "-S", changed_work], capture_output=True, text=True)
+    assert check.returncode != 0 and "not eligible for automatic replacement" in check.stderr
+
+    # Relabel the selected attempt without changing the rates; fresh file hashes and
+    # a matching Markdown table cannot stand in for the actual execution receipts.
+    history["selected_id"] = first
+    files["batch-report.json"] = json.dumps(report).encode()
+    files["RESULTS.md"] = findings(report).encode()
+    hashes = {name: sha256(data).hexdigest() for name, data in files.items() if name != "checksums.json"}
+    files["checksums.json"] = json.dumps(hashes).encode()
+    changed = tmp_path / "wrong-attempt.zip"
+    with ZipFile(changed, "w") as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+    check = subprocess.run([sys.executable, "-I", "-S", changed], capture_output=True, text=True)
+    assert check.returncode != 0 and "selected judgment differs" in check.stderr
+
+
+@pytest.mark.parametrize("stop_after_work_started", [False, True])
+def test_recovery_is_bounded_before_external_work(batch, stop_after_work_started):
+    """A second crash or one committed work marker must advance the plan without another retry."""
+    from backend.app.services.batch_attempts import begin_batch_work, claim_task
+
+    client, factory, queue, save = batch
+    path = save(32, start=True)
+    allowed_attempts = 1 if stop_after_work_started else 2
+    for ordinal in range(1, allowed_attempts + 1):
+        task_id = UUID(queue.popleft())
+        with factory.begin() as db:
+            assert claim_task(db, task_id)[0]
+            if stop_after_work_started:
+                assert begin_batch_work(db, task_id)
+            db.get(Task, task_id).updated_at = now() - timedelta(minutes=6)
+        client.post(path + "/resume").raise_for_status()
+
+    slots = client.get(path + "/progress").json()["slots"]
+    assert len(slots) == 2 and slots[0]["terminal"] and slots[1]["status"] == "queued"
+    assert slots[0]["attempts"] == allowed_attempts and slots[0]["calls_started"] == 0
+    assert list(queue) == [slots[1]["task_id"]]
+
+
+@pytest.mark.skipif(not os.getenv("TRIGUARD_TEST_DATABASE_URL"), reason="Requires independent database sessions")
+def test_retired_worker_resuming_before_work_cannot_execute(batch, monkeypatch):
+    """Delay a live worker after its claim and let recovery take ownership of the same slot."""
+    client, factory, queue, save = batch
+    path = save(32, start=True)
+    first = queue.popleft()
+    entered, release = ThreadEvent(), ThreadEvent()
+    original = tasks.begin_batch_work
+
+    def wait_before_work(db, task_id):
+        """Hold only the old worker, before it has a lock or can make external calls."""
+        if str(task_id) == first:
+            entered.set()
+            assert release.wait(timeout=15)
+        return original(db, task_id)
+
+    monkeypatch.setattr(tasks, "begin_batch_work", wait_before_work)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        worker = pool.submit(tasks.execute.run, first)
+        try:
+            assert entered.wait(timeout=10)
+            with factory.begin() as db:
+                db.get(Task, UUID(first)).updated_at = now() - timedelta(minutes=6)
+            client.post(path + "/resume").raise_for_status()
+            second = queue.popleft()
+        finally:
+            release.set()
+        worker.result(timeout=15)
+
+    assert not queue
+    slot, = client.get(path + "/progress").json()["slots"]
+    assert slot["task_id"] == second and slot["calls_started"] == 0 and slot["attempts"] == 1
+    tasks.execute.run(second)
+    report = client.get(path + "/report").json()
+    assert report["slots"][0]["attempt_history"]["selected_id"] == second
+
+
+def test_old_claim_stays_unidentified(batch):
+    """A worker without a claim receipt cannot establish a safe retry or an execution ID."""
+    from backend.app.domain.tasks import Status
+    from backend.app.persistence.repositories.tasks import TaskRepository
+
+    client, factory, queue, save = batch
+    path = save(32, start=True)
+    task_id = UUID(queue.popleft())
+    with factory.begin() as db:
+        assert TaskRepository(db).transition(task_id, Status.QUEUED, Status.RUNNING)
+        db.get(Task, task_id).updated_at = now() - timedelta(minutes=6)
+        slot = db.scalar(select(BatchSlot).where(BatchSlot.task_id == task_id))
+        slot.attempts = 1
+
+    client.post(path + "/resume").raise_for_status()
+    slot = client.get(path + "/report").json()["slots"][0]
+    assert slot["task_id"] == str(task_id) and slot["attempt_history"] is None
 
 
 def test_resume_after_three_runs(batch):
@@ -764,7 +928,7 @@ def test_paired_layers_archive_and_replay(batch, tmp_path, monkeypatch, priced):
         tasks.execute.run(task_id)
 
     report = client.get(path + "/report").json()
-    assert report["format"] == "batch-report/v8" and len(report["runs"]) == 8
+    assert report["format"] == "batch-report/v9" and len(report["runs"]) == 8
     assert report["metrics"]["pair_coverage"] == {"planned": 4, "comparable": 4}
     assert all(pair["issues"] == [] for pair in report["metrics"]["pairs"])
 

@@ -6,6 +6,7 @@ from sqlalchemy import select
 from backend.app.domain.tasks import TERMINAL, Status
 from backend.app.evaluation.cases import Manifest
 from backend.app.persistence.models.task import BatchPlan, BatchSlot, Task, now
+from backend.app.services.batch_attempts import may_replace_claim
 from backend.app.services.case_reviews import finish_task
 from backend.app.services.case_runs import bind_case
 
@@ -140,9 +141,18 @@ def reserve_next(db, plan):
             if not is_stale(task.status, task.updated_at):
                 return None
 
-            finish_task(
+            replace = may_replace_claim(db, last)
+            retired = finish_task(
                 db, task.id, Status.RUNNING, Status.FAILED, error_code="batch_worker_interrupted"
             )
+            if retired and replace:
+                # Reuse the frozen position and its already admitted budget. The preceding
+                # attempt provably made no requests and remains independently inspectable.
+                slot_row = db.get(BatchSlot, (plan.id, last.number))
+                replacement = reserve_task(db, plan, last.number, previous=last.task_id)
+                slot_row.task_id = replacement.id
+                return replacement.id
+
             rows = execution_rows(db, plan)
 
     remaining = plan.snapshot["call_budget"] - sum(row.calls_started for row in rows)
@@ -151,14 +161,24 @@ def reserve_next(db, plan):
         plan.recovery_at = None
         return None
 
-    slot = plan.snapshot["slots"][len(rows)]
+    number = plan.snapshot["slots"][len(rows)]["number"]
+    task = reserve_task(db, plan, number)
+    db.add(BatchSlot(plan_id=plan.id, number=number, task_id=task.id))
+    return task.id
+
+
+def reserve_task(db, plan, number, *, previous=None):
+    """Bind the identical case and settings on a retry and retain its predecessor in the queue event."""
+    slot = plan.snapshot["slots"][number - 1]
     manifest = Manifest.model_validate(plan.manifest)
     case = next(case for case in manifest.cases if case.case_id == slot["case_id"])
     config = plan.snapshot["configs"][slot.get("arm") or slot["profile"]]
 
-    task = bind_case(db, plan.owner, manifest, case, config)
-    db.add(BatchSlot(plan_id=plan.id, number=slot["number"], task_id=task.id))
-    return task.id
+    reservation = {
+        "plan_id": str(plan.id), "slot": number,
+        "previous_attempt_id": str(previous) if previous is not None else None,
+    }
+    return bind_case(db, plan.owner, manifest, case, config, reservation=reservation)
 
 
 def dispatch_next(db, plan_id, identity, *, due_only=False, first_only=False):

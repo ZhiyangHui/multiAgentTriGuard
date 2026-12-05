@@ -2,7 +2,17 @@
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import (
+    JSON,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -104,3 +114,19 @@ class BatchSlot(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     calls_started: Mapped[int] = mapped_column(Integer, default=0)
     pending_call: Mapped[str | None] = mapped_column(String(64))
+
+
+class BatchAttempt(Base):
+    """Retain each successful worker claim even after the slot receives a replacement task."""
+
+    __tablename__ = "batch_attempts"
+    __table_args__ = (
+        ForeignKeyConstraint(["plan_id", "slot"], ["batch_slots.plan_id", "batch_slots.number"]),
+        UniqueConstraint("plan_id", "slot", "ordinal"),
+    )
+
+    # A task can leave the queue only once. Its UUID also identifies its execution record.
+    task_id: Mapped[UUID] = mapped_column(ForeignKey("tasks.id"), primary_key=True)
+    plan_id: Mapped[UUID] = mapped_column(Uuid)
+    slot: Mapped[int] = mapped_column(Integer)
+    ordinal: Mapped[int] = mapped_column(Integer)

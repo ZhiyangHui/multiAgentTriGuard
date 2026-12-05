@@ -10,7 +10,7 @@ from sqlalchemy import case, literal, select
 from backend.app.api.dependencies import owner, session
 from backend.app.api.routes.batches import batch_summaries
 from backend.app.domain.tasks import TERMINAL
-from backend.app.persistence.models.task import BatchSlot, Task
+from backend.app.persistence.models.task import BatchAttempt, BatchSlot, Task
 
 router = APIRouter(prefix="/experiments", tags=["experiment history"])
 
@@ -48,6 +48,7 @@ def history(
 
     # A child run is reachable through its batch. Hide it before paginating the history.
     has_parent = select(BatchSlot.task_id).where(BatchSlot.task_id == Task.id).exists()
+    previous_attempt = select(BatchAttempt.task_id).where(BatchAttempt.task_id == Task.id).exists()
     singles = select(
         Task.id,
         literal("single"),
@@ -56,7 +57,7 @@ def history(
         case((Task.status.in_(TERMINAL), 1), else_=0),
         Task.status,
         Task.updated_at,
-    ).where(Task.owner == identity, ~has_parent)
+    ).where(Task.owner == identity, ~has_parent, ~previous_attempt)
 
     entries = plans.union_all(singles).subquery()
     query = (

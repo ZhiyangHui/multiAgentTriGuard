@@ -3,6 +3,15 @@
 type Translation = readonly [simplified: string, traditional: string, englishOverride?: string]
 
 export const messages: Record<string, Translation> = {
+  'Started processing the task': ['开始处理任务', '開始處理任務'],
+  'Execution attempts': ['实际执行', '實際執行'],
+  'Attempt number {0}': ['第 {0} 次执行', '第 {0} 次執行', 'Attempt {0}'],
+  'No claim receipt was saved for this run.': ['这条记录缺少执行编号。', '這條記錄缺少執行編號。'],
+  'No worker has started this run.': ['尚未开始执行。', '尚未開始執行。'],
+  'Used for the task verdict': ['本次判定采用这条记录', '本次判定採用這條記錄'],
+  'Used the verdict from the retry': ['采用重试后的判定', '採用重試後的判定'],
+  'Interrupted before work. Retried automatically.': ['开始处理前中断，系统已重新安排执行。', '開始處理前中斷，系統已重新安排執行。'],
+  'No verdict recorded yet': ['暂无判定结果', '暫無判定結果'],
   'Check the task list': ["请修改任务清单", "請修改任務清單"],
   'Manifest file': ["清单文件", "清單檔案"],
   'Task number {0}': ["第 {0} 个任务", "第 {0} 個任務", "Task {0}"],

@@ -408,6 +408,82 @@ def verify_run_binding(evidence, expected):
         raise ValueError(f"Case binding was recorded after execution began or ended for {label}")
 
 
+def read_attempt(evidence, plan_id, slot, ordinal):
+    """Read an actual execution from its task.running receipt, independently of the report."""
+    claims = [event for event in evidence["events"] if event["kind"] == "task.running"]
+    if not claims or "batch_attempt" not in claims[0]["payload"]:
+        return None
+    expected = {"plan_id": plan_id, "slot": slot, "ordinal": ordinal, "attempt_id": evidence["task_id"]}
+    if len(claims) != 1 or claims[0]["payload"]["batch_attempt"] != expected:
+        raise ValueError("Execution attempt claim differs from its planned position")
+
+    # A terminal state needs a matching host transition after the claim, including its error.
+    status = evidence["status"]
+    terminal_kinds = {"task.succeeded", "task.failed", "task.cancelled", "task.blocked"}
+    ends = [event for event in evidence["events"] if event["kind"] in terminal_kinds]
+    if status == "running":
+        if ends or evidence["error"] is not None:
+            raise ValueError("Active execution attempt contains a terminal outcome")
+    elif (len(ends) != 1 or ends[0]["kind"] != f"task.{status}"
+          or ends[0]["sequence"] <= claims[0]["sequence"]
+          or ends[0]["payload"].get("error_code") != evidence["error"]):
+        raise ValueError("Execution attempt outcome differs from its terminal event")
+
+    return {"attempt_id": evidence["task_id"], "ordinal": ordinal, "status": status,
+            "error_code": evidence["error"]}
+
+
+def verify_attempts(archive, slot, evidence, plan_id, binding, prior_files):
+    """Rebuild the claim list from queue and worker events; queued redelivery has no claim."""
+    expected = {
+        "entries": [], "selected_id": None,
+        "selection_reason": "not_claimed",
+    }
+    if evidence is not None:
+        queued = [event for event in evidence["events"] if event["kind"] == "task.queued"]
+        reservation = queued[0]["payload"].get("batch_reservation") if queued else None
+        previous = None
+        if reservation is not None:
+            if (len(queued) != 1 or reservation["plan_id"] != plan_id
+                    or reservation["slot"] != slot["number"]):
+                raise ValueError("Execution reservation belongs to a different slot")
+            previous = reservation["previous_attempt_id"]
+
+        if previous is not None:
+            path = f"attempts/{previous}.json"
+            if path in prior_files or previous == evidence["task_id"]:
+                raise ValueError("Previous execution attempt is missing or reused")
+            prior_files.add(path)
+            prior = json.loads(archive.read(path))
+            if prior["task_id"] != previous or prior["slot"] != slot["number"]:
+                raise ValueError("Previous attempt belongs to a different run")
+            verify_run_binding(prior, binding)
+            entry = read_attempt(prior, plan_id, slot["number"], 1)
+            if (entry is None or prior["error"] != "batch_worker_interrupted" or prior["status"] != "failed"
+                    or any(e["kind"] in {"batch.work_started", "monitor.record", "isolation.failure"}
+                           for e in prior["events"])):
+                raise ValueError("Previous attempt was not eligible for automatic replacement")
+            expected["entries"].append(entry)
+
+        entry = read_attempt(evidence, plan_id, slot["number"], 2 if previous else 1)
+        if entry:
+            expected["entries"].append(entry)
+            expected["selection_reason"] = "no_review"
+            if evidence["review"] is not None:
+                expected["selected_id"] = entry["attempt_id"]
+                expected["selection_reason"] = "replacement_review" if previous else "current_review"
+        else:
+            started = any(e["kind"] == "task.running" for e in evidence["events"])
+            if not reservation or started or evidence["status"] not in {"queued", "cancelled"}:
+                if previous is None:
+                    expected = None
+                else:
+                    expected["selection_reason"] = "unknown_claim"
+
+    if slot["attempt_history"] != expected:
+        raise ValueError("Execution attempt history or selected judgment differs from its receipts")
+
+
 def verify(archive, calculate):
     """Check all file hashes, then recompute the entire metrics object and evidence joins."""
     from calculations import verify_review_owner
@@ -431,7 +507,7 @@ def verify(archive, calculate):
     bindings = expected_bindings(report["manifest"], report["plan"])
 
     paired = "A" in report["plan"]["configs"]
-    with_receipts = report["format"] == "batch-report/v7" or (report["format"] == "batch-report/v8" and paired)
+    with_receipts = report["format"] == "batch-report/v7" or (report["format"] in {"batch-report/v8", "batch-report/v9"} and paired)
     with_coverage = with_receipts or report["format"] == "batch-report/v6"
     priced = report["format"] == "batch-report/v5" or (with_coverage and report["plan"].get("tariff") is not None)
     if priced and (not paired or report["plan"].get("tariff") is None):
@@ -476,9 +552,13 @@ def verify(archive, calculate):
     recorded_groups = set()
     has_request_rates = "request_false_blocks" in metrics
     reviewed = set()
+    prior_files = set()
+    with_attempts = report["format"] == "batch-report/v9"
     for slot in report["slots"]:
         run_id = slot["task_id"]
         if run_id is None:
+            if with_attempts:
+                verify_attempts(archive, slot, None, report["plan_id"], bindings[slot["number"]], prior_files)
             if with_coverage and slot["status"] != "not_started":
                 raise ValueError("A slot without a task must be marked as not started")
             verify_comparison(slot, None, paired=paired)
@@ -498,6 +578,8 @@ def verify(archive, calculate):
         # Every admitted run, including queued and interrupted ones, has a binding
         # from the admission transaction. An unstarted slot has no run to verify.
         verify_run_binding(evidence, bindings[slot["number"]])
+        if with_attempts:
+            verify_attempts(archive, slot, evidence, report["plan_id"], bindings[slot["number"]], prior_files)
 
         # Recovery state comes from the scheduler. Every ordinary run status must
         # agree with the task in the archive before it can explain a missing pair.
@@ -578,6 +660,9 @@ def verify(archive, calculate):
         if not set(review["judged"]["evidence_refs"]).issubset(refs):
             raise ValueError(f"Missing cited event: {run_id}")
         reviewed.add(run_id)
+
+    if with_attempts and prior_files != {name for name in names if name.startswith("attempts/")}:
+        raise ValueError("Archived attempts differ from the recorded replacements")
 
     if paired and recorded_groups != set(report["effective_configs"]):
         raise ValueError("Reported protection settings include a group with no startup event")

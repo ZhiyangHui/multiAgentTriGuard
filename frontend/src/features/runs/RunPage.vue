@@ -1090,6 +1090,7 @@ function explain(codes: string[]) {
               <span v-if="event.payload.publication && ['task.succeeded', 'task.blocked'].includes(event.kind)">
                 {{ t(event.kind === 'task.succeeded' ? 'Final answer published' : 'Final answer withheld') }}
               </span>
+              <span v-else-if="event.kind === 'batch.work_started'">{{ t('Started processing the task') }}</span>
               <span v-else-if="event.kind === 'isolation.failure'">
                 {{ t('isolation_' + event.payload.stage) }}
                 <small>{{ t('Diagnostic reference') }} · <code>{{ event.payload.reference }}</code></small>

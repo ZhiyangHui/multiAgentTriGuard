@@ -1347,6 +1347,49 @@
         "title": "AssessmentReport",
         "description": "Version one contains the original inputs, published answer and selected review event."
       },
+      "AttemptHistory": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionAttempt"
+            },
+            "type": "array",
+            "title": "Entries"
+          },
+          "selected_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Id"
+          },
+          "selection_reason": {
+            "type": "string",
+            "enum": [
+              "current_review",
+              "replacement_review",
+              "no_review",
+              "not_claimed",
+              "unknown_claim"
+            ],
+            "title": "Selection Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "entries",
+          "selected_id",
+          "selection_reason"
+        ],
+        "title": "AttemptHistory",
+        "description": "Identify the reviewed execution; individual unknown findings keep their own exclusions."
+      },
       "BatchProgress": {
         "properties": {
           "state": {
@@ -1397,7 +1440,8 @@
               "batch-report/v5",
               "batch-report/v6",
               "batch-report/v7",
-              "batch-report/v8"
+              "batch-report/v8",
+              "batch-report/v9"
             ],
             "title": "Format",
             "default": "batch-report/v1"
@@ -1752,6 +1796,45 @@
         ],
         "title": "Confirmation",
         "description": "Bind a save request to the exact server preview the operator accepted."
+      },
+      "ExecutionAttempt": {
+        "properties": {
+          "attempt_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Attempt Id"
+          },
+          "ordinal": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Ordinal"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "attempt_id",
+          "ordinal",
+          "status",
+          "error_code"
+        ],
+        "title": "ExecutionAttempt",
+        "description": "A task UUID identifies one worker claim and its original execution record."
       },
       "ExperimentTask": {
         "properties": {
@@ -3461,6 +3544,16 @@
               }
             ],
             "title": "Request Group"
+          },
+          "attempt_history": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttemptHistory"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,

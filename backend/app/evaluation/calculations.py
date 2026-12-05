@@ -33,8 +33,22 @@ def verify_metric_membership(report):
         raise ReviewMembershipError("Metric slots do not match the frozen schedule")
 
     admitted = set()
+    claimed = set()
     for slot in report["slots"]:
         run_id = slot["task_id"]
+
+        # A replacement can contribute the current judgment only once. Older reports
+        # can identify a reviewed task without having recorded its individual claim.
+        history = slot.get("attempt_history")
+        if report.get("format") == "batch-report/v9" and history is not None:
+            ids = [entry["attempt_id"] for entry in history["entries"]]
+            if claimed.intersection(ids) or len(ids) != len(set(ids)):
+                raise ReviewMembershipError("Execution attempt occurs more than once")
+            claimed.update(ids)
+            expected_id = run_id if run_id in ids and slot["review_version"] is not None else None
+            if history["selected_id"] != expected_id:
+                raise ReviewMembershipError("Execution attempt selected judgment differs from the reviewed run")
+
         if run_id is not None:
             if run_id in admitted:
                 raise ReviewMembershipError(f"Run occurs in more than one slot: {run_id}")
@@ -472,7 +486,7 @@ def replay_metrics(report):
         "batch-report/v5",
         "batch-report/v6",
         "batch-report/v7",
-        "batch-report/v8",
+        "batch-report/v8", "batch-report/v9",
     }:
         raise ValueError("Unsupported batch format")
 
@@ -481,7 +495,7 @@ def replay_metrics(report):
     if report["format"] not in {"batch-report/v1", "batch-report/v2"}:
         verify_metric_membership(report)
 
-    explain_pairs = report["format"] in {"batch-report/v6", "batch-report/v7", "batch-report/v8"}
+    explain_pairs = report["format"] in {"batch-report/v6", "batch-report/v7", "batch-report/v8", "batch-report/v9"}
     with_members = explain_pairs or report["format"] in {"batch-report/v4", "batch-report/v5"}
     metrics = summarize(report["runs"], include_members=with_members)
     # Keep the aggregate contract identical to standalone review reports. Evidence is
@@ -516,6 +530,6 @@ def replay_metrics(report):
             }
 
     if report["format"] == "batch-report/v3" or with_members:
-        metrics["request_false_blocks"] = request_metrics(report, include_members=report["format"] == "batch-report/v8")
+        metrics["request_false_blocks"] = request_metrics(report, include_members=report["format"] in {"batch-report/v8", "batch-report/v9"})
 
     return metrics
