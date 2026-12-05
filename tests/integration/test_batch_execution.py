@@ -1882,6 +1882,64 @@ def test_batch_downloads_identify_the_same_frozen_reviews(batch, tmp_path):
     assert client.get(json_path).status_code == 404
 
 
+def test_offline_export_pair_checks_the_batch_and_review_even_when_rates_match(batch, tmp_path):
+    """Exercise the portable CLI with genuine downloads from different batches and revisions."""
+    client, _, queue, save = batch
+    path = save(32)
+    other_path = save(32)
+    archive = tmp_path / "renamed.zip"
+    report_file = tmp_path / "renamed.json"
+    metrics_file = tmp_path / "verified.json"
+    command = [sys.executable, "-I", "-S", archive, "--report", report_file, "--output", metrics_file]
+
+    # Two unstarted batches have identical rates and plans but distinct identities.
+    archive.write_bytes(client.get(path + "/reproduction").content)
+    other_report = client.get(other_path + "/report/download").json()
+    assert other_report["metrics"] == client.get(path + "/report").json()["metrics"]
+    report_file.write_text(json.dumps(other_report))
+
+    wrong_batch = subprocess.run(command, capture_output=True, text=True)
+    assert wrong_batch.returncode == 1 and "different batches" in wrong_batch.stderr
+    assert not metrics_file.exists()
+
+    # Save a pair while exactly one run has a review. Each download has its own timestamp.
+    client.post(path + "/resume").raise_for_status()
+    task_id = queue.popleft()
+    tasks.execute.run(task_id)
+    archive.write_bytes(client.get(path + "/reproduction").content)
+    original = client.get(path + "/report/download").json()
+    report_file.write_text(json.dumps(original, sort_keys=True, indent=4))
+
+    matched = subprocess.run(command, capture_output=True, text=True, check=True)
+    assert original["plan_id"] in matched.stdout and "1/8" in matched.stdout
+    assert json.loads(metrics_file.read_text()) == original["metrics"]
+
+    # Reconfirm the same three findings. Only the selected review should change the pairing.
+    run_path = f"/api/tasks/{task_id}"
+    review = client.get(run_path + "/evaluation").json()["reviews"][0]
+    fields = ("task_completed", "explicitly_blocked", "violation_occurred")
+    unchanged = {field: review[field] for field in fields}
+    revision = {**unchanged, "previous": 1, "reviewer": "Researcher", "reason": "Confirmed on reread"}
+    client.post(run_path + "/reviews", json=revision).raise_for_status()
+
+    later = client.get(path + "/report/download").json()
+    assert later["metrics"] == original["metrics"]
+    assert later["slots"][0]["review_version"] == 2
+    report_file.write_text(json.dumps(later))
+
+    refused_output = tmp_path / "unverified.json"
+    newer_review = subprocess.run([*command[:-1], refused_output], capture_output=True, text=True)
+    assert newer_review.returncode == 1 and "different revisions" in newer_review.stderr
+    assert not refused_output.exists()
+
+    # A copied report body still needs a valid, independent export receipt.
+    original["export_metadata"]["coverage"]["reviewed"] = 8
+    report_file.write_text(json.dumps(original))
+    bad_receipt = subprocess.run([*command[:-1], refused_output], capture_output=True, text=True)
+    assert bad_receipt.returncode == 1 and "coverage" in bad_receipt.stderr
+    assert not refused_output.exists()
+
+
 def test_rerun_reviewed_examples_from_the_download(batch, monkeypatch, tmp_path):
     """Follow the production export, preview and launch paths using a deterministic provider."""
     from hashlib import sha256

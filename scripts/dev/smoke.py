@@ -179,11 +179,19 @@ def verify_batch(client, path, plan, output):
             "-S",
             ROOT / "scripts/experiments/verify_bundle.py",
             output / "reproduction.zip",
+            "--report",
+            output / "report.json",
             "--output",
             output / "zip-metrics.json",
         ],
         check=True,
     )
+
+    # Both files now agree with each other. Also bind them to the result returned by the API.
+    issued = json.loads((output / "report.json").read_text(encoding="utf-8"))
+    revision = issued.pop("export_metadata")["snapshot_sha256"]
+    if issued != report or f'"{revision}"' != headers["If-Match"]:
+        raise RuntimeError("The downloaded report differs from the displayed result revision")
 
     for name in ("json-metrics.json", "zip-metrics.json"):
         if json.loads((output / name).read_text(encoding="utf-8")) != report["metrics"]:

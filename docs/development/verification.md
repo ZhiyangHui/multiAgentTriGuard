@@ -428,3 +428,17 @@ figures describe one example per case type.
 
 The JSON report and reproduction ZIP shared the displayed revision. Replaying
 each export offline reproduced the same metrics, denominators and exclusions.
+
+## Pairing exported files offline (2026-12-05)
+
+The local verifier matched the original JSON download to the reproduction ZIP
+for delivery batch `d45c8ccc-54db-4086-b13f-6c4c339cc309` (two reviewed runs
+out of two planned). The resulting metrics file was byte-for-byte identical
+to the previous ZIP replay. Substituting the JSON report from batch
+`52151986-4c61-4805-bead-306f0f01e054` failed before writing output.
+Both checks used saved files.
+
+The integration test downloads through the normal API and runs the verifier from
+inside the new ZIP. It accepts a reformatted copy of the correct download. It
+rejects a second batch with identical rates, a newer review that leaves all rates
+unchanged, and a JSON export record with an incorrect review count.

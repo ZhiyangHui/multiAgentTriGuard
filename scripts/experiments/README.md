@@ -75,6 +75,19 @@ Python 3.10 or newer, run the ZIP directly (substitute its actual filename):
 python3 -I -S batch-ID-reproduction.zip --output replayed-metrics.json
 ```
 
+To verify a separately downloaded JSON report against the same ZIP, run:
+
+```sh
+python3 -I -S batch-ID-reproduction.zip --report report.json --output replayed-metrics.json
+```
+
+Use the filenames you downloaded. The verifier checks the complete report and its
+export record, including the batch ID and the selected review for each run.
+Downloads made at different times can match. A different batch or a later review
+fails even when every rate is unchanged. Metrics are written only after both files pass.
+The optional flag is included in new ZIPs. Older ZIPs retain their original replay
+command. JSON reports without an export record can still be evaluated with `summarize`.
+
 Offline verification needs no project checkout, installed packages, credentials,
 Docker, database or network. A live rerun uses a configured TriGuard host and
 can produce different model answers. File hashes detect accidental changes

@@ -36,13 +36,13 @@ The command prints the batch ID and a new evidence directory under `.runtime/`.
 Open the batch in **Experiment history**. The JSON export and reproduction ZIP
 are pinned to the same revision shown by the results API. Both offline replays
 must reproduce its metrics, including the denominators and exclusions. To check
-a saved archive again using the checkout that created it, run:
+the two downloads together using a compatible checkout, run:
 
 ```bash
-.venv/bin/python -I -S scripts/experiments/verify_bundle.py /path/to/reproduction.zip
+.venv/bin/python -I -S scripts/experiments/verify_bundle.py /path/to/reproduction.zip --report /path/to/report.json
 ```
 
-Use `--port` for a separate local API and `--output` for a new evidence directory.
+For the live smoke check, use `--port` for a separate local API and `--output` for a new evidence directory.
 The command does not reset databases or start infrastructure. If interrupted after
 launch, inspect the printed batch ID before deciding whether to start a new batch.
 

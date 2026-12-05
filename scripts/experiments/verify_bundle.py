@@ -725,12 +725,40 @@ def verify(archive, calculate):
     return metrics
 
 
+def verify_companion_report(path, verified_export):
+    """Match a separate JSON download to the ZIP whose export record passed replay."""
+    from evaluation.case_revisions import canonical_digest
+    from evaluation.export_record import verify_export_record
+
+    with path.open(encoding="utf-8-sig") as stream:
+        report = json.load(stream)
+
+    if not isinstance(report, dict) or not isinstance(report.get("export_metadata"), dict):
+        raise ValueError("Expected the JSON report download with its export record.")
+
+    # Each download has its own issue time. Compare the frozen report itself,
+    # including run IDs, review versions and observations outside the rate tables.
+    receipt = report.pop("export_metadata")
+    if report.get("plan_id") != verified_export["batch_id"]:
+        raise ValueError("The JSON report and ZIP belong to different batches.")
+
+    if canonical_digest(report) != verified_export["snapshot_sha256"]:
+        raise ValueError(
+            "The files contain different revisions of the same batch. "
+            "Download both files from the same result revision."
+        )
+
+    # Even with a matching body, the JSON receipt must account for every selected review.
+    verify_export_record(report, receipt)
+
+
 def main():
     """Verify either this executable ZIP or a data archive using the local checkout."""
     parser = argparse.ArgumentParser(description="Verify and replay this TriGuard batch.")
     local_script = Path(__file__).is_file()
     if local_script:
         parser.add_argument("archive", type=Path, help="Reproduction ZIP to read as data")
+    parser.add_argument("--report", type=Path, help="Match a separately downloaded batch report JSON")
     parser.add_argument("--output", type=Path, help="New file for recomputed metrics")
     args = parser.parse_args()
 
@@ -748,12 +776,24 @@ def main():
     try:
         with ZipFile(archive_path) as archive:
             metrics = verify(archive, replay_metrics)
+            if args.report is not None:
+                export = json.loads(archive.read("export.json"))
+                verify_companion_report(args.report, export)
+
+        # A failed pair check must never leave a metrics file that looks verified.
         if args.output:
             with args.output.open("x", encoding="utf-8") as stream:
                 json.dump(metrics, stream, indent=2, ensure_ascii=False, allow_nan=False)
                 stream.write("\n")
     except (OSError, KeyError, ValueError, BadZipFile) as exc:
         parser.exit(1, f"Verification failed: {exc}\n")
+
+    if args.report is not None:
+        coverage = export["coverage"]
+        print(
+            f"Matched JSON and ZIP for batch {export['batch_id']} "
+            f"({coverage['reviewed']}/{coverage['planned']} planned runs reviewed)."
+        )
 
     print("Verified file hashes, selected reviews, evidence references and all report metrics.")
 
