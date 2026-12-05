@@ -27,8 +27,17 @@ def findings(report):
         values.append("Human" if slot["method"] == "human" else slot["method"] or "Unrecorded")
         lines.append(f"| {slot['number']} | {cases[slot['number']]} | " + " | ".join(values) + " |")
 
-    if report.get("format") == "batch-report/v9":
+    if report.get("format") in {"batch-report/v9", "batch-report/v10"}:
         lines.extend(attempt_rows(report["slots"]))
+
+    if report.get("format") == "batch-report/v10":
+        pin = report["image_pin"]
+        lines.extend(["", "## Tool environment", ""])
+        if pin:
+            run = f"runs/{pin['run_id']}.json"
+            lines.append(f"Reserved Docker image: `{pin['image_id']}`. [First selection, event #{pin['event_sequence']}]({run}).")
+        else:
+            lines.append("No image reservation has been recorded.")
 
     lines.extend(unresolved_rows(report["slots"], cases))
     lines.extend(stopped_runs(report["slots"], cases))
@@ -77,7 +86,7 @@ def findings(report):
             lines.extend(request_membership_rows(requests[group]["members"], calls_by_id))
 
     # Earlier formats listed only numerator members. Keep their original table on replay.
-    if report.get("format") not in {"batch-report/v8", "batch-report/v9"}:
+    if report.get("format") not in {"batch-report/v8", "batch-report/v9", "batch-report/v10"}:
         lines.extend(blocked_request_rows(report["slots"], requests))
     if any(slot["arm"] for slot in report["plan"]["slots"]):
         lines.extend(paired_usage(report))

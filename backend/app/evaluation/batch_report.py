@@ -123,17 +123,27 @@ class SlotReview(Contract):
     attempt_history: AttemptHistory | None = None
 
 
+class BatchImagePin(Contract):
+    """Identify the image and the original host event that reserved it before container launch."""
+
+    image_id: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    # PostgreSQL and offline JSON store this UUID as text.
+    run_id: UUID = Field(strict=False)
+    event_sequence: int = Field(ge=1)
+
+
 class BatchReport(Contract):
     """Archive the frozen schedule, selected revisions and exact offline evaluator input."""
 
     format: Literal[
         "batch-report/v1", "batch-report/v2", "batch-report/v3", "batch-report/v4", "batch-report/v5",
-        "batch-report/v6", "batch-report/v7", "batch-report/v8", "batch-report/v9",
+        "batch-report/v6", "batch-report/v7", "batch-report/v8", "batch-report/v9", "batch-report/v10",
     ] = "batch-report/v1"
     plan_id: UUID
     fingerprint: str
     manifest: Manifest | None = None
     plan: Preview
+    image_pin: BatchImagePin | None = None
     effective_configs: dict[str, dict]
     slots: list[SlotReview]
     runs: list[JudgedRun]
@@ -144,7 +154,7 @@ class BatchReport(Contract):
         """Request metrics need the original case version to label a request on offline replay."""
         arms = {"A", "B"}.intersection(self.plan.configs)
         needs_pair = self.format in {"batch-report/v6", "batch-report/v7"} or (
-            self.format in {"batch-report/v8", "batch-report/v9"} and bool(arms)
+            self.format in {"batch-report/v8", "batch-report/v9", "batch-report/v10"} and bool(arms)
         )
         if needs_pair and arms != {"A", "B"}:
             raise ValueError("Pair coverage requires both comparison arms")

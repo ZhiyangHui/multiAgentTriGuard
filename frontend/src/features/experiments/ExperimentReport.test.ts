@@ -6,10 +6,14 @@ import { describe, expect, it } from 'vitest'
 
 import type { ExperimentKind } from '../../app/experimentRoutes'
 import { t } from '../../lib/i18n'
-import ExperimentReport, { type ComparisonGroup } from './ExperimentReport.vue'
+import ExperimentReport, { type ComparisonGroup, type ReservedImage } from './ExperimentReport.vue'
 
 // Render with the parent route so the single-record link can be checked as well as its label.
-async function renderReport(kind: ExperimentKind, groups: ComparisonGroup[]) {
+async function renderReport(
+  kind: ExperimentKind,
+  groups: ComparisonGroup[],
+  batchImage?: ReservedImage | 'pending' | 'legacy',
+) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -21,7 +25,7 @@ async function renderReport(kind: ExperimentKind, groups: ComparisonGroup[]) {
   await router.push('/experiments/' + kind + '/parent')
 
   const app = createSSRApp({
-    render: () => h(ExperimentReport, { name: 'Meeting room', groups }, {
+    render: () => h(ExperimentReport, { name: 'Meeting room', groups, batchImage }, {
       export: () => 'Download',
       evaluation: () => 'Evidence',
       statistics: () => 'Model calls',
@@ -33,6 +37,20 @@ async function renderReport(kind: ExperimentKind, groups: ComparisonGroup[]) {
 }
 
 describe('experiment result layout', () => {
+  it('opens the first image selection and labels batches without a reservation', async () => {
+    const receipt = { image_id: 'sha256:' + 'b'.repeat(64), run_id: 'first', event_sequence: 6 }
+    const pinned = await renderReport('batch', [], receipt)
+    expect(pinned).toContain(t('Tool environment version'))
+    expect(pinned).toContain('b'.repeat(12))
+    expect(pinned).toContain('/experiments/batch/parent/records/first?event=6')
+
+    const pending = await renderReport('batch', [], 'pending')
+    const legacy = await renderReport('batch', [], 'legacy')
+    expect(pending).toContain(t('No image reserved yet'))
+    expect(legacy).toContain(t('Batch image was not recorded'))
+    expect(legacy).not.toContain(t('View version record'))
+  })
+
   it('keeps the same reading order and evidence entry for verdicts and aggregate counts', async () => {
     const single: ComparisonGroup = {
       key: 'single', heading: 'Result', settings: 'L2', deniedRead: false,

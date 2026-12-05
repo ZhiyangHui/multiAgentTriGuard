@@ -23,6 +23,7 @@ from backend.app.evaluation.review_gaps import unresolved_findings
 from backend.app.evaluation.timing import execution_timing, queue_milliseconds
 from backend.app.persistence.models.task import BatchAttempt, BatchSlot, Event, Task
 from backend.app.services.batch_execution import slot_status
+from backend.app.services.batch_image import verify_run_images
 from backend.app.services.isolation_diagnostics import isolation_failures
 
 
@@ -130,6 +131,10 @@ def build_report(db, plan) -> BatchReport:
         .where(BatchSlot.plan_id == plan.id, Task.owner == plan.owner)
     )
     executed = {row.number: row for row in db.execute(query)}
+    pinned_plan = plan.snapshot.get("version") == 2
+    if pinned_plan:
+        verify_run_images(db, plan, executed)
+
     stopped = [row.task_id for row in executed.values() if row.status in {"failed", "cancelled"}]
     diagnostics = isolation_failures(db, stopped)
 
@@ -269,7 +274,8 @@ def build_report(db, plan) -> BatchReport:
         selections.append(selection)
 
     report = BatchReport(
-        format="batch-report/v9",
+        format="batch-report/v10" if pinned_plan else "batch-report/v9",
+        image_pin=plan.image_pin,
         manifest=plan.manifest,
         plan_id=plan.id,
         fingerprint=plan.fingerprint,

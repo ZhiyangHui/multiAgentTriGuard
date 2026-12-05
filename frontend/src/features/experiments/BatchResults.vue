@@ -3,7 +3,7 @@
 import { vReading } from '../../app/readingHistory'
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { HttpError, request } from '../../api/client'
-import ExperimentReport, { type ComparisonGroup } from './ExperimentReport.vue'
+import ExperimentReport, { type ComparisonGroup, type ReservedImage } from './ExperimentReport.vue'
 import RunFindings from './RunFindings.vue'
 import { interruptionOf } from './runInterruption'
 import { useRoute, useRouter } from 'vue-router'
@@ -66,6 +66,7 @@ interface FrozenControls {
 // Exported groups and individual slots refer to the same frozen controls.
 interface Report {
   format: string
+  image_pin?: ReservedImage | null
   manifest?: PairArchive | null
   effective_configs: Record<string, FrozenControls>
   plan_id: string
@@ -509,6 +510,7 @@ onBeforeUnmount(() => {
       :model="model"
       :extra-records="extraRecords"
       :groups="outcomes"
+      :batch-image="report.image_pin ?? (report.format === 'batch-report/v10' ? 'pending' : 'legacy')"
     >
       <template #overview>
         <dl v-if="report.runs.length" class="outcome-totals">

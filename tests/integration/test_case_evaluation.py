@@ -603,7 +603,7 @@ def test_selected_controls_from_request_to_worker_evidence(harness, monkeypatch,
         isolation = next(row for row in records if row["kind"] == "sandbox_ready")
         assert isolation["details"]["network"] == "none" and isolation["details"]["read_only"]
 
-    # Single-task and batch admission must freeze exactly the same options as the case route.
+    # All entry points freeze the same protections. Batches additionally reserve one image.
     single = client.post(
         "/api/tasks",
         json={
@@ -625,7 +625,13 @@ def test_selected_controls_from_request_to_worker_evidence(harness, monkeypatch,
             "call_budget": 4,
         },
     ).json()["plan"]
-    assert list(plan["configs"].values()) == [state["requested_config"]]
+    config, = plan["configs"].values()
+    assert config == {**state["requested_config"], "image_policy": "pin-before-container/v1"}
+
+    from backend.app.evaluation.calculations import effective_config
+
+    image_id = state["effective_config"]["image_id"]
+    assert effective_config(config, image_id) == state["effective_config"]
 
 
 def test_reopening_previously_unrated_blocked_run(harness):

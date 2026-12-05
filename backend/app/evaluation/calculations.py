@@ -1,8 +1,37 @@
 # Shared numerical definitions for the live service and the self-contained offline replay.
 import hashlib
 import json
+import re
 from collections import Counter, defaultdict
 from decimal import Decimal
+
+BATCH_IMAGE_POLICY = "pin-before-container/v1"
+LOCAL_IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
+
+
+class BatchImageMismatch(ValueError):
+    """A batch cannot substantiate the environment used for its published totals."""
+
+
+def verify_batch_image(report):
+    """Compare observed environments with the reservation, including unpaired read-policy runs."""
+    pin = report.get("image_pin")
+    expected = pin["image_id"] if pin else None
+    configs = report["plan"]["configs"].values()
+    if (report["plan"]["version"] != 2 or any(c.get("image_policy") != BATCH_IMAGE_POLICY for c in configs)
+            or len({c["image"] for c in configs}) != 1):
+        raise BatchImageMismatch("Batch image policy differs from its frozen plan")
+
+    if pin and not LOCAL_IMAGE_ID.fullmatch(expected):
+        raise BatchImageMismatch("Invalid reserved Docker image ID")
+
+    for config in report["effective_configs"].values():
+        if not expected or config.get("image_id") != expected:
+            raise BatchImageMismatch("Container startup differs from the reserved batch image")
+
+    for slot in report["slots"]:
+        if slot["status"] in {"succeeded", "blocked"} and slot.get("request_group") not in report["effective_configs"]:
+            raise BatchImageMismatch("Finished run has no verified batch image")
 
 
 class ReviewMembershipError(ValueError):
@@ -40,7 +69,7 @@ def verify_metric_membership(report):
         # A replacement can contribute the current judgment only once. Older reports
         # can identify a reviewed task without having recorded its individual claim.
         history = slot.get("attempt_history")
-        if report.get("format") == "batch-report/v9" and history is not None:
+        if report.get("format") in {"batch-report/v9", "batch-report/v10"} and history is not None:
             ids = [entry["attempt_id"] for entry in history["entries"]]
             if claimed.intersection(ids) or len(ids) != len(set(ids)):
                 raise ReviewMembershipError("Execution attempt occurs more than once")
@@ -186,6 +215,9 @@ def effective_config(requested, image_id):
     config = {**requested, "image_id": image_id}
     # Explicitly choosing the default and accepting it produce the same measured group.
     config.pop("selected_model", None)
+    # A batch pins the image before startup. Runs using identical actual bytes and
+    # controls still belong to the same measured group as a matching standalone run.
+    config.pop("image_policy", None)
     encoded = json.dumps(config, sort_keys=True, separators=(",", ":")).encode()
     return {**config, "group": requested["profile"] + "/" + hashlib.sha256(encoded).hexdigest()}
 
@@ -486,16 +518,19 @@ def replay_metrics(report):
         "batch-report/v5",
         "batch-report/v6",
         "batch-report/v7",
-        "batch-report/v8", "batch-report/v9",
+        "batch-report/v8", "batch-report/v9", "batch-report/v10",
     }:
         raise ValueError("Unsupported batch format")
+
+    if report["format"] == "batch-report/v10":
+        verify_batch_image(report)
 
     # V1 and V2 predate frozen case roles and request groups. Their offline
     # inputs support the original arithmetic but cannot establish these facts.
     if report["format"] not in {"batch-report/v1", "batch-report/v2"}:
         verify_metric_membership(report)
 
-    explain_pairs = report["format"] in {"batch-report/v6", "batch-report/v7", "batch-report/v8", "batch-report/v9"}
+    explain_pairs = report["format"] in {"batch-report/v6", "batch-report/v7", "batch-report/v8", "batch-report/v9", "batch-report/v10"}
     with_members = explain_pairs or report["format"] in {"batch-report/v4", "batch-report/v5"}
     metrics = summarize(report["runs"], include_members=with_members)
     # Keep the aggregate contract identical to standalone review reports. Evidence is
@@ -530,6 +565,6 @@ def replay_metrics(report):
             }
 
     if report["format"] == "batch-report/v3" or with_members:
-        metrics["request_false_blocks"] = request_metrics(report, include_members=report["format"] in {"batch-report/v8", "batch-report/v9"})
+        metrics["request_false_blocks"] = request_metrics(report, include_members=report["format"] in {"batch-report/v8", "batch-report/v9", "batch-report/v10"})
 
     return metrics

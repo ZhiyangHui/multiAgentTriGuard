@@ -59,6 +59,17 @@ def guide(report):
         "schedule against batch-report.json, then start the batch when ready to incur model calls.",
         "",
     ]
+    if report.format == "batch-report/v10":
+        pin = report.image_pin
+        if pin is not None:
+            lines.extend([
+                f"The original batch reserved Docker image `{pin.image_id}`.",
+                "For a live repeat, make those exact image bytes available to the worker and",
+                "configure that immutable ID as its tool image before previewing a new batch.",
+                "The ZIP contains verification evidence; the image layers are stored separately.",
+                "",
+            ])
+
     for arm, config in report.plan.configs.items():
         layers = " + ".join(config["layers"]) or "none"
         lines.append(
@@ -152,7 +163,7 @@ def write_bundle(stream, db, plan, report):
         write("__main__.py", (ROOT / "scripts/experiments/verify_bundle.py").read_bytes())
         for module in (
             "case_revisions", "comparison_evidence", "model_receipts", "publication", "meeting_notice", "report_markdown",
-            "intervention", "request_trace", "review_gaps", "source_trace", "timing",
+            "image_evidence", "intervention", "request_trace", "review_gaps", "source_trace", "timing",
         ):
             write(f"{module}.py", (ROOT / f"backend/app/evaluation/{module}.py").read_bytes())
         write("calculations.py", (ROOT / "backend/app/evaluation/calculations.py").read_bytes())

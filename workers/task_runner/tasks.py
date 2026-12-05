@@ -1,6 +1,7 @@
 # Claim queued tasks atomically and persist measured outcomes without overwriting cancellation.
 import hashlib
 import logging
+from functools import partial
 from time import perf_counter_ns
 from uuid import UUID
 
@@ -8,6 +9,7 @@ from celery.signals import worker_ready
 from sqlalchemy import select, update
 
 from backend.app.domain.tasks import Status
+from backend.app.evaluation.calculations import BATCH_IMAGE_POLICY
 from backend.app.evaluation.profiles import requested_config
 from backend.app.evaluation.timing import elapsed_milliseconds
 from backend.app.persistence.models.task import BatchSlot, Event, Task
@@ -15,6 +17,7 @@ from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.persistence.session import session_factory
 from backend.app.services.batch_attempts import begin_batch_work, claim_task
 from backend.app.services.batch_execution import dispatch_next
+from backend.app.services.batch_image import select_batch_image
 from backend.app.services.case_reviews import (
     finish_task,
     recover_missing_case_reviews,
@@ -85,7 +88,6 @@ def execute(task_id: str):
         prompt, document = task.prompt, task.document
         owner = task.owner
 
-
         # Manifest runs stage their exact document. Ad hoc tasks can read the packaged example.
         binding = session.scalar(
             select(Event.payload).where(Event.task_id == identity, Event.kind == "case.bound")
@@ -110,14 +112,17 @@ def execute(task_id: str):
             raise ValueError("Stored document differs from its case revision")
 
         # Refuse a queued comparison when the API and worker no longer agree on its settings.
-        if (
-            config
-            and requested_config(
+        pinned_batch = batch_id is not None and config and config.get("image_policy") == BATCH_IMAGE_POLICY
+        if config:
+            expected = requested_config(
                 settings, config["profile"], list(config["layers"]), config.get("selected_model")
             )
-            != config
-        ):
-            raise ValueError("profile_settings_changed")
+            if pinned_batch:
+                # Use the reference the API froze. A worker restart may change its default tag.
+                expected.update(image=config["image"], image_policy=BATCH_IMAGE_POLICY)
+            if expected != config:
+                raise ValueError("profile_settings_changed")
+
         if settings.provider_mode not in {"deepseek", "cloud"}:
             raise RuntimeError("Provider not configured")
 
@@ -192,11 +197,14 @@ def execute(task_id: str):
                 record_isolation_failure(db, identity, stage, reference)
 
         sandbox = DockerSession(
-            settings.sandbox_image, settings.sandbox_timeout,
+            config["image"] if pinned_batch else settings.sandbox_image, settings.sandbox_timeout,
             document=admitted_document if binding else None,
             **({"sources": sources} if sources else {}),
         )
         sandbox.on_failure = save_isolation_failure
+        if pinned_batch:
+            sandbox.select_batch_image = partial(select_batch_image, factory, batch_id, identity, config["image"])
+
         workflow = AgentWorkflow(
             ChatCompletionProvider(run_settings),
             guard,
@@ -266,6 +274,7 @@ def execute(task_id: str):
             "profile_settings_changed",
             "sandbox_unavailable",
             "sandbox_command_failed",
+            "batch_image_unavailable",
             "sandbox_invalid_response",
             "sandbox_cleanup_unconfirmed",
             "sandbox_configuration_mismatch",

@@ -304,3 +304,17 @@ that reclassified a startup check as a successful tool execution failed
 verification after regenerating its table and file hashes. The cancellation
 test separately checks that two already observed messages remain a lower
 bound while the unobserved authorization count stays unknown.
+
+## Batch tool image reservation
+
+The image-retagging integration test uses a temporary Docker tag, the real tool
+container and a deterministic provider. After the first arm completes, the test
+moves that tag to a different image ID. Both containers still report the original
+ID and the pair remains comparable. The ZIP independently checks the reservation
+and run events. Replacing the second container's observed image ID and refreshing
+its checksum causes verification to fail.
+
+A second test simulates a restarted worker that lacks the saved image. The
+worker looks up only the saved ID, spends zero model calls on that slot and
+preserves the original reservation for the next slot. Historical plans retain
+their original per-run observations.

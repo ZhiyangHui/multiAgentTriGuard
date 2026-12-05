@@ -26,7 +26,7 @@ from backend.app.evaluation.batches import (
     SavedPlan,
     preview,
 )
-from backend.app.evaluation.calculations import ReviewMembershipError
+from backend.app.evaluation.calculations import BatchImageMismatch, ReviewMembershipError
 from backend.app.evaluation.cases import digest
 from backend.app.persistence.models.task import BatchPlan, BatchSlot, Task
 from backend.app.services.batch_execution import (
@@ -196,6 +196,9 @@ def report_snapshot(db, plan_id, identity):
 
     try:
         report = build_report(db, plan)
+    except BatchImageMismatch as exc:
+        logger.warning("Batch %s has conflicting image evidence: %s", plan.id, exc)
+        raise HTTPException(409, "The tool environment could not be verified for this batch.") from exc
     except ReviewMembershipError as exc:
         # Block both the live totals and the download from this inconsistent snapshot.
         logger.warning("Batch %s has conflicting review records: %s", plan.id, exc)

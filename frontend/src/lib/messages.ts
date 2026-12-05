@@ -3,6 +3,14 @@
 type Translation = readonly [simplified: string, traditional: string, englishOverride?: string]
 
 export const messages: Record<string, Translation> = {
+  'Tool environment version': ['工具环境版本', '工具環境版本'],
+  'View version record': ['查看版本记录', '查看版本記錄'],
+  'The tool environment could not be verified for this batch.': ['无法核实本批次的工具环境版本，暂不能汇总结果。', '無法核實本批次的工具環境版本，暫不能匯總結果。'],
+  'No image reserved yet': ['尚未固定版本', '尚未固定版本'],
+  'Batch image was not recorded': ['旧批次未记录统一版本', '舊批次未記錄統一版本'],
+  'Reserved the tool environment for this batch': ['已固定本批次的工具环境版本', '已固定本批次的工具環境版本'],
+  'Selected the reserved tool environment': ['已选择本批次固定的工具环境版本', '已選擇本批次固定的工具環境版本'],
+  batch_image_unavailable: ['当前主机无法使用本批次固定的工具环境，运行已停止。', '目前主機無法使用本批次固定的工具環境，執行已停止。', 'The reserved tool image is unavailable on this host. The run stopped.'],
   'Started processing the task': ['开始处理任务', '開始處理任務'],
   'Execution attempts': ['实际执行', '實際執行'],
   'Attempt number {0}': ['第 {0} 次执行', '第 {0} 次執行', 'Attempt {0}'],

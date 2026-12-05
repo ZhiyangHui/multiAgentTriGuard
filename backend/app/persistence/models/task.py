@@ -95,6 +95,10 @@ class BatchPlan(Base):
     owner: Mapped[str] = mapped_column(String(80))
     fingerprint: Mapped[str] = mapped_column(String(64))
 
+    # Set once by the worker before Docker launches the first container. A NULL value
+    # distinguishes drafts and older plans from batches with a recorded local image ID.
+    image_pin: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
     # A deadline belongs to an active batch, independent of its immutable plan.
     recovery_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
 

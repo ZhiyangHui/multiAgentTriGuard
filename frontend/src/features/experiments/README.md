@@ -29,6 +29,10 @@ estimate** to inspect the saved tariff. The UI preserves sub-cent precision.
 
 The batch planner previews a validated manifest across read policies and repetitions, then saves the reviewed schedule at a stable URL. After preview, Start batch freezes the plan and admits the first slot in one request. The saved page shows progress and evidence. Older saved-only plans keep their explicit start action. [Module milestones](../../../../docs/requirements/modules.md) · [Verification log](../../../../docs/development/verification.md) · [Project overview](../../../../README.md).
 
+In **Run configuration**, the tool environment version opens the original image
+reservation. The event shows its full Docker image ID. Drafts without a reservation
+and historical batches with only per-run image observations have distinct labels.
+
 Under **Individual results → View evidence**, each attempt links to its own execution
 record. When a worker stops before it begins external work, the batch may replace it
 once. The retained first execution explains the retry; the current reviewed execution

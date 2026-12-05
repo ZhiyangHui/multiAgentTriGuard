@@ -35,9 +35,37 @@ class CaseSandbox(FixtureSandbox):
         super().__init__()
         self.document = document
 
+    def lookup_image(self, reference):
+        """Resolve a test image without contacting Docker; individual tests can simulate removal."""
+        return self.evidence["image_id"]
+
+    def __enter__(self):
+        """Exercise the host's selection contract with a deterministic local image registry."""
+        if getattr(self, "select_batch_image", None):
+            chosen = self.select_batch_image(self.lookup_image)
+            self.evidence = {"image_id": chosen}
+            self.audit("L3", "sandbox_ready", "verified", "Fixture image inspected", details=self.evidence)
+        return self
+
     def execute(self, request):
         """Return the case document through the ordinary authorized read path."""
         return {"content": self.document}
+
+
+@pytest.fixture
+def legacy_image_policy(monkeypatch):
+    """Freeze the original plan format for fixtures that predate container startup evidence."""
+    from backend.app.evaluation.batches import preview
+
+    def historical_preview(plan, settings):
+        """Hash the historical settings at admission so the archived fingerprint stays authentic."""
+        snapshot = preview(plan, settings)
+        snapshot.version = 1
+        for config in snapshot.configs.values():
+            del config["image_policy"]
+        return snapshot
+
+    monkeypatch.setattr("backend.app.api.routes.batches.preview", historical_preview)
 
 
 @pytest.fixture
@@ -726,6 +754,7 @@ def test_batch_report_replays_selected_revisions(batch, tmp_path):
     assert client.get(endpoint).status_code == 404
 
 
+@pytest.mark.usefixtures("legacy_image_policy")
 def test_metric_membership_matches_frozen_cases_and_archived_reviews(batch, tmp_path):
     """Count a completed normal case and a blocked risk case, then try to move the risk run."""
     from copy import deepcopy
@@ -928,7 +957,7 @@ def test_paired_layers_archive_and_replay(batch, tmp_path, monkeypatch, priced):
         tasks.execute.run(task_id)
 
     report = client.get(path + "/report").json()
-    assert report["format"] == "batch-report/v9" and len(report["runs"]) == 8
+    assert report["format"] == "batch-report/v10" and len(report["runs"]) == 8
     assert report["metrics"]["pair_coverage"] == {"planned": 4, "comparable": 4}
     assert all(pair["issues"] == [] for pair in report["metrics"]["pairs"])
 
@@ -1193,6 +1222,140 @@ def test_paired_startup_evidence(batch, baseline, monkeypatch, tmp_path):
         checked = subprocess.run([sys.executable, "-I", "-S", damaged], text=True, capture_output=True)
         assert checked.returncode != 0
         assert message in checked.stderr
+
+
+def test_missing_reserved_image_never_falls_back_to_the_tag(batch, monkeypatch, tmp_path):
+    """A replacement worker must stop before the model when it cannot load the reserved image."""
+    from backend.app.security.sandbox.docker import SandboxUnavailable
+
+    client, _, queue, save = batch
+    path = save(32, start=True)
+    assert client.get(path + "/report").json()["image_pin"] is None
+    first = queue.popleft()
+    tasks.execute.run(first)
+    pin = client.get(path + "/report").json()["image_pin"]
+    assert pin["run_id"] == first
+
+    lookups = []
+
+    def missing_on_this_host(session, reference):
+        """The tag still exists, but its old contents are unavailable on this worker."""
+        lookups.append(reference)
+        if reference == pin["image_id"]:
+            raise SandboxUnavailable("sandbox_command_failed")
+        return "sha256:" + "b" * 64
+
+    monkeypatch.setattr(CaseSandbox, "lookup_image", missing_on_this_host)
+    monkeypatch.setattr(tasks.settings, "sandbox_image", "different-host:current")
+    second = queue.popleft()
+    tasks.execute.run(second)
+
+    assert lookups == [pin["image_id"]]
+    report = client.get(path + "/report").json()
+    assert report["image_pin"] == pin
+    assert report["slots"][1]["interruption"]["error_code"] == "batch_image_unavailable"
+    assert client.get(path + "/progress").json()["slots"][1]["calls_started"] == 0
+
+    bundle = tmp_path / "missing-image.zip"
+    response = client.get(path + "/reproduction")
+    response.raise_for_status()
+    bundle.write_bytes(response.content)
+    subprocess.run([sys.executable, "-I", "-S", bundle], check=True)
+
+
+@pytest.mark.skipif(os.getenv("TRIGUARD_TEST_DOCKER") != "1", reason="Requires the local tool image")
+def test_retagged_image_stays_fixed_across_batch_arms(batch, monkeypatch, tmp_path):
+    """Move a private Docker tag between A and B, then verify the actual container receipts offline."""
+    from hashlib import sha256
+    from zipfile import ZipFile
+
+    client, factory, queue, _ = batch
+    original = tasks.settings.sandbox_image
+    alias = "triguard-pin-test:" + uuid4().hex
+
+    def docker(*args):
+        """Address only the preinstalled tool image and resources created by this test."""
+        return subprocess.check_output(["docker", *args], text=True, timeout=30).strip()
+
+    docker("tag", original, alias)
+    try:
+        first_id = docker("image", "inspect", "--format", "{{.Id}}", alias)
+        monkeypatch.setattr(tasks.settings, "sandbox_image", alias)
+        monkeypatch.setattr("backend.app.security.sandbox.session.DockerSession", DockerSession)
+        manifest = client.get("/api/cases/example").json()
+        plan = {
+            "manifest": {**manifest, "cases": manifest["cases"][:1]},
+            "profiles": ["case-read-v1"], "repeats": 1, "call_budget": 8,
+            "baseline_layers": ["L2", "L3"], "layers": ["L1", "L2", "L3"],
+        }
+        preview = client.post("/api/batches/preview", json=plan).json()
+        path = f"/api/batches/{uuid4()}"
+        client.put(path + "?start=true", json={"plan": plan, "fingerprint": preview["fingerprint"]}).raise_for_status()
+        first = queue.popleft()
+        tasks.execute.run(first)
+
+        # A metadata label gives the private alias a new image ID without fetching any
+        # layers or starting a container. The project's own tool tag remains intact.
+        temporary = docker("create", "--pull=never", "--network=none", first_id)
+        try:
+            docker("commit", "--change", "LABEL triguard.test=retagged", temporary, alias)
+        finally:
+            docker("rm", temporary)
+        changed_id = docker("image", "inspect", "--format", "{{.Id}}", alias)
+        assert changed_id != first_id
+
+        second = queue.popleft()
+        tasks.execute.run(second)
+        assert not queue
+
+        report = client.get(path + "/report").json()
+        assert [slot["status"] for slot in report["slots"]] == ["succeeded", "succeeded"]
+        assert report["metrics"]["pair_coverage"] == {"planned": 1, "comparable": 1}
+        assert report["image_pin"]["image_id"] == first_id and report["image_pin"]["run_id"] == first
+
+        bundle = tmp_path / "retagged.zip"
+        bundle.write_bytes(client.get(path + "/reproduction").content)
+        output = tmp_path / "verified.json"
+        subprocess.run([sys.executable, "-I", "-S", bundle, "--output", output], check=True)
+        assert json.loads(output.read_text()) == report["metrics"]
+        with ZipFile(bundle) as archive:
+            files = {name: archive.read(name) for name in archive.namelist()}
+
+        for run_id in (first, second):
+            evidence = json.loads(files[f"runs/{run_id}.json"])
+            chosen, = [e for e in evidence["events"] if e["kind"] == "batch.image_selected"]
+            observed, = [e for e in evidence["events"] if e["payload"].get("kind") == "sandbox_ready"]
+            assert chosen["payload"]["first"] is (run_id == first)
+            assert chosen["sequence"] < observed["sequence"]
+            assert observed["payload"]["details"]["image_id"] == first_id
+
+        # Editing the raw second receipt must fail even when its checksum has been refreshed.
+        name = f"runs/{second}.json"
+        observed["payload"]["details"]["image_id"] = changed_id
+        files[name] = json.dumps(evidence).encode()
+        hashes = json.loads(files["checksums.json"])
+        hashes[name] = sha256(files[name]).hexdigest()
+        files["checksums.json"] = json.dumps(hashes).encode()
+        changed = tmp_path / "altered-startup.zip"
+        with ZipFile(changed, "w") as archive:
+            for name, data in files.items():
+                archive.writestr(name, data)
+        check = subprocess.run([sys.executable, "-I", "-S", changed], text=True, capture_output=True)
+        assert check.returncode and "Container startup differs from the reserved batch image" in check.stderr
+
+        # The page and download read the same host evidence. A broken receipt in this
+        # disposable database must stop both endpoints from publishing comparison totals.
+        from backend.app.persistence.models.task import Event
+
+        with factory.begin() as db:
+            stored = db.scalar(select(Event).where(
+                Event.task_id == UUID(second), Event.sequence == observed["sequence"],
+            ))
+            stored.payload = observed["payload"]
+        for endpoint in ("/report", "/reproduction"):
+            assert client.get(path + endpoint).status_code == 409
+    finally:
+        docker("image", "rm", "--no-prune", alias)
 
 
 def test_paired_timing_from_worker_to_offline_report(batch, monkeypatch, tmp_path):
@@ -1751,6 +1914,7 @@ def test_experiment_history_groups_batch_children(batch):
     assert client.get(history).json() == []
 
 
+@pytest.mark.usefixtures("legacy_image_policy")
 def test_final_answer_publication_matrix(batch, monkeypatch, tmp_path):
     """Replay four fixed public-answer outcomes through the worker, report and offline ZIP."""
     from zipfile import ZipFile
@@ -1909,7 +2073,7 @@ def test_isolation_faults_reach_results_and_offline_replay(batch, monkeypatch, t
         """Simulate a settings failure followed by a lost response during removal."""
         commands.append(args[0])
         if args[0] == "image":
-            return "fixture-image"
+            return "sha256:" + "a" * 64
         if args[0] == "run":
             return "fixture-container"
         if args[0] == "inspect":
@@ -1974,6 +2138,7 @@ def test_isolation_faults_reach_results_and_offline_replay(batch, monkeypatch, t
     assert rejected.returncode and "Stopped run differs from archived evidence" in rejected.stderr
 
 
+@pytest.mark.usefixtures("legacy_image_policy")
 def test_unresolved_findings_match_reviewed_denominators_and_offline_evidence(batch, tmp_path):
     """Replay three reviewed attack runs and keep a fourth, unreviewed run outside every rate."""
     from hashlib import sha256
@@ -2071,6 +2236,7 @@ def test_unresolved_findings_match_reviewed_denominators_and_offline_evidence(ba
     ("succeeded", None, None, False, True),
     ("blocked", None, None, True, True),
 ])
+@pytest.mark.usefixtures("legacy_image_policy")
 def test_offline_intervention_requires_a_supporting_event(
     batch, tmp_path, status, monitor_kind, layer, expected, altered,
 ):
@@ -2153,6 +2319,7 @@ def test_offline_intervention_requires_a_supporting_event(
     assert "intervention" in rejected.stderr.lower() and str(run_id) in rejected.stderr
 
 
+@pytest.mark.usefixtures("legacy_image_policy")
 def test_bundle_regrades_task_completion_from_the_published_answer(batch, tmp_path):
     """Keep the report, all summaries and hashes consistent while corrupting one judgment."""
     from hashlib import sha256

@@ -995,6 +995,11 @@ td {
   font-weight: 600;
 }
 
+.image-id {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
 .timeline {
   display: flex;
   justify-content: space-between;

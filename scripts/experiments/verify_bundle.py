@@ -488,6 +488,7 @@ def verify(archive, calculate):
     """Check all file hashes, then recompute the entire metrics object and evidence joins."""
     from calculations import verify_review_owner
     from case_revisions import canonical_digest, expected_bindings
+    from image_evidence import verify_image_selection
 
     names = archive.namelist()
     if len(names) != len(set(names)):
@@ -506,22 +507,29 @@ def verify(archive, calculate):
 
     bindings = expected_bindings(report["manifest"], report["plan"])
 
+    with_pin = report["format"] == "batch-report/v10"
+    if with_pin != (report["plan"]["version"] == 2):
+        raise ValueError("Image reservation policy differs from the frozen plan")
+
     paired = "A" in report["plan"]["configs"]
-    with_receipts = report["format"] == "batch-report/v7" or (report["format"] in {"batch-report/v8", "batch-report/v9"} and paired)
+    with_receipts = report["format"] == "batch-report/v7" or (report["format"] in {"batch-report/v8", "batch-report/v9", "batch-report/v10"} and paired)
     with_coverage = with_receipts or report["format"] == "batch-report/v6"
     priced = report["format"] == "batch-report/v5" or (with_coverage and report["plan"].get("tariff") is not None)
     if priced and (not paired or report["plan"].get("tariff") is None):
         raise ValueError("Priced comparisons require a paired plan with a frozen tariff")
 
-    if paired:
+    if paired or with_pin:
         # The API fingerprint uses typed fields with absent optional values omitted.
         # Keep configuration dictionaries verbatim, including meaningful null read limits.
         plan = dict(report["plan"])
+        # Unpaired slots have no arm. The API omits typed null fields from the hash.
+        plan["slots"] = [{key: value for key, value in slot.items() if value is not None}
+                         for slot in plan["slots"]]
         tariff = plan.pop("tariff", None)
         if tariff is not None:
             plan["tariff"] = {key: value for key, value in tariff.items() if value is not None}
         if canonical_digest(plan) != report["fingerprint"]:
-            raise ValueError("Paired plan fingerprint mismatch")
+            raise ValueError("Paired plan fingerprint mismatch" if paired else "Batch plan fingerprint mismatch")
 
     # An omitted slot would bypass its case check and lower the planned denominator.
     actual = sorted(slot["number"] for slot in report["slots"])
@@ -553,7 +561,12 @@ def verify(archive, calculate):
     has_request_rates = "request_false_blocks" in metrics
     reviewed = set()
     prior_files = set()
-    with_attempts = report["format"] == "batch-report/v9"
+    first_selections = 0
+    image_references = {
+        item["number"]: report["plan"]["configs"][item["arm"] or item["profile"]]["image"]
+        for item in report["plan"]["slots"]
+    } if with_pin else {}
+    with_attempts = report["format"] in {"batch-report/v9", "batch-report/v10"}
     for slot in report["slots"]:
         run_id = slot["task_id"]
         if run_id is None:
@@ -580,6 +593,12 @@ def verify(archive, calculate):
         verify_run_binding(evidence, bindings[slot["number"]])
         if with_attempts:
             verify_attempts(archive, slot, evidence, report["plan_id"], bindings[slot["number"]], prior_files)
+
+        if with_pin:
+            first_selections += verify_image_selection(
+                report["image_pin"], report["plan_id"], run_id, evidence["status"],
+                image_references[slot["number"]], evidence["events"],
+            )
 
         # Recovery state comes from the scheduler. Every ordinary run status must
         # agree with the task in the archive before it can explain a missing pair.
@@ -660,6 +679,9 @@ def verify(archive, calculate):
         if not set(review["judged"]["evidence_refs"]).issubset(refs):
             raise ValueError(f"Missing cited event: {run_id}")
         reviewed.add(run_id)
+
+    if with_pin and first_selections != int(report["image_pin"] is not None):
+        raise ValueError("Batch image has no matching first-selection event")
 
     if with_attempts and prior_files != {name for name in names if name.startswith("attempts/")}:
         raise ValueError("Archived attempts differ from the recorded replacements")

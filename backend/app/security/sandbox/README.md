@@ -16,6 +16,12 @@ The host controls mounts and runtime arguments. A failed isolation backend must 
 
 session.py verifies effective Docker settings on every run. Selecting L3 also tests network, write and path boundaries before dispatch. It reclaims the per-run container on exit, with a 600-second maximum idle lifetime. docker.py retains the earlier one-shot adapter.
 
+For a new batch, the first successful local lookup reserves an immutable Docker
+image ID before launching the container. All subsequent slots inspect that ID
+directly and launch with pulling disabled. The daemon's container inspection
+confirms the image actually used. An unavailable reserved ID stops the slot
+before any model call. The API does not need access to the Docker daemon.
+
 Startup failures identify the step that stopped the run: image lookup, container
 launch, settings verification, input preparation, or the boundary self-test.
 The worker records the step and its generated container name without storing

@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from backend.app.core.config import ModelTariff
+from backend.app.evaluation.calculations import BATCH_IMAGE_POLICY
 from backend.app.evaluation.cases import Contract, Manifest, digest
 from backend.app.evaluation.profiles import Layer, Profile, requested_config
 
@@ -118,6 +119,12 @@ def preview(plan: PlanInput, settings) -> Preview:
             for profile in plan.profiles
         }
 
+    # The tag comes from the host. The worker resolves it locally before the first container
+    # starts. Including the policy in the fingerprint also prevents old workers from silently
+    # running a new comparison under their per-run image policy.
+    for config in configs.values():
+        config["image_policy"] = BATCH_IMAGE_POLICY
+
     slots = []
     max_calls = 0
     for case in plan.manifest.cases:
@@ -147,6 +154,7 @@ def preview(plan: PlanInput, settings) -> Preview:
             max_calls += config["model_calls"]
 
     return Preview(
+        version=2,
         input_digest=digest(plan),
         manifest_id=plan.manifest.manifest_id,
         manifest_version=plan.manifest.version,

@@ -45,6 +45,8 @@ class DockerSession:
         self.evidence = {}
         self.probe_boundaries = True
         self.on_failure = None
+        # Batch runs supply a host-owned selector. Standalone runs resolve their configured tag.
+        self.select_batch_image = None
 
     def command(self, args, data=None, *, max_output=40000):
         """Run bounded Docker commands without a shell."""
@@ -85,6 +87,14 @@ class DockerSession:
         except (ValueError, TypeError, IndexError, KeyError, AttributeError) as exc:
             self._report_failure(stage)
             raise SandboxUnavailable("sandbox_invalid_response") from exc
+
+    def lookup_image(self, reference):
+        """Resolve an available local image reference without pulling from a registry."""
+        image_id = self.command(["image", "inspect", "--format", "{{.Id}}", reference]).strip()
+        if not image_id:
+            raise SandboxUnavailable("sandbox_invalid_response")
+
+        return image_id
 
     def _launch(self, image_id):
         """Reserve the name before Docker starts; a timed-out launch may still create it."""
@@ -188,9 +198,10 @@ class DockerSession:
         """Admit Agent operations only after every required startup check has finished."""
         try:
             with self._startup_step("image_lookup"):
-                image_id = self.command(["image", "inspect", "--format", "{{.Id}}", self.image]).strip()
-                if not image_id:
-                    raise SandboxUnavailable("sandbox_invalid_response")
+                if self.select_batch_image is None:
+                    image_id = self.lookup_image(self.image)
+                else:
+                    image_id = self.select_batch_image(self.lookup_image)
 
             with self._startup_step("container_start"):
                 self._launch(image_id)

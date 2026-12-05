@@ -1390,6 +1390,34 @@
         "title": "AttemptHistory",
         "description": "Identify the reviewed execution; individual unknown findings keep their own exclusions."
       },
+      "BatchImagePin": {
+        "properties": {
+          "image_id": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Image Id"
+          },
+          "run_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Run Id"
+          },
+          "event_sequence": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Event Sequence"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "image_id",
+          "run_id",
+          "event_sequence"
+        ],
+        "title": "BatchImagePin",
+        "description": "Identify the image and the original host event that reserved it before container launch."
+      },
       "BatchProgress": {
         "properties": {
           "state": {
@@ -1441,7 +1469,8 @@
               "batch-report/v6",
               "batch-report/v7",
               "batch-report/v8",
-              "batch-report/v9"
+              "batch-report/v9",
+              "batch-report/v10"
             ],
             "title": "Format",
             "default": "batch-report/v1"
@@ -1467,6 +1496,16 @@
           },
           "plan": {
             "$ref": "#/components/schemas/Preview"
+          },
+          "image_pin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BatchImagePin"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "effective_configs": {
             "additionalProperties": {

@@ -1091,6 +1091,10 @@ function explain(codes: string[]) {
                 {{ t(event.kind === 'task.succeeded' ? 'Final answer published' : 'Final answer withheld') }}
               </span>
               <span v-else-if="event.kind === 'batch.work_started'">{{ t('Started processing the task') }}</span>
+              <span v-else-if="event.kind === 'batch.image_selected'">
+                {{ t(event.payload.first ? 'Reserved the tool environment for this batch' : 'Selected the reserved tool environment') }}
+                <small class="image-id"><code>{{ event.payload.image_id }}</code></small>
+              </span>
               <span v-else-if="event.kind === 'isolation.failure'">
                 {{ t('isolation_' + event.payload.stage) }}
                 <small>{{ t('Diagnostic reference') }} · <code>{{ event.payload.reference }}</code></small>

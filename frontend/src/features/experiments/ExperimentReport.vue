@@ -16,6 +16,13 @@ interface SingleFinding {
   unknown?: never
 }
 
+// The pin's event belongs to the first run that resolved the local image reference.
+export interface ReservedImage {
+  image_id: string
+  run_id: string
+  event_sequence: number
+}
+
 // Preserve the verified configuration and the original evidence destination for every record.
 export interface ComparisonGroup {
   key: string
@@ -42,6 +49,7 @@ const props = defineProps<{
   title?: string
   groups: ComparisonGroup[]
   extraRecords?: ComparisonGroup['records']
+  batchImage?: ReservedImage | 'pending' | 'legacy'
   note?: string
 }>()
 const recordLink = useRecordLink()
@@ -229,7 +237,7 @@ function answerParts(answer: string) {
         {{ note }}
       </p>
       <details
-        v-if="groups.length"
+        v-if="groups.length || batchImage"
         class="settings" v-reading="'config'"
       >
         <summary>{{ t('Run configuration') }}</summary>
@@ -244,6 +252,16 @@ function answerParts(answer: string) {
           >
             <dt>{{ group.heading }}</dt>
             <dd>{{ group.settings }}</dd>
+          </div>
+          <div v-if="batchImage">
+            <dt>{{ t('Tool environment version') }}</dt>
+            <dd v-if="typeof batchImage === 'object'" class="image-version">
+              <code>{{ batchImage.image_id.slice(7, 19) }}</code>
+              <RouterLink :to="recordLink(batchImage.run_id, { event: String(batchImage.event_sequence) })">
+                {{ t('View version record') }}
+              </RouterLink>
+            </dd>
+            <dd v-else>{{ t(batchImage === 'pending' ? 'No image reserved yet' : 'Batch image was not recorded') }}</dd>
           </div>
         </dl>
       </details>
@@ -594,6 +612,13 @@ small {
   border-top: 1px solid var(--line);
   padding: 0 clamp(16px, 3vw, 30px);
 }
+.image-version {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
 .settings summary {
   padding-block: 12px;
   font-size: 14px;
