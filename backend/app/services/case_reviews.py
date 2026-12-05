@@ -12,6 +12,7 @@ from backend.app.evaluation.source_trace import source_trace
 from backend.app.persistence.models.task import Event, Task, now
 from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.services.completion_assessments import STATES, assessment_status
+from backend.app.services.rerun_comparison import review_outcomes
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +25,9 @@ def dossier(db, task):
 
     # Use the original binding even if the researcher has since uploaded another revision.
     bound = next((event.payload for event in events if event.kind == "case.bound"), None)
-    reviews = [event.payload for event in events if event.kind == "case.reviewed"]
+    review_events = [event for event in events if event.kind == "case.reviewed"]
+    reviews = [event.payload for event in review_events]
+    origin = next((event.payload for event in events if event.kind == "case.rerun_linked"), None)
     evidence = observations(task, events, Case(**bound["case"])) if bound else []
 
     # A cancelled run may have no terminal snapshot. Its committed readiness event still counts.
@@ -47,7 +50,7 @@ def dossier(db, task):
             terminal.payload, task.status, (task.result or {}).get("text"), task.id, terminal.sequence
         )
 
-    return {
+    result = {
         "publication": receipt,
         "binding": bound,
         "source_trace": source_trace(
@@ -66,6 +69,14 @@ def dossier(db, task):
         "reviews": reviews,
         **({"effective_config": effective} if effective else {}),
     }
+
+    # Ordinary runs keep their existing response shape. A pending rerun has no new review yet.
+    if origin is not None:
+        result["rerun_comparison"] = {
+            "original": origin,
+            "current": review_outcomes(review_events[-1]) if review_events else None,
+        }
+    return result
 
 
 def append_review(db, task, state, case, review, *, human):

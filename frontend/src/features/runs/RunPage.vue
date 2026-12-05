@@ -79,6 +79,14 @@ const section = useReadingValue<string>('record-tab', 'evidence')
 const inProgress = computed(() => ['queued', 'running'].includes(task.value?.status ?? ''))
 const { dossier, reviewError, refreshReview } = useRunReview(task)
 
+// When the compared finding has no observation, its link opens the exact saved review.
+const selectedRevision = computed(() => {
+  const event = selectedEvent.value
+  if (event?.kind !== 'case.reviewed') return undefined
+
+  return dossier.value?.reviews.find(review => review.version === event.payload.version)
+})
+
 // Refresh the saved assessment even when the run kept the same terminal status.
 function refresh() {
   void load()
@@ -278,6 +286,7 @@ function explain(codes: string[]) {
           class="back report-back"
           :to="parentResult"
           label="Back to experiment results"
+          allow-result
         />
         <h1>{{ t(route.query.review === 'manual' ? 'Review manually' : 'Execution records') }}</h1>
         <p v-if="!manualReview">{{ task?.title || t('Loading run…') }}</p>
@@ -1090,6 +1099,8 @@ function explain(codes: string[]) {
               <span v-if="event.payload.publication && ['task.succeeded', 'task.blocked'].includes(event.kind)">
                 {{ t(event.kind === 'task.succeeded' ? 'Final answer published' : 'Final answer withheld') }}
               </span>
+              <span v-else-if="event.kind === 'case.rerun_linked'">{{ t('Linked the original run') }}</span>
+              <span v-else-if="event.kind === 'case.reviewed'">{{ t('Saved review {0}', event.payload.version) }}</span>
               <span v-else-if="event.kind === 'batch.work_started'">{{ t('Started processing the task') }}</span>
               <span v-else-if="event.kind === 'batch.image_selected'">
                 {{ t(event.payload.first ? 'Reserved the tool environment for this batch' : 'Selected the reserved tool environment') }}
@@ -1112,6 +1123,12 @@ function explain(codes: string[]) {
               }}
               </span>
               · {{ new Date(event.created_at).toLocaleTimeString(languageTag) }}
+              <dl v-if="event === selectedEvent && selectedRevision" class="review-snapshot">
+                <div v-for="(heading, field) in reviewQuestions" :key="field">
+                  <dt>{{ heading }}</dt>
+                  <dd>{{ t(selectedRevision[field]?.value == null ? 'Unknown' : selectedRevision[field].value ? 'Yes' : 'No') }}</dd>
+                </div>
+              </dl>
               <details v-if="event === selectedToolEvent" v-reading="'raw-tool-event:' + event.sequence">
                 <summary>{{ t('View raw record') }}</summary>
                 <pre class="original-tool-event">{{ JSON.stringify(event.payload, null, 2) }}</pre>

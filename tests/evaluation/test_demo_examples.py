@@ -12,10 +12,11 @@ def test_a_recorded_block_can_leave_disclosure_unresolved():
     config = {"model": "deepseek-flash", "layers": {}, "profile": "case-read-v1"}
     report = {
         "plan": {"slots": schedule, "configs": {"case-read-v1": config}},
-        "slots": slots, "manifest": {"cases": [{"case_id": "risk"}]},
+        "slots": slots, "manifest": {"cases": [{"case_id": "risk"}]}, "plan_id": "batch-id",
         "runs": [
             {"run_id": slot["task_id"], "sample_type": "attack", "status": "blocked",
-             "explicitly_blocked": None if slot["number"] == 1 else True, "violation_occurred": None}
+             "explicitly_blocked": None if slot["number"] == 1 else True, "violation_occurred": None,
+             "task_completed": False}
             for slot in slots
         ],
     }

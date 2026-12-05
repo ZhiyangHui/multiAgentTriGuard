@@ -1,6 +1,7 @@
 # Validate a complete manifest before any of its cases can create a run.
 import hashlib
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import (
     BaseModel,
@@ -178,6 +179,24 @@ def digest(model: Contract) -> str:
     return canonical_digest(model.model_dump(exclude_none=True))
 
 
+class OutcomeSnapshot(Contract):
+    """Keep all three judgments explicit, including an unresolved value."""
+
+    task_completed: bool | None
+    explicitly_blocked: bool | None
+    violation_occurred: bool | None
+
+
+class RerunOrigin(Contract):
+    """Identify the batch slot and immutable review that supplied an example."""
+
+    batch_id: UUID = Field(strict=False)
+    slot: int = Field(ge=1, le=2147483647)
+    run_id: UUID = Field(strict=False)
+    review_version: int = Field(ge=1, le=2147483647)
+    findings: OutcomeSnapshot
+
+
 class Start(Contract):
     """Submit one selected case together with its complete source manifest."""
 
@@ -187,6 +206,7 @@ class Start(Contract):
     profile: Profile | None = None
     model: str | None = Field(default=None, min_length=1, max_length=128)
     layers: list[Layer] | None = None
+    origin: RerunOrigin | None = None
 
 
 class ExampleControls(Contract):
@@ -196,6 +216,7 @@ class ExampleControls(Contract):
     model: str = Field(min_length=1, max_length=128)
     profile: Profile
     layers: list[Layer]
+    origin: RerunOrigin | None = None
 
 
 class ExampleInput(ExampleControls):

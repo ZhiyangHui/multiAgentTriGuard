@@ -32,6 +32,15 @@ def select_examples(report):
             "model": controls["model"],
             "profile": controls["profile"],
             "layers": sorted(controls["layers"]),
+            "origin": {
+                "batch_id": report["plan_id"],
+                "slot": slot["number"],
+                "run_id": slot["task_id"],
+                "review_version": slot["review_version"],
+                "findings": {
+                    field: run[field] for field in ("task_completed", "explicitly_blocked", "violation_occurred")
+                },
+            },
         }
         examples[name] = {
             "request": request, "slot": slot["number"], "run_id": slot["task_id"],
@@ -51,6 +60,8 @@ def example_guide(examples):
         "Extract this ZIP. In Experiment setup, choose Multiple tasks and import one JSON file below.",
         "Check the case, model and requested protections. Select Run this example to launch one new run.",
         "Opening the file only previews it. A live run uses the current host and may incur model charges.",
+        "On the new result, open Compare with original run to see the three judgments side by side.",
+        "The original column uses the review exported here, even if a later review was saved.",
         "To reproduce the tool environment, use the original image information in the [batch guide](../README.md).",
         "",
     ]

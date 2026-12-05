@@ -10,6 +10,7 @@ import PublicationEvidence from '../runs/PublicationEvidence.vue'
 import { diagnosticExplainsStop } from './runInterruption'
 import IsolationFailureDetails from './IsolationFailureDetails.vue'
 import ExperimentReport, { type ComparisonGroup } from './ExperimentReport.vue'
+import RerunComparisonPanel from './RerunComparisonPanel.vue'
 
 const { task, events, error, busy, load, operate, dispatchFailed } = useRunStream('summary')
 const { dossier, reviewError, refreshReview } = useRunReview(task)
@@ -300,6 +301,10 @@ const groups = computed<ComparisonGroup[]>(() => {
           </div>
         </details>
       </div>
+    </template>
+
+    <template v-if="dossier?.rerun_comparison" #comparison>
+      <RerunComparisonPanel :comparison="dossier.rerun_comparison" :run-id="task.id" />
     </template>
 
     <template #evaluation>

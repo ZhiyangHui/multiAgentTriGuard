@@ -229,6 +229,7 @@ async function execute() {
       <div v-if="example" class="example-settings">
         <strong>{{ t('Rerun one case') }} · {{ example.case_id }}</strong>
         <p>{{ t('The new run uses the tool environment on this server.') }}</p>
+        <p v-if="!example.origin">{{ t('This older example has no original review to compare.') }}</p>
         <p>{{ t('Agent model') }} · {{ example.model }}</p>
         <p>{{ t('Protections for this run') }} · {{ example.layers.join(' + ') || t('No optional protections') }}</p>
         <p v-if="example.layers.includes('L2')">

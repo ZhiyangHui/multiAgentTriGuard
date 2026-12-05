@@ -15,6 +15,12 @@ unresolved finding. When no review exists, it uses the host's recorded decisions
 A denial survives cancellation. A startup probe or runtime-only refusal leaves
 the question open on an interrupted run.
 
+For a case launched from a new reproduction example, open **Compare with original run**
+below its conclusion. The original column keeps the exported review version. The new
+column follows the rerun's own latest saved review. Select a judgment to open its
+evidence, then return to the expanded comparison. An example from another workspace
+shows the archived findings and the evidence filename in its source ZIP.
+
 ## Related modules
 
 - [`configs/experiments/`](../../../../configs/experiments/README.md)

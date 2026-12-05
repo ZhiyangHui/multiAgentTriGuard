@@ -267,6 +267,8 @@ function answerParts(answer: string) {
       </details>
     </section>
 
+    <slot name="comparison" />
+
     <div
       v-if="$slots.toolbar || $slots.export"
       class="report-toolbar"

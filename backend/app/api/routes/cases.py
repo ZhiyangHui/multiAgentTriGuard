@@ -36,6 +36,7 @@ from backend.app.services.case_reviews import append_review, dossier, ensure_ini
 from backend.app.services.case_runs import bind_case
 from backend.app.services.completion_assessments import DONE, AssessmentBusy, perform_assessment
 from backend.app.services.dispatch_recovery import LaunchConflict, start_task
+from backend.app.services.rerun_comparison import OriginMismatch, resolve_origin
 
 router = APIRouter(tags=["case evaluation"], route_class=CaseRoute)
 
@@ -91,15 +92,24 @@ def resolve_case_start(data: Start | ExampleInput):
     return case, config
 
 
-@router.post("/cases/preview-example", response_model=ExampleControls)
-def preview_example(data: ExampleInput, db=Depends(session)):
+def check_origin(db, identity, data):
+    """Report conflicting provenance consistently before any task or revision is saved."""
+    try:
+        return resolve_origin(db, identity, data)
+    except OriginMismatch as exc:
+        raise HTTPException(422, "Example origin does not match the saved run") from exc
+
+
+@router.post("/cases/preview-example", response_model=ExampleControls, response_model_exclude_unset=True)
+def preview_example(data: ExampleInput, identity=Depends(owner), db=Depends(session)):
     """Check a portable launch input without saving a task, reserving a revision or dispatching work."""
     _, config = resolve_case_start(data)
     if config["profile"] != data.profile:
         raise HTTPException(422, "Example read policy conflicts with its protections")
 
     check_versions(db, data.manifest, register=False)
-    return ExampleControls(**data.model_dump(exclude={"manifest"}))
+    check_origin(db, identity, data)
+    return ExampleControls(**data.model_dump(exclude={"manifest"}, exclude_unset=True))
 
 
 @router.post("/cases/runs", response_model=TaskView, status_code=201)
@@ -109,8 +119,13 @@ def create_run(
 ):
     """Freeze the case and optional start request in the same transaction."""
     case, config = resolve_case_start(data)
+    origin = check_origin(db, identity, data)
     check_versions(db, data.manifest, register=True)
     task = bind_case(db, identity, data.manifest, case, config)
+
+    # The worker reads case.bound. Keep the old outcomes outside that input and its evaluator.
+    if origin is not None:
+        TaskRepository(db).add_event(task, "case.rerun_linked", origin)
 
     if start:
         try:

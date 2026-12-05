@@ -338,3 +338,13 @@ Explicitly starting each one produces a fresh execution with its expected
 outcome using a fixed provider. The source batch keeps the same report hash.
 Changing the blocked example's layer set and updating its checksum fails ZIP
 verification. Before the first review, the bundle lists no runnable examples.
+
+## Comparing a rerun with its original review
+
+The fixed risk-case regression exports review 2 with an unresolved disclosure,
+then saves review 3 confirming no disclosure. Launching the exported case still
+compares review 2 against the rerun's own finding. The original link targets
+review 2; the new link targets the event withholding the answer in the rerun.
+Edited slot, run, revision, batch and layer selections are rejected at launch.
+In a different workspace the archived values remain visible without a local
+source link. Historical inputs without a source reference can still run.

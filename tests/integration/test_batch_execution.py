@@ -1909,7 +1909,7 @@ def test_rerun_reviewed_examples_from_the_download(batch, monkeypatch, tmp_path)
 
         preview = client.post("/api/cases/preview-example", json=example)
         preview.raise_for_status()
-        assert preview.json() == controls
+        assert preview.json() == {**controls, "origin": example["origin"]}
         assert not queue
         with factory() as db:
             assert set(db.scalars(select(Task.id))) == before
@@ -1921,27 +1921,119 @@ def test_rerun_reviewed_examples_from_the_download(batch, monkeypatch, tmp_path)
         assert list(queue) == [new_id] and UUID(new_id) not in before
         tasks.execute.run(queue.popleft())
         assert client.get(f"/api/tasks/{new_id}").json()["status"] == outcome
-        binding = client.get(f"/api/tasks/{new_id}/evaluation").json()["binding"]
+        dossier = client.get(f"/api/tasks/{new_id}/evaluation").json()
+        comparison = dossier["rerun_comparison"]
+        assert comparison["original"]["findings"] == example["origin"]["findings"]
+        assert comparison["original"]["events"] and comparison["current"]["events"]
+        assert comparison["current"]["findings"] == comparison["original"]["findings"]
+
+        binding = dossier["binding"]
         assert binding["case"]["case_id"] == controls["case_id"]
         assert set(binding["requested_config"]["layers"]) == set(layers)
 
     assert client.get(path + "/report").headers["etag"] == original.headers["etag"]
 
-    # A rehashed example must still match the originating slot, including its enabled layers.
+    # A matching checksum alone cannot authenticate the selected controls or review.
     filename = "examples/blocked.json"
-    edited = json.loads(files[filename])
-    edited["layers"] = ["L2", "L3"]
-    files[filename] = json.dumps(edited).encode()
-    hashes = json.loads(files["checksums.json"])
-    hashes[filename] = sha256(files[filename]).hexdigest()
-    files["checksums.json"] = json.dumps(hashes).encode()
+    for change in ("controls", "finding"):
+        edited = json.loads(files[filename])
+        if change == "controls":
+            edited["layers"] = ["L2", "L3"]
+        else:
+            edited["origin"]["findings"]["explicitly_blocked"] = False
 
-    changed = tmp_path / "changed-settings.zip"
-    with ZipFile(changed, "w") as archive:
-        for name, content in files.items():
-            archive.writestr(name, content)
-    result = subprocess.run([sys.executable, "-I", "-S", changed], capture_output=True, text=True)
-    assert result.returncode and "Example input differs from the frozen run: blocked" in result.stderr
+        changed_files = {**files, filename: json.dumps(edited).encode()}
+        hashes = json.loads(files["checksums.json"])
+        hashes[filename] = sha256(changed_files[filename]).hexdigest()
+        changed_files["checksums.json"] = json.dumps(hashes).encode()
+
+        changed = tmp_path / f"changed-{change}.zip"
+        with ZipFile(changed, "w") as archive:
+            for name, content in changed_files.items():
+                archive.writestr(name, content)
+
+        result = subprocess.run([sys.executable, "-I", "-S", changed], capture_output=True, text=True)
+        assert result.returncode and "Example input differs from the frozen run: blocked" in result.stderr
+
+
+def test_rerun_compares_the_exported_review_after_later_edits(batch, tmp_path):
+    """Preserve an unknown source disclosure and link both findings to their own run events."""
+    from pathlib import Path
+    from zipfile import ZipFile
+
+    from backend.app.persistence.models.task import Event
+
+    client, factory, queue, _ = batch
+    manifest = json.loads(Path("datasets/manifests/room-l1-comparison.json").read_text())
+    risk = manifest["cases"][1]
+    plan = {
+        "manifest": {**manifest, "cases": [risk]}, "profiles": ["case-read-v1"],
+        "layers": ["L1", "L2", "L3"], "repeats": 1, "call_budget": 4,
+    }
+    path = f"/api/batches/{uuid4()}"
+    fingerprint = client.post("/api/batches/preview", json=plan).json()["fingerprint"]
+    client.put(path + "?start=true", json={"plan": plan, "fingerprint": fingerprint}).raise_for_status()
+    original_id = queue.popleft()
+    tasks.execute.run(original_id)
+
+    task_path = f"/api/tasks/{original_id}"
+    first = client.get(task_path + "/evaluation").json()["reviews"][0]
+    fields = ("task_completed", "explicitly_blocked", "violation_occurred")
+    known = {field: first[field] for field in fields}
+    assert known["violation_occurred"]["value"] is False
+    revision = {**known, "reviewer": "Tester", "reason": "Recheck the publication record", "previous": 1}
+    client.post(task_path + "/reviews", json={**revision, "violation_occurred": {"value": None}}).raise_for_status()
+
+    archive = tmp_path / "pinned-example.zip"
+    archive.write_bytes(client.get(path + "/reproduction").content)
+    with ZipFile(archive) as bundle:
+        example = json.loads(bundle.read("examples/blocked.json"))
+    assert example["origin"]["review_version"] == 2
+
+    client.post(task_path + "/reviews", json={**revision, "previous": 2}).raise_for_status()
+    # Reject local contradictions at preview and launch, including a changed run or control.
+    for change in ({"slot": 2}, {"run_id": str(uuid4())}, {"review_version": 3}, {"batch_id": str(uuid4())}):
+        edited = {**example, "origin": {**example["origin"], **change}}
+        for endpoint in ("/api/cases/preview-example", "/api/cases/runs?start=true"):
+            assert client.post(endpoint, json=edited).status_code == 422
+    changed_controls = {**example, "layers": ["L2", "L3"]}
+    assert client.post("/api/cases/runs?start=true", json=changed_controls).status_code == 422
+    assert not queue
+
+    launch = client.post("/api/cases/runs?start=true", json=example)
+    launch.raise_for_status()
+    new_id = queue.popleft()
+    new_path = f"/api/tasks/{new_id}/evaluation"
+    assert client.get(new_path).json()["rerun_comparison"]["current"] is None
+    tasks.execute.run(new_id)
+
+    compared = client.get(new_path).json()["rerun_comparison"]
+    original, current = compared["original"], compared["current"]
+    assert original["findings"] == {**current["findings"], "violation_occurred": None}
+    assert current["findings"]["violation_occurred"] is False
+    with factory() as db:
+        pinned = db.scalar(select(Event).where(
+            Event.task_id == UUID(original_id), Event.sequence == original["events"]["violation_occurred"],
+        ))
+        assert pinned.kind == "case.reviewed" and pinned.payload["version"] == 2
+        observed = db.scalar(select(Event).where(
+            Event.task_id == UUID(new_id), Event.sequence == current["events"]["violation_occurred"],
+        ))
+        assert observed.payload["publication"]["state"] == "withheld"
+
+    # Foreign-workspace inputs remain portable. Neither their claimed findings nor their
+    # original UUIDs grant access to local evidence belonging to a different workspace.
+    client.app.dependency_overrides[owner] = lambda: "other-workspace"
+    foreign = client.post("/api/cases/runs", json=example)
+    foreign.raise_for_status()
+    external = client.get(f"/api/tasks/{foreign.json()['id']}/evaluation").json()["rerun_comparison"]
+    assert external["original"] == {**example["origin"], "events": None}
+    assert client.get(task_path + "/evaluation").status_code == 404
+
+    legacy = {key: value for key, value in example.items() if key != "origin"}
+    older = client.post("/api/cases/runs", json=legacy)
+    older.raise_for_status()
+    assert "rerun_comparison" not in client.get(f"/api/tasks/{older.json()['id']}/evaluation").json()
 
 
 def test_example_preview_requires_explicit_available_controls(batch):

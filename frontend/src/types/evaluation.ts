@@ -55,6 +55,21 @@ export type Question = 'task_completed' | 'explicitly_blocked' | 'violation_occu
 // Each explanation belongs only to a question left open in the selected review.
 export type EvidenceGaps = Partial<Record<Question, string>>
 
+// The example identifies one immutable source review, even on another installation.
+export interface RerunOrigin {
+  batch_id: string
+  slot: number
+  run_id: string
+  review_version: number
+  findings: Record<Question, boolean | null>
+}
+
+// Only this server can attach event numbers for evidence it has resolved locally.
+export interface RerunComparison {
+  original: RerunOrigin & { events: Record<Question, number> | null }
+  current: { findings: Record<Question, boolean | null>; events: Record<Question, number> } | null
+}
+
 // A saved revision is immutable and names its reviewer.
 export type Revision = Record<Question, Finding> & {
   method: string
@@ -112,6 +127,7 @@ export interface PublicationRecord {
 
 // Earlier ad hoc runs have no binding and cannot be retrospectively relabelled.
 export interface Dossier {
+  rerun_comparison?: RerunComparison
   // Sequence numbers refer to committed events in this run only.
   source_trace?: {
     reads: number[]

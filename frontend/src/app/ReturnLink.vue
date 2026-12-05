@@ -4,7 +4,7 @@ import { computed } from 'vue'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import { t } from '../lib/i18n'
 
-const props = defineProps<{ to: RouteLocationRaw; label: string; allowSetup?: boolean }>()
+const props = defineProps<{ to: RouteLocationRaw; label: string; allowSetup?: boolean; allowResult?: boolean }>()
 const route = useRoute()
 const router = useRouter()
 const history = router.options.history
@@ -17,6 +17,9 @@ const parent = computed(() => {
   if (typeof saved.url !== 'string' || !saved.url.startsWith('/')) return fallback
 
   const origin = router.resolve(saved.url)
+  // A rerun can open evidence owned by the source batch. Back restores the reader's comparison.
+  if (props.allowResult && origin.name === 'experiment-result') return origin
+
   return origin.path === fallback.path || (props.allowSetup && origin.path === '/tasks') ? origin : fallback
 })
 

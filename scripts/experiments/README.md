@@ -166,7 +166,12 @@ checks the original manifest and requested model, layers and read policy against
 the current host. Select **Run this example** to start one new task. Inspect its
 execution record for the effective environment. The original run and the batch
 budget remain historical. The bundled verifier checks the example inputs and
-their guide against the archived reviews before accepting the bundle.
+their guide against the archived reviews before accepting the bundle. Each new input
+also includes its source batch, slot, run, review version and three nullable
+findings. These are verified during ZIP replay. When imported in the source
+workspace, preview and launch check them against that exact saved revision.
+On another installation, the comparison labels them as file-supplied. An older
+input without a source reference still launches a case without a comparison.
 
 ### Identify a downloaded batch
 
