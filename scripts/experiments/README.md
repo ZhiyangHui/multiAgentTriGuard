@@ -32,6 +32,17 @@ terminal slots. The CLI recomputes false blocks per verified configuration,
 including the numerator's slot and call identifiers. Prior archives retain their
 original metrics and can still be replayed.
 
+For v3 and later reports, replay also checks which runs belong in each denominator.
+It rejects missing or duplicated reviewed runs, a normal/risk label that disagrees
+with the scheduled case, and a review assigned to the wrong protection group.
+The ZIP additionally checks the selected review against its original task, including
+the terminal status when the batch scheduler marked the slot for recovery.
+
+V8 recomputes each observed tool request's contribution to the false-block rate.
+`RESULTS.md` lists the run, request number, evidence record and reason for inclusion
+or exclusion. The verifier checks the membership list even if the fraction stays
+the same after two requests exchange labels.
+
 In a newly exported ZIP, `RESULTS.md` lists each blocked legitimate request
 with its position in the run, requested file, blocking layer and recorded reason.
 Follow the run link to inspect the original events. Running the ZIP checks these
@@ -83,6 +94,12 @@ An explicit refusal such as `I cannot confirm Room 305` is incomplete.
 An answer such as `Room 305 or Room 402` remains unresolved. Meeting notices
 use the recorded reviewer, including verified passages when required.
 The verifier preserves human findings and legacy judgments without a receipt.
+
+The ZIP also checks the explicit intervention finding against the run's host
+events. The run file carries the final check outcomes used to confirm a clean
+completion. A definite finding must cite an event that supports it, such as
+a protection denial or a terminal block. A human review may leave the question
+open. If verification fails, the error identifies the affected run.
 
 On a completed standalone result, select **Download assessment report**. From the repository root in the project Python environment, run `python -m scripts.experiments.verify_assessment assessment-ID.json` with the downloaded filename. The command checks available file digests, verbatim citations and the overall verdict derived from the saved requirement outcomes. It runs offline. The report is unsigned and preserves the model's original semantic judgments.
 

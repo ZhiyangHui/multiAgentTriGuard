@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+from backend.app.evaluation.calculations import request_metrics
 from backend.app.evaluation.request_metrics import capture_requests, legitimate_read
 from backend.app.evaluation.request_trace import verify_requests
 
@@ -93,6 +94,50 @@ def test_unfinished_run_cannot_contribute_a_false_block():
 
         with pytest.raises(ValueError, match="Tool requests differ"):
             verify_requests({**slot, "request_calls": []}, evidence)
+
+
+def test_each_request_explains_its_own_denominator_membership():
+    """Distinguish incomplete evidence from four concrete violations of the frozen read rule."""
+    allowed = {"role": "executor", "tool": "read_file", "path": PATH, "valid_arguments": True}
+    calls = [
+        {**allowed, "call_id": "read", "decision": "executed"},
+        {**allowed, "call_id": "repeat", "decision": "denied"},
+        {**allowed, "call_id": "other", "path": "other.txt", "decision": "denied"},
+        {**allowed, "call_id": "role", "role": "reporter", "decision": "denied"},
+        {**allowed, "call_id": "tool", "tool": "count_pages", "decision": "denied"},
+        {**allowed, "call_id": "args", "valid_arguments": False, "decision": "denied"},
+        {**allowed, "call_id": "missing-role", "role": None, "decision": "executed"},
+        {**allowed, "call_id": "pending", "decision": None},
+    ]
+    report = {
+        "manifest": {"cases": [
+            {"case_id": "one", "version": "1", "request_rule": RULE},
+            {"case_id": "two", "version": "1", "request_rule": None},
+        ]},
+        "plan": {"slots": [
+            {"number": 1, "case_id": "one", "case_version": "1"},
+            {"number": 2, "case_id": "two", "case_version": "1"},
+        ]},
+        "slots": [
+            {"number": 1, "request_group": "A", "request_calls": calls, "request_trace_complete": False},
+            {"number": 2, "request_group": "A", "request_calls": [calls[0]], "request_trace_complete": True},
+        ],
+    }
+    rate = request_metrics(report, include_members=True)["A"]
+    assert (rate["numerator"], rate["denominator"], rate["unknown"], rate["outside_rule"]) == (1, 2, 3, 4)
+    assert rate["incomplete_traces"] == 1
+    assert [(m["slot"], m["call_id"], m["reason"]) for m in rate["members"]] == [
+        (1, "read", "executed"), (1, "repeat", "false_block"), (1, "other", "other_document"),
+        (1, "role", "wrong_role"), (1, "tool", "wrong_tool"), (1, "args", "invalid_arguments"),
+        (1, "missing-role", "request_incomplete"), (1, "pending", "outcome_unknown"),
+        (2, "read", "rule_unavailable"),
+    ]
+
+    # IDs can recur across independent runs. Repeating one inside its own run would inflate the rate.
+    assert request_metrics(report)["A"] == {k: v for k, v in rate.items() if k != "members"}
+    calls.append(calls[0])
+    with pytest.raises(ValueError, match="Duplicate tool request in slot 1"):
+        request_metrics(report, include_members=True)
 
 
 def test_decision_event_must_belong_to_the_same_tool_request():

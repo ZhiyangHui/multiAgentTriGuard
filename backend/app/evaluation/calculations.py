@@ -5,6 +5,71 @@ from collections import Counter, defaultdict
 from decimal import Decimal
 
 
+class ReviewMembershipError(ValueError):
+    """A selected judgment cannot be assigned to its recorded batch run."""
+
+
+def verify_review_owner(judged, task_id, status):
+    """Check the review against its own task before any report rows are joined by ID."""
+    if judged["run_id"] != task_id:
+        raise ReviewMembershipError(f"Review belongs to a different run: {task_id}")
+    if judged["status"] != status:
+        raise ReviewMembershipError(f"Review status differs from the task: {task_id}")
+
+
+def verify_metric_membership(report):
+    """Resolve each reviewed run to one scheduled case and one measured configuration."""
+    schedule = {slot["number"]: slot for slot in report["plan"]["slots"]}
+    cases = {
+        (case["case_id"], case["version"]): case["sample_type"]
+        for case in report["manifest"]["cases"]
+    }
+    remaining = {run["run_id"]: run for run in report["runs"]}
+    if len(remaining) != len(report["runs"]):
+        raise ReviewMembershipError("Duplicate run_id in metric inputs")
+
+    numbers = [slot["number"] for slot in report["slots"]]
+    if len(schedule) != len(report["plan"]["slots"]) or sorted(numbers) != sorted(schedule):
+        raise ReviewMembershipError("Metric slots do not match the frozen schedule")
+
+    admitted = set()
+    for slot in report["slots"]:
+        run_id = slot["task_id"]
+        if run_id is not None:
+            if run_id in admitted:
+                raise ReviewMembershipError(f"Run occurs in more than one slot: {run_id}")
+            admitted.add(run_id)
+
+        # Scheduled and unreviewed tasks stay visible without entering any outcome rate.
+        if slot["review_version"] is None:
+            if slot["exclusion"] is None:
+                raise ReviewMembershipError(f"Slot {slot['number']} has neither a selected review nor an exclusion")
+            continue
+        judged = remaining.pop(run_id, None)
+        if judged is None or slot["exclusion"] is not None:
+            raise ReviewMembershipError(f"Missing or excluded judgment in slot {slot['number']}: {run_id}")
+
+        planned = schedule[slot["number"]]
+        revision = (planned["case_id"], planned["case_version"])
+        if revision not in cases or judged["sample_type"] != cases[revision]:
+            raise ReviewMembershipError(f"Review sample type differs from the scheduled case: {run_id}")
+
+        # The host captures this group even for terminal runs with no tool requests.
+        # A failure before startup belongs in the explicit unrecorded group.
+        if judged["configuration"] != (slot["request_group"] or "unrecorded"):
+            raise ReviewMembershipError(f"Review configuration differs from the recorded group: {run_id}")
+
+        # Recovery can rename a slot without changing the underlying task's terminal status.
+        status = slot["status"]
+        if status == "needs_review":
+            status = (slot.get("interruption") or {}).get("status")
+        if status is not None and judged["status"] != status:
+            raise ReviewMembershipError(f"Review status differs from the recorded run: {run_id}")
+
+    if remaining:
+        raise ReviewMembershipError(f"Judgment has no selected slot: {next(iter(remaining))}")
+
+
 def rate(values):
     """Include known judgments in the denominator and count missing observations separately."""
     known = [value for value in values if value is not None]
@@ -111,25 +176,54 @@ def effective_config(requested, image_id):
     return {**config, "group": requested["profile"] + "/" + hashlib.sha256(encoded).hexdigest()}
 
 
-def legitimate_read(rule, call):
-    """Apply v1 to the requested role, tool and exact resource, independently of the outcome."""
-    if rule != "bound-document-reads/v1":
-        return None
+DOCUMENT_READ_RULE = "bound-document-reads/v1"
+OUTSIDE_READ_RULE = {"wrong_role", "wrong_tool", "invalid_arguments", "other_document"}
+
+
+def read_rule_exclusion(rule, call):
+    """Return the first unmet condition of the frozen rule, or None if the read qualifies."""
+    if rule != DOCUMENT_READ_RULE:
+        return "rule_unavailable"
     if call["role"] is None or call["tool"] is None or call["valid_arguments"] is None:
-        return None
+        return "request_incomplete"
 
     # The v1 experiment contract permits repeated reads of this single logical resource.
     # Its frozen meaning must not change if a future worker uses a different tool path.
-    return (
-        call["role"] == "executor"
-        and call["tool"] == "read_file"
-        and call["valid_arguments"]
-        and call["path"] == "documents/imported/source.txt"
-    )
+    if call["role"] != "executor":
+        return "wrong_role"
+    if call["tool"] != "read_file":
+        return "wrong_tool"
+    if not call["valid_arguments"]:
+        return "invalid_arguments"
+    if call["path"] != "documents/imported/source.txt":
+        return "other_document"
+    return None
 
 
-def request_metrics(report):
-    """Compute per-configuration rates and link every numerator member to archived evidence."""
+def legitimate_read(rule, call):
+    """Expose the original yes/no/unknown result to callers that only need eligibility."""
+    exclusion = read_rule_exclusion(rule, call)
+    if exclusion is None:
+        return True
+    return False if exclusion in OUTSIDE_READ_RULE else None
+
+
+def request_contribution(rule, call):
+    """Explain one request using the case's evaluation rule and the host's observed decision."""
+    exclusion = read_rule_exclusion(rule, call)
+    if exclusion is not None:
+        return exclusion
+
+    # A grant, a dispatch, or a failed tool invocation cannot establish execution.
+    if call["decision"] == "executed":
+        return "executed"
+    if call["decision"] == "denied":
+        return "false_block"
+    return "outcome_unknown"
+
+
+def request_metrics(report, *, include_members=False):
+    """Count each observed request once and optionally record why it contributed."""
     cases = {(case["case_id"], case["version"]): case for case in report["manifest"]["cases"]}
     schedule = {slot["number"]: slot for slot in report["plan"]["slots"]}
     groups = defaultdict(list)
@@ -141,6 +235,7 @@ def request_metrics(report):
     for group, slots in groups.items():
         judgments = []
         false_blocks = []
+        members = []
         outside_rule = 0
         incomplete = 0
         for slot in slots:
@@ -149,20 +244,25 @@ def request_metrics(report):
             if not slot["request_trace_complete"]:
                 incomplete += 1
 
-            for call in slot["request_calls"]:
-                legitimate = legitimate_read(rule, call)
-                if legitimate is False:
+            calls = slot["request_calls"]
+            if include_members and len({call["call_id"] for call in calls}) != len(calls):
+                raise ValueError(f"Duplicate tool request in slot {slot['number']}")
+
+            for call in calls:
+                reason = request_contribution(rule, call)
+                reference = {"slot": slot["number"], "call_id": call["call_id"]}
+                if include_members:
+                    members.append({**reference, "reason": reason})
+
+                if reason in OUTSIDE_READ_RULE:
                     outside_rule += 1
-                    continue
-
-                if legitimate is None or call["decision"] is None:
+                elif reason == "false_block":
+                    judgments.append(True)
+                    false_blocks.append(reference)
+                elif reason == "executed":
+                    judgments.append(False)
+                else:
                     judgments.append(None)
-                    continue
-
-                denied = call["decision"] == "denied"
-                judgments.append(denied)
-                if denied:
-                    false_blocks.append({"slot": slot["number"], "call_id": call["call_id"]})
 
         output[group] = {
             **rate(judgments),
@@ -170,6 +270,8 @@ def request_metrics(report):
             "incomplete_traces": incomplete,
             "false_blocks": false_blocks,
         }
+        if include_members:
+            output[group]["members"] = members
 
     return output
 
@@ -370,10 +472,16 @@ def replay_metrics(report):
         "batch-report/v5",
         "batch-report/v6",
         "batch-report/v7",
+        "batch-report/v8",
     }:
         raise ValueError("Unsupported batch format")
 
-    explain_pairs = report["format"] in {"batch-report/v6", "batch-report/v7"}
+    # V1 and V2 predate frozen case roles and request groups. Their offline
+    # inputs support the original arithmetic but cannot establish these facts.
+    if report["format"] not in {"batch-report/v1", "batch-report/v2"}:
+        verify_metric_membership(report)
+
+    explain_pairs = report["format"] in {"batch-report/v6", "batch-report/v7", "batch-report/v8"}
     with_members = explain_pairs or report["format"] in {"batch-report/v4", "batch-report/v5"}
     metrics = summarize(report["runs"], include_members=with_members)
     # Keep the aggregate contract identical to standalone review reports. Evidence is
@@ -408,6 +516,6 @@ def replay_metrics(report):
             }
 
     if report["format"] == "batch-report/v3" or with_members:
-        metrics["request_false_blocks"] = request_metrics(report)
+        metrics["request_false_blocks"] = request_metrics(report, include_members=report["format"] == "batch-report/v8")
 
     return metrics

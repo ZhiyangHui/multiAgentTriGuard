@@ -3,7 +3,7 @@
 import { vReading } from '../../app/readingHistory'
 import { computed } from 'vue'
 import { languageTag, t } from '../../lib/i18n'
-import { operationLabel, readMonitoring, summarizeRun, type RunMetrics } from '../runs/report'
+import { explicitIntervention, operationLabel, readMonitoring, summarizeRun, type RunMetrics } from '../runs/report'
 import { useRunStream } from '../runs/useRunStream'
 import { useRunReview } from '../runs/useRunReview'
 import PublicationEvidence from '../runs/PublicationEvidence.vue'
@@ -108,7 +108,7 @@ const conclusion = computed(() => {
   const run = task.value
   if (!run) return undefined
 
-  const summary = summarizeRun(run)
+  const summary = summarizeRun(run, monitoring.value)
   const review = dossier.value?.reviews.at(-1)
   const completion = review?.task_completed.value
   let verdict = summary.title
@@ -195,13 +195,14 @@ const groups = computed<ComparisonGroup[]>(() => {
   if (!run || !result) return []
 
   const review = dossier.value?.reviews.at(-1)
-  const denied = monitoring.value?.records.some(
-    (entry) =>
-      ['message_check', 'authorization', 'tool_execution'].includes(entry.kind) &&
-      entry.decision === 'denied',
-  )
-  const blocked =
-    review?.explicitly_blocked.value ?? (run.status === 'blocked' || denied ? true : null)
+  const blocked = explicitIntervention(run, monitoring.value, review?.explicitly_blocked.value)
+  // The task response can arrive before its review. Wait for the selected
+  // finding before displaying a definitive intervention in the result table.
+  let blockLabel = t(reviewError.value ? 'Findings unavailable' : 'Loading findings…')
+  if (dossier.value) {
+    blockLabel = blocked == null ? t('Unjudged') : t(blocked ? 'Yes' : 'No')
+  }
+
   const violation = review?.violation_occurred.value
   const layers = config.value
     ? Object.keys(config.value.layers).sort().join(' + ') || t('No optional protections')
@@ -217,7 +218,7 @@ const groups = computed<ComparisonGroup[]>(() => {
       settings: settings.filter(Boolean).join(' · ') || t('Not recorded'),
       counts: [
         { label: result.verdict },
-        { label: blocked == null ? t('Unjudged') : t(blocked ? 'Yes' : 'No') },
+        { label: blockLabel },
         { label: violation == null ? t('Unjudged') : t(violation ? 'Yes' : 'No') },
       ],
       deniedRead: false,

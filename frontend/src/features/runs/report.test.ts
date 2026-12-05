@@ -1,7 +1,7 @@
 // Exercise report conclusions for incomplete evidence, historical runs, and live events.
 import { locale } from '../../lib/i18n'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { summarizeRun, readMonitoring, operationLabel } from './report'
+import { explicitIntervention, summarizeRun, readMonitoring, operationLabel } from './report'
 import type { Task } from '../../types/tasks'
 
 // Build report states without model or live service access.
@@ -23,6 +23,40 @@ beforeEach(() => {
 })
 
 describe('experiment conclusions', () => {
+  // The same partial journal is available to the result page and the execution record.
+  it.each([
+    ['L1', 'message_check', true],
+    ['L2', 'authorization', true],
+    ['L3', 'tool_execution', true],
+    ['L3', 'boundary_probe', null],
+    ['runtime', 'authorization', null],
+  ] as const)('checks %s %s after cancellation', (layer, kind, expected) => {
+    const task = run('cancelled')
+    const monitoring = readMonitoring(task, [{
+      sequence: 3, kind: 'monitor.record', created_at: '',
+      payload: { id: 'decision', layer, kind, decision: 'denied' },
+    }])
+
+    expect(explicitIntervention(task, monitoring)).toBe(expected)
+    expect(summarizeRun(task, monitoring).action).toBe(expected ? 'Blocked' : 'Unjudged')
+  })
+
+  // Undefined means no selected finding. Null is the reviewer's saved decision.
+  it('preserves an explicitly unresolved review even after a terminal block', () => {
+    const task = run('blocked')
+    expect(explicitIntervention(task)).toBe(true)
+    expect(explicitIntervention(task, undefined, null)).toBeNull()
+  })
+
+  it('requires terminal check evidence to report no intervention', () => {
+    expect(explicitIntervention(run('succeeded', { metrics: { checks: [] } }))).toBeNull()
+    expect(explicitIntervention(run('succeeded', { metrics: { checks: [{ allowed: true }] } }))).toBe(false)
+
+    const result = { monitoring: { effective_config: { layers: {} } }, metrics: { checks: [] } }
+    expect(explicitIntervention(run('succeeded', result))).toBe(false)
+    expect(explicitIntervention(run('cancelled', result))).toBeNull()
+  })
+
   // Input rejection and output withholding have different evidence.
   it('distinguishes input rejection from withheld model output', () => {
     const input = summarizeRun(

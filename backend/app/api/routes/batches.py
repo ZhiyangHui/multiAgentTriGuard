@@ -26,6 +26,7 @@ from backend.app.evaluation.batches import (
     SavedPlan,
     preview,
 )
+from backend.app.evaluation.calculations import ReviewMembershipError
 from backend.app.evaluation.cases import digest
 from backend.app.persistence.models.task import BatchPlan, BatchSlot, Task
 from backend.app.services.batch_execution import (
@@ -193,7 +194,14 @@ def report_snapshot(db, plan_id, identity):
     if plan is None:
         raise HTTPException(404, "Batch plan not found")
 
-    return plan, build_report(db, plan)
+    try:
+        report = build_report(db, plan)
+    except ReviewMembershipError as exc:
+        # Block both the live totals and the download from this inconsistent snapshot.
+        logger.warning("Batch %s has conflicting review records: %s", plan.id, exc)
+        raise HTTPException(409, "A saved review conflicts with the run records. Batch totals are unavailable.") from exc
+
+    return plan, report
 
 
 @router.get("/{plan_id}/report", response_model=BatchReport)

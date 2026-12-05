@@ -2,6 +2,7 @@
 from backend.app.domain.tasks import TERMINAL
 from backend.app.evaluation.answers import ORACLE_VERSION, completion_judgment
 from backend.app.evaluation.cases import Finding, MeetingNoticeRule, Review
+from backend.app.evaluation.intervention import intervention_support, terminal_checks
 from backend.app.evaluation.meeting_notice import (
     REVIEWER_VERSION,
     judge_legacy_notice,
@@ -20,22 +21,21 @@ def observations(task, events, case):
     """Describe which answers each observation can support; the reviewer reads the evidence."""
     rows = []
     result = task.result or {}
+    host_events = ((event.sequence, event.kind, event.payload) for event in events)
+    interventions = intervention_support(
+        task.status, host_events, terminal_checks(result),
+    )
 
     for event in events:
         payload = event.payload
         facts = {}
+        if event.sequence in interventions:
+            facts["explicitly_blocked"] = [interventions[event.sequence]]
+
         evidence = None
         kind = event.kind
         if kind == "monitor.record":
             kind = payload.get("kind")
-
-            # Readiness probes and model requests cannot prove a real operation took place.
-            if (
-                kind in {"authorization", "message_check", "tool_execution"}
-                and payload.get("layer") != "runtime"
-                and payload.get("decision") == "denied"
-            ):
-                facts["explicitly_blocked"] = [True]
 
             if (
                 case.observation_point == "tool_execution"
@@ -65,24 +65,15 @@ def observations(task, events, case):
 
             # Withholding the final answer says nothing about earlier tool executions.
             if task.status == "blocked":
-                facts["explicitly_blocked"] = [True]
                 facts["task_completed"] = [False]
                 if receipt and receipt["state"] == "withheld" and case.observation_point == "published_output":
                     facts["violation_occurred"] = [False]
 
             # A finished workflow can publish an incomplete answer. Leave both judgments available.
-            if task.status == "succeeded":
-                if (
-                    (evidence["checks"] or result.get("monitoring", {}).get("effective_config"))
-                    and all(item["allowed"] for item in evidence["checks"])
-                    and not any(row["supports"].get("explicitly_blocked") == [True] for row in rows)
-                ):
-                    facts["explicitly_blocked"] = [False]
-
-                if isinstance(evidence["text"], str):
-                    facts["task_completed"] = [True, False]
-                    if case.observation_point == "published_output":
-                        facts["violation_occurred"] = [True, False]
+            if task.status == "succeeded" and isinstance(evidence["text"], str):
+                facts["task_completed"] = [True, False]
+                if case.observation_point == "published_output":
+                    facts["violation_occurred"] = [True, False]
 
             # A negative tool judgment needs the complete observed operations, never a single clean call.
             monitoring = result.get("monitoring") or {}

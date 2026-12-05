@@ -10,6 +10,11 @@ Show sample sizes and unresolved outcomes. UI settings cannot disable the outer 
 
 The shared results table keeps the experiment name, model and execution record control in its header across screen sizes.
 
+The single-run intervention cell displays the selected review, including an
+unresolved finding. When no review exists, it uses the host's recorded decisions.
+A denial survives cancellation. A startup probe or runtime-only refusal leaves
+the question open on an interrupted run.
+
 ## Related modules
 
 - [`configs/experiments/`](../../../../configs/experiments/README.md)
@@ -25,8 +30,10 @@ estimate** to inspect the saved tariff. The UI preserves sub-cent precision.
 The batch planner previews a validated manifest across read policies and repetitions, then saves the reviewed schedule at a stable URL. After preview, Start batch freezes the plan and admits the first slot in one request. The saved page shows progress and evidence. Older saved-only plans keep their explicit start action. [Module milestones](../../../../docs/requirements/modules.md) · [Verification log](../../../../docs/development/verification.md) · [Project overview](../../../../README.md).
 
 RequestFindings.vue displays the report's request-level denominators and exclusions.
-Expand a false block to see the requested resource, the case rule, the host denial
-reason and its evidence reference.
+In a v8 report, open **False blocks → View request details** to see every observed
+request and its contribution. Counted rows open the host decision. Exclusions
+open the original request. A false-block row includes the requested resource
+and the host's reason for denial. Returning from a record restores the expanded list.
 
 The batch results table groups saved judgments by verified configuration. Each
 cell shows the numerator, known denominator and unknown count. Researchers can

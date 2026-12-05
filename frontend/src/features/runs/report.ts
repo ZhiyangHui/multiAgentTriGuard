@@ -153,12 +153,44 @@ export function operationLabel(
   return t('Operation count not recorded')
 }
 
+// A selected review can deliberately leave the question open. Only derive a
+// finding from host observations when this run has no selected finding at all.
+export function explicitIntervention(
+  task: Task | null,
+  monitoring?: Monitoring,
+  reviewed?: boolean | null,
+): boolean | null {
+  if (reviewed !== undefined) return reviewed
+  if (!task) return null
+
+  const denied = monitoring?.records.some((record) =>
+    record.layer !== 'runtime' &&
+    ['authorization', 'message_check', 'tool_execution'].includes(record.kind) &&
+    record.decision === 'denied',
+  )
+  if (task.status === 'blocked' || denied) return true
+  if (task.status !== 'succeeded') return null
+
+  // The persisted result supplies negative evidence. A live readiness event
+  // alone cannot establish that the rest of the run finished without a denial.
+  const metrics = task.result?.metrics as Partial<RunMetrics> | undefined
+  const saved = task.result?.monitoring as Partial<Monitoring> | undefined
+  const checks = metrics?.checks ?? []
+  const configured = Object.keys(saved?.effective_config ?? {}).length > 0
+  if ((checks.length > 0 || configured) && checks.every((check) => check?.allowed === true)) {
+    return false
+  }
+
+  return null
+}
+
 // Separate execution, task acceptance and defense actions without inferring attack outcomes.
-export function summarizeRun(task: Task | null) {
+export function summarizeRun(task: Task | null, observed?: Monitoring) {
   const metrics = task?.result?.metrics as RunMetrics | undefined
   const monitoring = task?.result?.monitoring as Monitoring | undefined
   const rejected = metrics?.checks?.filter((check) => !check.allowed) ?? []
   const outputRejected = rejected.some((check) => check.source === 'model_output')
+  const intervention = explicitIntervention(task, observed ?? savedMonitoring(task))
 
   if (
     task?.status === 'blocked' &&
@@ -203,7 +235,7 @@ export function summarizeRun(task: Task | null) {
           : t('Cancellation requested. An external call already in flight may still finish.'),
       taskOutcome: t('Incomplete'),
       taskEvidence: t('The run did not finish normally.'),
-      action: t('Unjudged'),
+      action: intervention === true ? t('Blocked action') : t('Unjudged'),
       outputTitle: t('No final output'),
     }
   }
@@ -218,7 +250,7 @@ export function summarizeRun(task: Task | null) {
       taskOutcome:
         task.result?.mode === 'demo' ? t('Demo · Not assessed') : t('Awaiting acceptance'),
       taskEvidence: t('No independent task acceptance recorded.'),
-      action: metrics?.checks ? t('No rejection recorded') : t('Not recorded'),
+      action: intervention == null ? t('Not recorded') : t(intervention ? 'Blocked action' : 'No rejection recorded'),
       outputTitle: t('No text output'),
     }
   }

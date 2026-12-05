@@ -15,6 +15,13 @@ export class FieldValidationError extends Error {
   }
 }
 
+// Views use the response status to distinguish conflicting records from a temporary outage.
+export class HttpError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+  }
+}
+
 // Accept the structured extension only when the response actually has its expected shape.
 function isFieldIssue(value: unknown): value is FieldIssue {
   if (!value || typeof value !== 'object') return false
@@ -48,7 +55,7 @@ export async function request<T>(path: string, init: RequestInit = {}, onHeaders
       throw new FieldValidationError(message, body.issues)
     }
 
-    throw new Error(message)
+    throw new HttpError(message, response.status)
   }
 
   onHeaders?.(response.headers)

@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { vReading } from '../../app/readingHistory'
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { request } from '../../api/client'
+import { HttpError, request } from '../../api/client'
 import ExperimentReport, { type ComparisonGroup } from './ExperimentReport.vue'
 import RunFindings from './RunFindings.vue'
 import { interruptionOf } from './runInterruption'
@@ -157,6 +157,16 @@ const outcomeTotals = computed(() => {
   ]
 })
 
+// Withdraw the displayed totals and both downloads together when their evidence is inconsistent.
+function showReviewConflict() {
+  generation++
+  report.value = undefined
+  reportTag.value = null
+  loading.value = false
+  packageError.value = ''
+  error.value = 'A saved review conflicts with the run records. Batch totals are unavailable.'
+}
+
 // A newer read wins if terminal progress and a manual refresh arrive together.
 async function refresh() {
   const current = ++generation
@@ -179,8 +189,15 @@ async function refresh() {
       error.value = ''
     }
   } catch (reason) {
-    if (current === generation)
-      error.value = String(reason instanceof Error ? reason.message : reason)
+    if (current !== generation) return
+
+    // A transient disconnect can retain the last snapshot. A conflicting review
+    // invalidates these totals and their download until a fresh read succeeds.
+    if (reason instanceof HttpError && reason.status === 409) {
+      showReviewConflict()
+      return
+    }
+    error.value = String(reason instanceof Error ? reason.message : reason)
   } finally {
     if (current === generation) loading.value = false
   }
@@ -206,16 +223,22 @@ function saveDownload(file: Blob, filename: string) {
 
 // Pin the evidence bundle to the visible revision even if another reviewer saves concurrently.
 async function downloadBundle() {
-  if (!reportTag.value || packaging.value) return
+  const selectedTag = reportTag.value
+  if (!selectedTag || packaging.value) return
 
   packaging.value = true
   packageError.value = ''
   try {
     const response = await fetch('/api/batches/' + props.planId + '/reproduction', {
-      headers: { 'If-Match': reportTag.value },
+      headers: { 'If-Match': selectedTag },
       signal: lifetime.signal,
     })
     if (!response.ok) {
+      if (response.status === 409) {
+        // A late download response cannot invalidate a newer snapshot that was already loaded.
+        if (reportTag.value === selectedTag) showReviewConflict()
+        return
+      }
       packageError.value =
         response.status === 412
           ? t('Batch results changed. Refresh before downloading.')
@@ -469,8 +492,17 @@ onBeforeUnmount(() => {
       v-if="error || packageError"
       role="alert"
     >
-      {{ error || packageError }}
+      {{ t(error || packageError) }}
     </p>
+    <button
+      v-if="error && !report"
+      type="button"
+      class="text-action"
+      :disabled="loading"
+      @click="refresh"
+    >
+      {{ t('Refresh results') }}
+    </button>
     <ExperimentReport
       v-if="report"
       :name="name"

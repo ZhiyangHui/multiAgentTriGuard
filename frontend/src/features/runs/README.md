@@ -12,6 +12,10 @@ Terminal case runs save their first evidence-based review automatically. At star
 recovers older unreviewed cases from their stored evidence. Both views only read saved findings.
 Unknown findings stay explicit, and later manual revisions remain authoritative.
 
+For an unreviewed run, the execution record can still identify a host denial
+saved before cancellation. Runtime containment and startup probes are excluded
+from this protection finding.
+
 The execution record opens on layer evidence. The overview also exposes the three saved findings. When a blocked
 run has an L1 denial with a recorded match, the overview quotes that passage
 and links to the layer evidence. Review editing stays collapsed while reading.
@@ -52,6 +56,10 @@ from one run by the host-assigned call ID. Each numbered link opens the original
 event. A partial snapshot can establish permission or dispatch while leaving
 execution unknown. A check that withholds returned content leaves a recorded
 successful execution intact.
+
+Following a false-block calculation opens the matching protection decision.
+Links to an Agent proposal or a runtime decision focus its original event
+in the timeline, including when there is no corresponding layer panel.
 
 Under **Measured run data**, an incomplete token count shows only confirmed
 usage. Expand **View usage by model call** for the request IDs and missing

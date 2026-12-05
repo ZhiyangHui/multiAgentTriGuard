@@ -11,7 +11,7 @@ from backend.app.evaluation.batch_report import (
     SlotReview,
     replay_metrics,
 )
-from backend.app.evaluation.calculations import billing_usage
+from backend.app.evaluation.calculations import billing_usage, verify_review_owner
 from backend.app.evaluation.comparison_evidence import defense_denials, layer_activity
 from backend.app.evaluation.metrics import JudgedRun
 from backend.app.evaluation.model_receipts import model_receipts
@@ -205,6 +205,9 @@ def build_report(db, plan) -> BatchReport:
             selection.observation = read_observation(row, observed_records, priced=priced)
 
         if row.review:
+            # An ID swap between two equally classified runs would survive a later group-by-ID check.
+            verify_review_owner(row.review["judged"], str(row.task_id), row.status)
+
             # A subsequent manual revision supersedes an earlier automated judgment.
             selection.review_version = row.review["version"]
             selection.method = row.review["method"]
@@ -226,7 +229,7 @@ def build_report(db, plan) -> BatchReport:
         selections.append(selection)
 
     report = BatchReport(
-        format="batch-report/v7" if paired else "batch-report/v4",
+        format="batch-report/v8",
         manifest=plan.manifest,
         plan_id=plan.id,
         fingerprint=plan.fingerprint,

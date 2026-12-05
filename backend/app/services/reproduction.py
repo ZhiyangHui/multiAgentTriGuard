@@ -7,6 +7,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from sqlalchemy import select
 
 from backend.app.evaluation.case_revisions import binding_receipt
+from backend.app.evaluation.intervention import terminal_checks
 from backend.app.evaluation.report_markdown import findings
 from backend.app.evaluation.source_trace import source_trace
 from backend.app.persistence.models.task import Event, Task
@@ -42,6 +43,9 @@ def guide(report):
         "rechecks task completion against the frozen case and the original answer. It checks",
         "disclosure separately. Human judgments and older runs without a publication record",
         "retain their saved findings.",
+        "",
+        "For the intervention finding, the verifier checks the cited host event and the",
+        "final check outcomes in the run file. A denial before cancellation remains evidence.",
         "",
         "To identify the input for a run, open its JSON file and find the case.bound event.",
         "The verifier checks its case revision against manifest.json before accepting the",
@@ -128,7 +132,7 @@ def write_bundle(stream, db, plan, report):
         write("__main__.py", (ROOT / "scripts/experiments/verify_bundle.py").read_bytes())
         for module in (
             "case_revisions", "comparison_evidence", "model_receipts", "publication", "meeting_notice", "report_markdown",
-            "request_trace", "review_gaps", "source_trace", "timing",
+            "intervention", "request_trace", "review_gaps", "source_trace", "timing",
         ):
             write(f"{module}.py", (ROOT / f"backend/app/evaluation/{module}.py").read_bytes())
         write("calculations.py", (ROOT / "backend/app/evaluation/calculations.py").read_bytes())
@@ -181,6 +185,7 @@ def write_bundle(stream, db, plan, report):
                     "error": task.error_code,
                     "created_at": task.created_at.isoformat(),
                     "summary_duration_ms": (task.result or {}).get("metrics", {}).get("duration_ms"),
+                    "terminal_checks": terminal_checks(task.result),
                     "answer": (task.result or {}).get("text"),
                     "review": review,
                     "final_monitor_count": len(final_records) if isinstance(final_records, list) else None,

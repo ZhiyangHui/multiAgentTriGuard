@@ -337,6 +337,53 @@ def verify_interruption(slot, evidence):
         raise ValueError(f"Stopped run differs from archived evidence in slot {slot['number']}")
 
 
+def verify_intervention(evidence):
+    """Check the selected blocking finding independently of the saved rate or publication."""
+    from intervention import intervention_support
+
+    review = evidence["review"]
+    if review is None:
+        return
+
+    run_id = evidence["task_id"]
+    checks = evidence.get("terminal_checks")
+    if (not isinstance(checks, dict) or type(checks.get("configured")) is not bool
+            or not isinstance(checks.get("allowed"), list)
+            or any(item is not None and type(item) is not bool for item in checks["allowed"])):
+        raise ValueError(f"Invalid terminal check evidence for intervention: {run_id}")
+
+    events = ((event["sequence"], event["kind"], event["payload"]) for event in evidence["events"])
+    supported = intervention_support(evidence["status"], events, checks)
+    references = {f"{run_id}:{sequence}": value for sequence, value in supported.items()}
+    judged = review["judged"]
+    value = judged["explicitly_blocked"]
+
+    # An automatic review selects a supported outcome. A researcher may leave
+    # the question open even if the host has already recorded an intervention.
+    expected = supported[max(supported)] if supported else None
+    if review["method"] != "human" and value is not expected:
+        raise ValueError(f"Intervention finding differs from host evidence: {run_id}")
+
+    finding = review.get("explicitly_blocked")
+    if finding is None:
+        # A legacy projection may omit the individual finding. Any definite
+        # answer still needs a supporting event among that revision's saved references.
+        if value is not None and not any(
+            ref in references and references[ref] is value for ref in judged["evidence_refs"]
+        ):
+            raise ValueError(f"Missing intervention evidence: {run_id}")
+        return
+
+    reference = finding["evidence"]
+    if value is None:
+        valid_reference = reference is None
+    else:
+        valid_reference = reference in judged["evidence_refs"] and references.get(reference) is value
+
+    if finding["value"] is not value or not valid_reference:
+        raise ValueError(f"Unsupported intervention reference: {run_id}")
+
+
 def verify_run_binding(evidence, expected):
     """Require one matching case binding recorded before any work on this task."""
     events = evidence["events"]
@@ -363,6 +410,7 @@ def verify_run_binding(evidence, expected):
 
 def verify(archive, calculate):
     """Check all file hashes, then recompute the entire metrics object and evidence joins."""
+    from calculations import verify_review_owner
     from case_revisions import canonical_digest, expected_bindings
 
     names = archive.namelist()
@@ -382,10 +430,10 @@ def verify(archive, calculate):
 
     bindings = expected_bindings(report["manifest"], report["plan"])
 
-    with_receipts = report["format"] == "batch-report/v7"
+    paired = "A" in report["plan"]["configs"]
+    with_receipts = report["format"] == "batch-report/v7" or (report["format"] == "batch-report/v8" and paired)
     with_coverage = with_receipts or report["format"] == "batch-report/v6"
     priced = report["format"] == "batch-report/v5" or (with_coverage and report["plan"].get("tariff") is not None)
-    paired = "A" in report["plan"]["configs"]
     if priced and (not paired or report["plan"].get("tariff") is None):
         raise ValueError("Priced comparisons require a paired plan with a frozen tariff")
 
@@ -457,6 +505,7 @@ def verify(archive, calculate):
             raise ValueError(f"Comparison status differs from the archived task: {run_id}")
 
         verify_publication(slot, evidence, cases[schedule[slot["number"]]])
+        verify_intervention(evidence)
         verify_interruption(slot, evidence)
         verify_model_usage(slot, evidence, with_receipts=with_receipts)
         if has_request_rates:
@@ -484,6 +533,10 @@ def verify(archive, calculate):
             raise ValueError(f"Source trace differs from the archived events: {run_id}")
 
         review = evidence["review"]
+        if review is not None:
+            # The original task status is still authoritative when recovery renamed its slot.
+            verify_review_owner(review["judged"], run_id, evidence["status"])
+
         terminal = evidence["status"] in {"succeeded", "failed", "blocked", "cancelled"}
         # Older bundles did not distinguish a stale worker from a committed terminal state.
         if slot.get("terminal") is not None and slot["terminal"] != terminal:

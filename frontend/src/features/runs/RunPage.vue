@@ -42,11 +42,22 @@ function eventLocation(sequence: number) {
 
 const { task, events, error, busy, load, operate } = useRunStream('record')
 
-// A manual-review link opens the existing versioned assessment form.
-// Wait for the persisted event to arrive before scrolling a deep link into view.
-const selectedEvent = computed(() => events.value.find(
-  (event) => String(event.sequence) === route.query.event,
-))
+// Protection decisions have a layer panel. Agent proposals and runtime events live in the timeline.
+function isProtectionLayer(layer: unknown): layer is 'L1' | 'L2' | 'L3' {
+  return layer === 'L1' || layer === 'L2' || layer === 'L3'
+}
+
+// Wait for the original event to arrive on replay before focusing it. A sequence
+// link takes precedence over a record ID if both appear in an old bookmark.
+const selectedEvent = computed(() => {
+  const { event: sequence, record } = route.query
+  if (sequence) return events.value.find(event => String(event.sequence) === sequence)
+  if (typeof record !== 'string' || !record) return undefined
+
+  return events.value.find(event =>
+    event.kind === 'monitor.record' && event.payload.id === record && !isProtectionLayer(event.payload.layer),
+  )
+})
 watch(selectedEvent, async (event) => {
   if (!event || hasReadingValue(router, 'open:timeline')) return
   await nextTick()
@@ -147,7 +158,7 @@ const activeRecords = computed(() =>
 
 // Keep model-role events apart from the host checks attached to the same tool call.
 const agentRecords = computed(() => records.value.filter((record) => record.layer === 'agent'))
-const summary = computed(() => summarizeRun(task.value))
+const summary = computed(() => summarizeRun(task.value, monitoring.value))
 // Present peer layers; counts cannot prove configuration or isolation.
 const layers = computed(() =>
   [
@@ -215,7 +226,7 @@ const activeLayer = useReadingValue<string>('record-layer', 'L1')
 // A batch evidence link opens the exact layer and decision identified by the host.
 const linkedRecord = computed(() => records.value.find((record) => record.id === route.query.record))
 watch(linkedRecord, (record) => {
-  if (record && !hasReadingValue(router, 'record-layer') && ['L1', 'L2', 'L3'].includes(record.layer)) {
+  if (record && !hasReadingValue(router, 'record-layer') && isProtectionLayer(record.layer)) {
     activeLayer.value = record.layer
   }
 })

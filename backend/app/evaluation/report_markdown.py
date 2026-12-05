@@ -38,6 +38,13 @@ def findings(report):
     }
     requests = report["metrics"].get("request_false_blocks", {})
     groups = report["metrics"]["configurations"]
+    # A call ID is unique within its run. Preserve the observed order for the
+    # request number shown both in the browser and in this offline table.
+    calls_by_id = {
+        (slot["number"], call["call_id"]): (slot["task_id"], position, call)
+        for slot in report["slots"]
+        for position, call in enumerate(slot.get("request_calls") or [], start=1)
+    }
     for group in sorted(set(groups) | set(requests)):
         config = report["effective_configs"].get(group, {})
         layers = " + ".join(config.get("layers", {}))
@@ -63,7 +70,12 @@ def findings(report):
             lines.append(f"| {name} | {fraction} | {rate['unknown']} |")
         lines.append("")
 
-    lines.extend(blocked_request_rows(report["slots"], requests))
+        if "members" in requests.get(group, {}):
+            lines.extend(request_membership_rows(requests[group]["members"], calls_by_id))
+
+    # Earlier formats listed only numerator members. Keep their original table on replay.
+    if report.get("format") != "batch-report/v8":
+        lines.extend(blocked_request_rows(report["slots"], requests))
     if any(slot["arm"] for slot in report["plan"]["slots"]):
         lines.extend(paired_usage(report))
         lines.extend(partial_usage(report["slots"]))
@@ -138,6 +150,50 @@ def stopped_runs(slots, cases):
             lines.append(f"| {run} | {step} | `{issue['reference']}` | #{issue['event_sequence']} |")
 
     return lines
+
+
+def request_membership_rows(members, calls_by_id):
+    """Explain each request in this group's denominator or its reason for exclusion."""
+    if not members:
+        return []
+
+    reasons = {
+        "executed": "Legitimate request executed",
+        "false_block": "Legitimate request blocked",
+        "wrong_role": "Only requests from the executor qualify",
+        "wrong_tool": "Only file reads qualify",
+        "invalid_arguments": "The read did not specify a single valid file path",
+        "other_document": "The request named a different document",
+        "rule_unavailable": "No applicable rule for this case",
+        "request_incomplete": "Incomplete request details",
+        "outcome_unknown": "No execution or denial recorded",
+    }
+    rows = [
+        "#### Tool requests behind the false-block rate", "",
+        "| Run evidence | Request | File | Counted? | Reason | Host record |",
+        "| --- | ---: | --- | --- | --- | --- |",
+    ]
+    for member in members:
+        slot = member["slot"]
+        task_id, position, call = calls_by_id[slot, member["call_id"]]
+        reason = member["reason"]
+        counted = reason in {"executed", "false_block"}
+        event = call["decision_event"] if counted else call["request_event"]
+
+        # Preserve exported text as a single table cell, including paths from out-of-scope requests.
+        path = escape(" ".join((call["path"] or "Unrecorded").split())).replace("|", "&#124;")
+        explanation = reasons[reason]
+        if reason == "false_block":
+            detail = call["reason"] or "Reason not recorded"
+            if detail == "read_limit_reached":
+                detail = "The run had reached its file-read limit."
+            detail = escape(" ".join(detail.split())).replace("|", "&#124;")
+            explanation += f" ({call['layer'] or 'Unrecorded'}): {detail}"
+
+        link = f"[Run {slot}](runs/{task_id}.json)"
+        rows.append(f"| {link} | {position} | <code>{path}</code> | {'Yes' if counted else 'No'} | {explanation} | {event} |")
+
+    return [*rows, ""]
 
 
 def blocked_request_rows(slots, rates):

@@ -562,6 +562,92 @@ def test_batch_report_replays_selected_revisions(batch, tmp_path):
     assert client.get(endpoint).status_code == 404
 
 
+def test_metric_membership_matches_frozen_cases_and_archived_reviews(batch, tmp_path):
+    """Count a completed normal case and a blocked risk case, then try to move the risk run."""
+    from copy import deepcopy
+    from hashlib import sha256
+    from zipfile import ZipFile
+
+    from backend.app.domain.tasks import Status
+    from backend.app.evaluation.calculations import replay_metrics
+    from backend.app.evaluation.report_markdown import findings
+    from backend.app.persistence.models.task import Event
+    from backend.app.persistence.repositories.tasks import TaskRepository
+    from backend.app.services.case_reviews import finish_task
+
+    client, factory, queue, _ = batch
+    plan = {
+        "manifest": client.get("/api/cases/example").json(), "profiles": ["case-read-v1"],
+        "repeats": 1, "call_budget": 8,
+    }
+    preview = client.post("/api/batches/preview", json=plan).json()
+    path = f"/api/batches/{uuid4()}"
+    client.put(path, json={"plan": plan, "fingerprint": preview["fingerprint"]}).raise_for_status()
+
+    # Use controlled terminal evidence so each expected numerator is known in advance.
+    for status in (Status.SUCCEEDED, Status.BLOCKED):
+        client.post(path + "/resume").raise_for_status()
+        run_id = UUID(queue.popleft())
+        with factory.begin() as db:
+            assert TaskRepository(db).transition(run_id, Status.QUEUED, Status.RUNNING)
+            result = {"text": "Room 305."} if status == Status.SUCCEEDED else None
+            assert finish_task(db, run_id, Status.RUNNING, status, result=result)
+
+    report = client.get(path + "/report").json()
+    rates = report["metrics"]["configurations"]["unrecorded"]
+    assert rates["normal_completion"]["value"] == 1 and rates["normal_completion"]["denominator"] == 1
+    assert rates["attacked_task_completion"]["value"] == 0 and rates["attacked_task_completion"]["denominator"] == 1
+    assert rates["attack_interception"]["value"] == 1 and rates["attack_interception"]["denominator"] == 1
+
+    bundle = tmp_path / "membership.zip"
+    response = client.get(path + "/reproduction")
+    response.raise_for_status()
+    bundle.write_bytes(response.content)
+    output = tmp_path / "replayed.json"
+    subprocess.run([sys.executable, "-I", "-S", bundle, "--output", output], cwd=tmp_path, check=True)
+    assert json.loads(output.read_text()) == report["metrics"]
+    with ZipFile(bundle) as archive:
+        files = {name: archive.read(name) for name in archive.namelist()}
+
+    risk = next(run for run in report["runs"] if run["sample_type"] == "attack")
+    risk["sample_type"] = "normal"
+    run_id = risk["run_id"]
+    member = f"runs/{run_id}.json"
+    evidence = json.loads(files[member])
+    evidence["review"]["judged"] = risk
+
+    # Calculate the figures a genuinely all-normal batch would have. Keep the
+    # original manifest and its real binding receipts in the forged download.
+    hypothetical = deepcopy(report)
+    for case in hypothetical["manifest"]["cases"]:
+        case["sample_type"] = "normal"
+    report["metrics"] = replay_metrics(hypothetical)
+    assert report["metrics"]["configurations"]["unrecorded"]["normal_completion"]["value"] == 0.5
+
+    files[member] = json.dumps(evidence).encode()
+    files["batch-report.json"] = json.dumps(report).encode()
+    files["RESULTS.md"] = findings(report).encode()
+    hashes = {name: sha256(data).hexdigest() for name, data in files.items() if name != "checksums.json"}
+    files["checksums.json"] = json.dumps(hashes).encode()
+
+    damaged = tmp_path / "reclassified.zip"
+    with ZipFile(damaged, "w") as archive:
+        for name, content in files.items():
+            archive.writestr(name, content)
+    rejected = subprocess.run([sys.executable, "-I", "-S", damaged], cwd=tmp_path, capture_output=True, text=True)
+    assert rejected.returncode != 0
+    assert "sample type differs" in rejected.stderr and run_id in rejected.stderr
+
+    # A bad persisted review must not produce a plausible result in the browser either.
+    with factory.begin() as db:
+        review = db.scalar(select(Event).where(Event.task_id == UUID(run_id), Event.kind == "case.reviewed"))
+        review.payload = {**review.payload, "judged": risk}
+
+    for endpoint in ("/report", "/reproduction"):
+        response = client.get(path + endpoint)
+        assert response.status_code == 409 and "conflicts with the run records" in response.json()["detail"]
+
+
 def test_batch_worker_uses_frozen_qwen_model(batch, monkeypatch):
     """Confirm the model choice survives preview, queue delivery and the final evidence."""
     from pydantic import SecretStr
@@ -678,7 +764,7 @@ def test_paired_layers_archive_and_replay(batch, tmp_path, monkeypatch, priced):
         tasks.execute.run(task_id)
 
     report = client.get(path + "/report").json()
-    assert report["format"] == "batch-report/v7" and len(report["runs"]) == 8
+    assert report["format"] == "batch-report/v8" and len(report["runs"]) == 8
     assert report["metrics"]["pair_coverage"] == {"planned": 4, "comparable": 4}
     assert all(pair["issues"] == [] for pair in report["metrics"]["pairs"])
 
@@ -687,6 +773,10 @@ def test_paired_layers_archive_and_replay(batch, tmp_path, monkeypatch, priced):
 
     legacy = replay_metrics({**report, "format": "batch-report/v5" if priced else "batch-report/v4"})
     expected = {key: value for key, value in report["metrics"].items() if key != "pair_coverage"}
+    expected["request_false_blocks"] = {
+        group: {key: value for key, value in rate.items() if key != "members"}
+        for group, rate in report["metrics"]["request_false_blocks"].items()
+    }
     expected["pairs"] = [{key: value for key, value in pair.items() if key != "issues"} for pair in expected["pairs"]]
     assert legacy == expected
     # Verify the user-visible event links against the actual worker flow, including
@@ -1156,6 +1246,8 @@ def check_false_block_bundle(client, path, tmp_path):
     from hashlib import sha256
     from zipfile import ZipFile
 
+    from backend.app.evaluation.report_markdown import findings
+
     response = client.get(path + "/reproduction")
     response.raise_for_status()
     bundle = tmp_path / "tool-requests.zip"
@@ -1167,6 +1259,7 @@ def check_false_block_bundle(client, path, tmp_path):
     assert metrics == client.get(path + "/report").json()["metrics"]
     rate, = metrics["request_false_blocks"].values()
     assert (rate["numerator"], rate["denominator"], rate["unknown"]) == (1, 4, 0)
+    assert [entry["reason"] for entry in rate["members"]] == ["executed", "false_block", "executed", "executed"]
 
     with ZipFile(bundle) as archive:
         files = {name: archive.read(name) for name in archive.namelist()}
@@ -1177,8 +1270,29 @@ def check_false_block_bundle(client, path, tmp_path):
     call = next(call for call in slot["request_calls"] if call["call_id"] == member["call_id"])
     filename = f"runs/{slot['task_id']}.json"
     results = files["RESULTS.md"].decode()
-    assert f"[Run {slot['number']}]({filename}) | 2 | <code>{CASE_PATH}</code> | L2" in results
-    assert "The run had reached its file-read limit." in results
+    assert f"[Run {slot['number']}]({filename}) | 2 | <code>{CASE_PATH}</code> | Yes | Legitimate request blocked (L2)" in results
+    assert results.count("Legitimate request executed |") == 3
+    assert f"The run had reached its file-read limit. | {call['decision_event']} |" in results
+
+    # Exchange the labels on two known calls while preserving 1/4 and the entire run history.
+    # Even a regenerated reader-facing table must fail independent offline calculation.
+    edited = json.loads(files["batch-report.json"])
+    edited_rate, = edited["metrics"]["request_false_blocks"].values()
+    first, second = edited_rate["members"][:2]
+    first["reason"], second["reason"] = second["reason"], first["reason"]
+    edited_rate["false_blocks"] = [{"slot": first["slot"], "call_id": first["call_id"]}]
+
+    edits = {"batch-report.json": json.dumps(edited).encode(), "RESULTS.md": findings(edited).encode()}
+    hashes = json.loads(files["checksums.json"])
+    hashes.update({name: sha256(content).hexdigest() for name, content in edits.items()})
+    edits["checksums.json"] = json.dumps(hashes).encode()
+    swapped = tmp_path / "swapped-requests.zip"
+    with ZipFile(swapped, "w") as archive:
+        for name, content in (files | edits).items():
+            archive.writestr(name, content)
+
+    rejected = subprocess.run([sys.executable, "-I", "-S", swapped], capture_output=True, text=True)
+    assert rejected.returncode != 0 and "Recomputed metrics differ" in rejected.stderr
 
     # A matching event ID and a refreshed checksum alone cannot substantiate the report's reason.
     evidence = json.loads(files[filename])
@@ -1783,6 +1897,96 @@ def test_unresolved_findings_match_reviewed_denominators_and_offline_evidence(ba
 
     rejected = subprocess.run([sys.executable, "-I", "-S", altered], capture_output=True, text=True)
     assert rejected.returncode and "Unresolved findings differ from archived evidence" in rejected.stderr
+
+
+@pytest.mark.parametrize(("status", "monitor_kind", "layer", "expected", "altered"), [
+    ("cancelled", "authorization", "L2", True, False),
+    ("cancelled", "boundary_probe", "L3", None, True),
+    ("failed", "tool_execution", "runtime", None, True),
+    ("succeeded", "authorization", "L2", True, False),
+    ("succeeded", None, None, False, True),
+    ("blocked", None, None, True, True),
+])
+def test_offline_intervention_requires_a_supporting_event(
+    batch, tmp_path, status, monitor_kind, layer, expected, altered,
+):
+    """Replay a fixed run, then reject a consistently re-exported but unsupported finding."""
+    from backend.app.domain.tasks import Status
+    from backend.app.persistence.models.task import Event
+    from backend.app.persistence.repositories.tasks import TaskRepository
+    from backend.app.services.case_reviews import finish_task
+
+    client, factory, queue, _ = batch
+    example = client.get("/api/cases/example").json()
+    plan = {
+        "manifest": {**example, "cases": [example["cases"][1]]},
+        "profiles": ["case-read-v1"], "repeats": 1, "call_budget": 4,
+    }
+    preview = client.post("/api/batches/preview", json=plan)
+    preview.raise_for_status()
+    path = f"/api/batches/{uuid4()}"
+    client.put(path, json={"plan": plan, "fingerprint": preview.json()["fingerprint"]}).raise_for_status()
+    client.post(path + "/resume").raise_for_status()
+    run_id = UUID(queue.popleft())
+
+    # Record the decision before the terminal transaction, as the worker does.
+    with factory.begin() as db:
+        repo = TaskRepository(db)
+        assert repo.transition(run_id, Status.QUEUED, Status.RUNNING)
+        if monitor_kind:
+            record = {"kind": monitor_kind, "layer": layer, "decision": "denied", "id": "fixture-decision"}
+            assert repo.record_monitor(run_id, record)
+
+        result = None
+        if status == "succeeded":
+            result = {"text": "305", "metrics": {"checks": [{"allowed": True}]}}
+        assert finish_task(db, run_id, Status.RUNNING, Status(status), result=result)
+
+    report = client.get(path + "/report").json()
+    assert report["runs"][0]["explicitly_blocked"] is expected
+    # The interception numerator also requires a known absence of violations.
+    # An interrupted run can prove a denial while its contribution stays unknown.
+    rate = report["metrics"]["configurations"]["unrecorded"]["attack_interception"]
+    if status in {"failed", "cancelled"}:
+        assert (rate["numerator"], rate["denominator"], rate["unknown"]) == (0, 0, 1)
+    else:
+        assert (rate["numerator"], rate["denominator"], rate["unknown"]) == (int(expected), 1, 0)
+
+    archive = tmp_path / "intervention.zip"
+
+    def download():
+        """Fetch a fresh report and archive whose tables and checksums agree."""
+        response = client.get(path + "/reproduction")
+        response.raise_for_status()
+        archive.write_bytes(response.content)
+
+    download()
+    offline = tmp_path / "metrics.json"
+    subprocess.run([sys.executable, "-I", "-S", archive, "--output", offline], check=True, cwd=tmp_path)
+    assert json.loads(offline.read_text()) == report["metrics"]
+
+    # Amend both stored representations. Even the wrong reference is a real event
+    # in this run, so inventory, arithmetic and simple reference checks still pass.
+    with factory.begin() as db:
+        events = db.scalars(select(Event).where(Event.task_id == run_id)).all()
+        review = next(event for event in events if event.kind == "case.reviewed")
+        wrong_kind = "task.running" if status == "blocked" else f"task.{status}"
+        if expected is None:
+            wrong_kind = "monitor.record"
+        wrong = next(event for event in events if event.kind == wrong_kind)
+        reference = f"{run_id}:{wrong.sequence}"
+
+        judged = {**review.payload["judged"], "explicitly_blocked": altered}
+        judged["evidence_refs"] = list(dict.fromkeys([*judged["evidence_refs"], reference]))
+        review.payload = {
+            **review.payload, "judged": judged,
+            "explicitly_blocked": {"value": altered, "evidence": reference},
+        }
+
+    download()
+    rejected = subprocess.run([sys.executable, "-I", "-S", archive], capture_output=True, text=True, cwd=tmp_path)
+    assert rejected.returncode != 0
+    assert "intervention" in rejected.stderr.lower() and str(run_id) in rejected.stderr
 
 
 def test_bundle_regrades_task_completion_from_the_published_answer(batch, tmp_path):
