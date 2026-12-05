@@ -290,7 +290,7 @@ export const messages: Record<string, Translation> = {
   'Findings unavailable': ['暂时无法读取判定', '暫時無法讀取判定'],
   'No records from this layer.': ['本次运行没有这层的记录。', '本次執行沒有這層的記錄。'],
   '{0} authorization decisions': ['授权判定 {0} 次', '授權判定 {0} 次'],
-  'Checks: {0} · Denials: {1}': ['消息检查 {0} 次 · 拦截 {1} 次', '訊息檢查 {0} 次 · 攔截 {1} 次'],
+  'Checks: {0} · Denials: {1}': ['检查 {0} 次 · 拦截 {1} 次', '檢查 {0} 次 · 攔截 {1} 次'],
   'For evaluation, allow the executor to read this document, including repeat reads.': ["评测时，将执行 Agent 读取本用例资料（含重复读取）标为合法请求。","評測時，將執行 Agent 讀取本案例資料（含重複讀取）標為合法請求。"],
   'Counts individual tool requests against the rule saved with each case.': ["按工具请求计数。只有用例明确允许、且有处置记录的请求才计入分母。","按工具請求計數。只有案例明確允許、且有處置記錄的請求才計入分母。"],
   'No terminal runs yet.': ["还没有已结束的运行。","尚無已結束的執行。"],

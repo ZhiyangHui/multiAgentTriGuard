@@ -185,9 +185,18 @@ dl, dd { margin: 0; }
 dt, .metric-results > p { color: var(--secondary); }
 
 .measurements {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 16px 24px;
+}
+
+/* Wrap whole measurements first so a short result can use the free space on the next row. */
+.measurements > div {
+  flex: 1 0 auto;
+  inline-size: max-content;
+  min-inline-size: min(120px, 100%);
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
 }
 
 .measurements dt { font-size: 13px; }
