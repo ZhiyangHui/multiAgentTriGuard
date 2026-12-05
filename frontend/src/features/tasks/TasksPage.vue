@@ -49,6 +49,7 @@ const requestedProfile = ref('')
 const selectedLayers = ref(['L1', 'L2', 'L3'])
 const compareLimits = ref(false)
 const submittingCase = ref(false)
+const exampleLoaded = ref(false)
 const profiles = computed(() => config.value?.case_profiles ?? [])
 const profile = computed({
   get: () =>
@@ -290,6 +291,7 @@ onActivated(async () => {
           :layers="selectedLayers"
           :profile="profile"
           @submitting="submittingCase = $event"
+          @example-loaded="exampleLoaded = $event"
           :unavailable="unavailable"
         />
       </KeepAlive>
@@ -373,6 +375,7 @@ onActivated(async () => {
     </section>
 
     <details
+      v-show="mode !== 'manifest' || !exampleLoaded"
       class="card environment setup-options"
       @toggle.self="settingsOpen = ($event.currentTarget as HTMLDetailsElement).open"
     >

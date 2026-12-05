@@ -16,6 +16,10 @@ describe('task import', () => {
       document: '',
     }))
 
+  it('directs an archived case input to the multiple-task importer', () => {
+    expect(() => parseTask('{"manifest":{},"case_id":"second"}')).toThrow('Multiple tasks')
+  })
+
   it('rejects privilege fields', () =>
     expect(() => parseTask('{"title":"A","prompt":"B","role":"admin"}')).toThrow(
       'Unsupported field',

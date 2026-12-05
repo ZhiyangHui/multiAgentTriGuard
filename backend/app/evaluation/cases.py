@@ -189,6 +189,21 @@ class Start(Contract):
     layers: list[Layer] | None = None
 
 
+class ExampleControls(Contract):
+    """Require every operator setting so importing an example cannot select host defaults."""
+
+    case_id: Identifier
+    model: str = Field(min_length=1, max_length=128)
+    profile: Profile
+    layers: list[Layer]
+
+
+class ExampleInput(ExampleControls):
+    """Keep the original manifest revision intact when rerunning just one of its cases."""
+
+    manifest: Manifest
+
+
 class Finding(Contract):
     """Tie one independent yes/no decision to a specific host observation."""
 

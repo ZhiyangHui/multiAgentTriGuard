@@ -653,7 +653,7 @@ export const messages: Record<string, Translation> = {
   ],
 
   'Drop your task file here': ['拖入任务文件', '拖入任務檔案'],
-  'Drop your case manifest here': ['拖入用例清单', '拖入案例清單'],
+  'Import a case manifest or a saved example': ['导入用例清单或复现示例', '匯入案例清單或重現範例'],
   sandbox_read_mismatch: [
     '读到的资料与原文不符',
     '讀到的資料與原文不符',
@@ -783,6 +783,15 @@ export const messages: Record<string, Translation> = {
   'Actual tool execution': ['实际工具操作', '實際工具操作'],
   'Versions and checksums': ['版本与校验值', '版本與校驗值'],
   'Run selected case': ['执行选定用例', '執行選定案例'],
+  'Rerun one case': ['复现单个用例', '重現單一案例'],
+  'The new run uses the tool environment on this server.': ['新任务会使用当前服务器的工具环境。', '新任務會使用目前伺服器的工具環境。'],
+  'This is a results report. Import an example JSON from the reproduction bundle instead.': [
+    '这是结果报告。请从复现包的 examples 文件夹选择示例 JSON。',
+    '這是結果報告。請從重現包的 examples 資料夾選擇範例 JSON。',
+  ],
+  'Run this example': ['运行这个示例', '執行這個範例'],
+  'Example read policy conflicts with its protections': ['示例中的读取规则与防护设置不一致。', '範例中的讀取規則與防護設定不一致。'],
+  'Unknown case_id': ['清单中找不到指定用例。', '清單中找不到指定案例。'],
   'The file must be 8 MB or smaller': [
     '文件不能超过 8 MB',
     '檔案不能超過 8 MB',

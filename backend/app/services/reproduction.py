@@ -7,6 +7,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from sqlalchemy import select
 
 from backend.app.evaluation.case_revisions import binding_receipt, canonical_digest
+from backend.app.evaluation.demo_examples import example_guide, select_examples
 from backend.app.evaluation.intervention import terminal_checks
 from backend.app.evaluation.report_markdown import findings
 from backend.app.evaluation.source_trace import source_trace
@@ -90,8 +91,8 @@ def guide(report, metadata):
         [
             f"- Repetitions: {report.plan.repeats}. Batch model-call budget: {report.plan.call_budget}.",
             "",
-            "For a short demonstration, select one normal case and the case from a blocked",
-            "slot below in separate runs. Use the corresponding recorded configuration.",
+            "For a single example, open [Rerun one case](examples/README.md).",
+            "Each available input selects a reviewed run and restores its requested controls.",
             "",
             "## Evidence and limitations",
             "",
@@ -171,6 +172,13 @@ def write_bundle(stream, db, plan, report, metadata):
         write_json("export.json", metadata)
         write("README.md", guide(report, metadata))
         write("RESULTS.md", findings(frozen))
+
+        # Keep the whole manifest in each input. Removing sibling cases would change its revision.
+        examples = select_examples(frozen)
+        write("examples/README.md", example_guide(examples))
+        for name, example in examples.items():
+            write_json(f"examples/{name}.json", example["request"])
+
         write("LICENSE", (ROOT / "LICENSE").read_bytes())
         write("__main__.py", (ROOT / "scripts/experiments/verify_bundle.py").read_bytes())
         for module in (
@@ -181,7 +189,7 @@ def write_bundle(stream, db, plan, report, metadata):
         write("calculations.py", (ROOT / "backend/app/evaluation/calculations.py").read_bytes())
 
         # Keep package-relative imports and the frozen grammar usable directly from the ZIP.
-        for name in ("__init__.py", "answers.py", "answer_patterns.json", "case_revisions.py", "export_record.py"):
+        for name in ("__init__.py", "answers.py", "answer_patterns.json", "case_revisions.py", "demo_examples.py", "export_record.py"):
             write(f"evaluation/{name}", (ROOT / "backend/app/evaluation" / name).read_bytes())
 
         # Stage one run at a time. Large event histories need not coexist in memory.

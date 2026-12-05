@@ -20,5 +20,7 @@ See the implementation scope and recorded checks below. [Module milestones](../.
 The task, case-run and batch-save endpoints accept an optional `start=true`.
 The default keeps save-only callers compatible. A start commits the execution
 intent before queue I/O. Task and case-run clients may pass a UUID `launch_id`
-on retries. Reusing it with different inputs returns HTTP 409. Batches use
+on retries. Reusing it with different inputs returns HTTP 409. The read-only
+`POST /api/cases/preview-example` checks that an explicitly selected case, model,
+read policy and layer set can be used on this host before a live rerun. Batches use
 their plan ID and confirmed fingerprint as the retry key.

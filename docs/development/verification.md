@@ -328,3 +328,13 @@ JSON fails replay. Changing the ZIP coverage to 8/8 and updating its file hash
 also fails verification. The partial-review fixture separately checks that a
 new human review can leave all three outcomes unknown and still count as one
 saved review. Old report JSON continues to replay without an export record.
+
+## Portable demonstration cases
+
+The paired room test exports a completed normal case under L2 and L3 and a
+blocked risk case under all three layers. Each example selects its original
+case, model and one-read policy. Previewing both files creates zero new tasks.
+Explicitly starting each one produces a fresh execution with its expected
+outcome using a fixed provider. The source batch keeps the same report hash.
+Changing the blocked example's layer set and updating its checksum fails ZIP
+verification. Before the first review, the bundle lists no runnable examples.

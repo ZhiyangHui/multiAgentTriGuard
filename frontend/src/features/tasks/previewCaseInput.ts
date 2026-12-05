@@ -1,0 +1,31 @@
+// Validate an ordinary manifest or a single-case input exported by a reproduction bundle.
+import { request } from '../../api/client'
+import type { Manifest } from '../../types/evaluation'
+
+// These settings come back from the host only after it checks the model, profile and case.
+export interface ExampleControls {
+  case_id: string
+  model: string
+  profile: string
+  layers: string[]
+}
+
+// Importing either file is read-only. The view launches a task only on an explicit click.
+export async function previewCaseInput(input: unknown) {
+  if (input && typeof input === 'object' && 'format' in input
+      && typeof input.format === 'string' && input.format.startsWith('batch-report/')) {
+    throw new Error('This is a results report. Import an example JSON from the reproduction bundle instead.')
+  }
+
+  if (input && typeof input === 'object' && 'manifest' in input) {
+    const example = await request<ExampleControls>('/cases/preview-example', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    })
+
+    return { manifest: input.manifest as Manifest, example }
+  }
+
+  await request('/cases/validate', { method: 'POST', body: JSON.stringify(input) })
+  return { manifest: input as Manifest, example: null }
+}

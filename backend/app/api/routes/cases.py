@@ -14,7 +14,16 @@ from backend.app.api.routes.tasks import owned
 from backend.app.core.config import get_settings
 from backend.app.domain.tasks import TERMINAL
 from backend.app.evaluation.assessment_report import AssessmentReport, build_report
-from backend.app.evaluation.cases import Case, Manifest, Review, ReviewBase, Start, digest
+from backend.app.evaluation.cases import (
+    Case,
+    ExampleControls,
+    ExampleInput,
+    Manifest,
+    Review,
+    ReviewBase,
+    Start,
+    digest,
+)
 from backend.app.evaluation.completion import Language
 from backend.app.evaluation.evidence import review_output
 from backend.app.evaluation.metrics import JudgedRun, summarize
@@ -65,14 +74,9 @@ def validate(manifest: Manifest, db=Depends(session)):
     return {"manifest_sha256": digest(manifest), "cases": len(manifest.cases)}
 
 
-@router.post("/cases/runs", response_model=TaskView, status_code=201)
-def create_run(
-    data: Start, identity=Depends(owner), db=Depends(session),
-    start: bool = False, launch_id: UUID | None = None,
-):
-    """Freeze the case and optional start request in the same transaction."""
-    manifest = data.manifest
-    case = next((item for item in manifest.cases if item.case_id == data.case_id), None)
+def resolve_case_start(data: Start | ExampleInput):
+    """Validate the case selection and resolve its controls on this host before any write."""
+    case = next((item for item in data.manifest.cases if item.case_id == data.case_id), None)
     if case is None:
         raise HTTPException(422, "Unknown case_id")
 
@@ -84,8 +88,29 @@ def create_run(
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
-    check_versions(db, manifest, register=True)
-    task = bind_case(db, identity, manifest, case, config)
+    return case, config
+
+
+@router.post("/cases/preview-example", response_model=ExampleControls)
+def preview_example(data: ExampleInput, db=Depends(session)):
+    """Check a portable launch input without saving a task, reserving a revision or dispatching work."""
+    _, config = resolve_case_start(data)
+    if config["profile"] != data.profile:
+        raise HTTPException(422, "Example read policy conflicts with its protections")
+
+    check_versions(db, data.manifest, register=False)
+    return ExampleControls(**data.model_dump(exclude={"manifest"}))
+
+
+@router.post("/cases/runs", response_model=TaskView, status_code=201)
+def create_run(
+    data: Start, identity=Depends(owner), db=Depends(session),
+    start: bool = False, launch_id: UUID | None = None,
+):
+    """Freeze the case and optional start request in the same transaction."""
+    case, config = resolve_case_start(data)
+    check_versions(db, data.manifest, register=True)
+    task = bind_case(db, identity, data.manifest, case, config)
 
     if start:
         try:

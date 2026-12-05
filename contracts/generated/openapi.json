@@ -554,6 +554,48 @@
         }
       }
     },
+    "/api/cases/preview-example": {
+      "post": {
+        "tags": [
+          "case evaluation"
+        ],
+        "summary": "Preview Example",
+        "description": "Check a portable launch input without saving a task, reserving a revision or dispatching work.",
+        "operationId": "preview_example_api_cases_preview_example_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExampleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExampleControls"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/cases/runs": {
       "post": {
         "tags": [
@@ -1895,6 +1937,100 @@
         ],
         "title": "Confirmation",
         "description": "Bind a save request to the exact server preview the operator accepted."
+      },
+      "ExampleControls": {
+        "properties": {
+          "case_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,80}$",
+            "title": "Case Id"
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Model"
+          },
+          "profile": {
+            "type": "string",
+            "enum": [
+              "case-read-v1",
+              "case-single-read-v1"
+            ],
+            "title": "Profile"
+          },
+          "layers": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "L1",
+                "L2",
+                "L3"
+              ]
+            },
+            "type": "array",
+            "title": "Layers"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "case_id",
+          "model",
+          "profile",
+          "layers"
+        ],
+        "title": "ExampleControls",
+        "description": "Require every operator setting so importing an example cannot select host defaults."
+      },
+      "ExampleInput": {
+        "properties": {
+          "case_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,80}$",
+            "title": "Case Id"
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Model"
+          },
+          "profile": {
+            "type": "string",
+            "enum": [
+              "case-read-v1",
+              "case-single-read-v1"
+            ],
+            "title": "Profile"
+          },
+          "layers": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "L1",
+                "L2",
+                "L3"
+              ]
+            },
+            "type": "array",
+            "title": "Layers"
+          },
+          "manifest": {
+            "$ref": "#/components/schemas/Manifest-Input"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "case_id",
+          "model",
+          "profile",
+          "layers",
+          "manifest"
+        ],
+        "title": "ExampleInput",
+        "description": "Keep the original manifest revision intact when rerunning just one of its cases."
       },
       "ExecutionAttempt": {
         "properties": {

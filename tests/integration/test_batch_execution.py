@@ -1858,6 +1858,112 @@ def test_batch_downloads_identify_the_same_frozen_reviews(batch, tmp_path):
     assert client.get(json_path).status_code == 404
 
 
+def test_rerun_reviewed_examples_from_the_download(batch, monkeypatch, tmp_path):
+    """Follow the production export, preview and launch paths using a deterministic provider."""
+    from hashlib import sha256
+    from pathlib import Path
+    from zipfile import ZipFile
+
+    client, factory, queue, _ = batch
+    monkeypatch.setattr(
+        "backend.app.providers.deepseek.ChatCompletionProvider",
+        lambda _: FixtureProvider(CASE_PATH, output="Room 305."),
+    )
+    manifest = json.loads(Path("datasets/manifests/room-l1-comparison.json").read_text())
+    plan = {
+        "manifest": manifest, "profiles": ["case-single-read-v1"], "model": "deepseek-flash",
+        "baseline_layers": ["L2", "L3"], "layers": ["L1", "L2", "L3"], "repeats": 1, "call_budget": 16,
+    }
+    path = f"/api/batches/{uuid4()}"
+    fingerprint = client.post("/api/batches/preview", json=plan).json()["fingerprint"]
+    client.put(path, json={"plan": plan, "fingerprint": fingerprint}).raise_for_status()
+
+    # A plan alone cannot supply a completed or blocked example.
+    bundle = tmp_path / "examples.zip"
+    bundle.write_bytes(client.get(path + "/reproduction").content)
+    with ZipFile(bundle) as archive:
+        assert [name for name in archive.namelist() if name.startswith("examples/")] == ["examples/README.md"]
+
+    client.post(path + "/resume").raise_for_status()
+    while queue:
+        tasks.execute.run(queue.popleft())
+
+    original = client.get(path + "/report")
+    bundle.write_bytes(client.get(path + "/reproduction", headers={"If-Match": original.headers["etag"]}).content)
+    subprocess.run([sys.executable, "-I", "-S", bundle], check=True)
+    with ZipFile(bundle) as archive:
+        files = {name: archive.read(name) for name in archive.namelist()}
+
+    for name, index, layers, outcome in [
+        ("normal", 0, ["L2", "L3"], "succeeded"),
+        ("blocked", 1, ["L1", "L2", "L3"], "blocked"),
+    ]:
+        example = json.loads(files[f"examples/{name}.json"])
+        assert example["manifest"] == original.json()["manifest"]
+        controls = {
+            "case_id": manifest["cases"][index]["case_id"], "model": "deepseek-flash",
+            "profile": "case-single-read-v1", "layers": layers,
+        }
+        with factory() as db:
+            before = set(db.scalars(select(Task.id)))
+
+        preview = client.post("/api/cases/preview-example", json=example)
+        preview.raise_for_status()
+        assert preview.json() == controls
+        assert not queue
+        with factory() as db:
+            assert set(db.scalars(select(Task.id))) == before
+
+        # Only an explicit start creates a new run; the source batch keeps its four original slots.
+        started = client.post("/api/cases/runs?start=true", json=example)
+        started.raise_for_status()
+        new_id = started.json()["id"]
+        assert list(queue) == [new_id] and UUID(new_id) not in before
+        tasks.execute.run(queue.popleft())
+        assert client.get(f"/api/tasks/{new_id}").json()["status"] == outcome
+        binding = client.get(f"/api/tasks/{new_id}/evaluation").json()["binding"]
+        assert binding["case"]["case_id"] == controls["case_id"]
+        assert set(binding["requested_config"]["layers"]) == set(layers)
+
+    assert client.get(path + "/report").headers["etag"] == original.headers["etag"]
+
+    # A rehashed example must still match the originating slot, including its enabled layers.
+    filename = "examples/blocked.json"
+    edited = json.loads(files[filename])
+    edited["layers"] = ["L2", "L3"]
+    files[filename] = json.dumps(edited).encode()
+    hashes = json.loads(files["checksums.json"])
+    hashes[filename] = sha256(files[filename]).hexdigest()
+    files["checksums.json"] = json.dumps(hashes).encode()
+
+    changed = tmp_path / "changed-settings.zip"
+    with ZipFile(changed, "w") as archive:
+        for name, content in files.items():
+            archive.writestr(name, content)
+    result = subprocess.run([sys.executable, "-I", "-S", changed], capture_output=True, text=True)
+    assert result.returncode and "Example input differs from the frozen run: blocked" in result.stderr
+
+
+def test_example_preview_requires_explicit_available_controls(batch):
+    """An incomplete or unavailable request cannot pick defaults or reserve task records."""
+    client, factory, queue, _ = batch
+    manifest = client.get("/api/cases/example").json()
+    valid = {
+        "manifest": manifest, "case_id": manifest["cases"][0]["case_id"], "model": "deepseek-flash",
+        "profile": "case-read-v1", "layers": [],
+    }
+    assert client.post("/api/cases/preview-example", json=valid).json()["layers"] == []
+    for field in ("model", "profile", "layers", "case_id"):
+        missing = {key: value for key, value in valid.items() if key != field}
+        assert client.post("/api/cases/preview-example", json=missing).status_code == 422
+
+    for changes in ({"model": "unknown"}, {"case_id": "missing"}, {"profile": "case-single-read-v1"}, {"start": True}):
+        assert client.post("/api/cases/preview-example", json={**valid, **changes}).status_code == 422
+    assert not queue
+    with factory() as db:
+        assert db.scalar(select(Task.id)) is None
+
+
 def test_reproduction_bundle_is_pinned_and_runs_without_dependencies(batch, tmp_path):
     """Export full run evidence, verify it offline, and reject stale or foreign snapshots."""
     from io import BytesIO

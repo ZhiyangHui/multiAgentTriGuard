@@ -488,6 +488,7 @@ def verify(archive, calculate):
     """Check all file hashes, then recompute the entire metrics object and evidence joins."""
     from calculations import verify_review_owner
     from evaluation.case_revisions import canonical_digest, expected_bindings
+    from evaluation.demo_examples import example_guide, select_examples
     from evaluation.export_record import verify_export_record
     from image_evidence import verify_image_selection
 
@@ -695,6 +696,20 @@ def verify(archive, calculate):
 
     # Verify the export index after its underlying reviews have been matched to original run files.
     verify_export_record(report, json.loads(archive.read("export.json")))
+
+    # Example inputs must select the reviewed case and its frozen controls. A plausible,
+    # rehashed file that quietly selects another model or layer set must fail here.
+    examples = select_examples(report)
+    expected = {"examples/README.md", *(f"examples/{name}.json" for name in examples)}
+    if expected != {name for name in names if name.startswith("examples/")}:
+        raise ValueError("Example files differ from the qualifying runs")
+    for name, example in examples.items():
+        supplied = json.loads(archive.read(f"examples/{name}.json"))
+        if canonical_digest(supplied) != canonical_digest(example["request"]):
+            raise ValueError(f"Example input differs from the frozen run: {name}")
+    if archive.read("examples/README.md") != example_guide(examples).encode("utf-8"):
+        raise ValueError("Example guide differs from the selected reviews")
+
     return metrics
 
 

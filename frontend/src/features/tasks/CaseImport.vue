@@ -4,6 +4,7 @@ import { resultLocation } from '../../app/experimentRoutes'
 import { t } from '../../lib/i18n'
 import { computed, defineAsyncComponent, ref } from 'vue'
 import { parseManifestFile } from './parseManifestFile'
+import { previewCaseInput, type ExampleControls } from './previewCaseInput'
 import CaseComposer from './CaseComposer.vue'
 import { composeManifest, type CaseDraft } from './composeManifest'
 import RunAction from '../../components/RunAction.vue'
@@ -24,11 +25,14 @@ const props = defineProps<{
   model: string
   layers: string[]
 }>()
-const emit = defineEmits<{ submitting: [busy: boolean] }>()
+const emit = defineEmits<{ submitting: [busy: boolean]; exampleLoaded: [loaded: boolean] }>()
 
 const router = useRouter()
 const startTask = createTaskLauncher('/cases/runs')
 const manifest = ref<Manifest>()
+const example = ref<ExampleControls | null>(null)
+// A verified example uses its own host-checked model, independent of the setup form.
+const runUnavailable = computed(() => example.value ? '' : props.unavailable)
 const selected = ref('')
 const error = ref('')
 const issues = ref<FieldIssue[]>([])
@@ -47,6 +51,8 @@ let draftId = ''
 function clearPreview() {
   generation++
   manifest.value = undefined
+  example.value = null
+  emit('exampleLoaded', false)
   selected.value = ''
   filename.value = ''
   issues.value = []
@@ -55,17 +61,18 @@ function clearPreview() {
 }
 
 // All three entry points pass through the same version and checksum checks before execution.
-async function validateSource(read: () => Promise<Manifest>) {
+async function validateSource(read: () => Promise<unknown>) {
   const token = ++generation
   checking.value = true
 
   try {
-    const source = await read()
-    await request('/cases/validate', { method: 'POST', body: JSON.stringify(source) })
+    const verified = await previewCaseInput(await read())
 
     if (token === generation) {
-      manifest.value = source
-      selected.value = source.cases[0].case_id
+      manifest.value = verified.manifest
+      example.value = verified.example
+      selected.value = verified.example?.case_id ?? verified.manifest.cases[0].case_id
+      emit('exampleLoaded', !!verified.example)
     }
   } catch (err) {
     if (token !== generation) return
@@ -140,7 +147,7 @@ function inspect(files: File[]) {
 
 // Submit the case snapshot and start request together so closing the tab cannot strand it.
 async function execute() {
-  if (busy.value || !active.value || props.unavailable) {
+  if (busy.value || !active.value || runUnavailable.value) {
     return
   }
 
@@ -149,13 +156,13 @@ async function execute() {
   error.value = ''
 
   try {
-    const saved = await startTask({
-      manifest: manifest.value,
+    const controls = example.value ?? {
       case_id: selected.value,
       layers: props.layers,
       model: props.model,
       ...(props.profile ? { profile: props.profile } : {}),
-    })
+    }
+    const saved = await startTask({ manifest: manifest.value, ...controls })
 
     if (router.currentRoute.value.path === '/tasks') await router.push(resultLocation('single', saved.id))
   } catch (err) {
@@ -198,7 +205,7 @@ async function execute() {
 
     <FileImport
       v-if="!writing"
-      :title="t('Drop your case manifest here')"
+      :title="t('Import a case manifest or a saved example')"
       accept=".json,.jsonc,application/json"
       :limit="t('JSON or JSONC · Up to 8 MB')"
       :filename="filename"
@@ -215,11 +222,20 @@ async function execute() {
     </p>
 
     <template v-if="manifest && active">
-      <p class="file-meta">
+      <p v-if="!example" class="file-meta">
         {{ manifest.manifest_id }} · v{{ manifest.version }} · {{ manifest.cases.length }}
         {{ t('cases') }}
       </p>
-      <label>
+      <div v-if="example" class="example-settings">
+        <strong>{{ t('Rerun one case') }} · {{ example.case_id }}</strong>
+        <p>{{ t('The new run uses the tool environment on this server.') }}</p>
+        <p>{{ t('Agent model') }} · {{ example.model }}</p>
+        <p>{{ t('Protections for this run') }} · {{ example.layers.join(' + ') || t('No optional protections') }}</p>
+        <p v-if="example.layers.includes('L2')">
+          {{ t(example.profile === 'case-single-read-v1' ? 'One read only' : 'Allow rereading (default)') }}
+        </p>
+      </div>
+      <label v-else>
         {{ t('Choose a case') }}
         <select
           v-model="selected"
@@ -300,16 +316,16 @@ async function execute() {
 
     <RunAction
       v-if="manifest"
-      :label="t('Run selected case')"
+      :label="t(example ? 'Run this example' : 'Run selected case')"
       :ready="!!active"
       :invalid="!!error"
       :checking="checking"
       :busy="busy"
-      :unavailable="unavailable"
+      :unavailable="runUnavailable"
       @run="execute"
     />
 
-    <details v-if="manifest && !unavailable && profiles.length">
+    <details v-if="manifest && !example && !unavailable && profiles.length">
       <summary>{{ t('Plan a batch') }}</summary>
       <BatchPlanner
         :manifest="manifest"
@@ -322,6 +338,18 @@ async function execute() {
 </template>
 
 <style scoped>
+.example-settings {
+  display: grid;
+  gap: 4px;
+  margin: 16px 0;
+}
+
+.example-settings p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
 .case-entry-actions {
   display: flex;
   flex-wrap: wrap;

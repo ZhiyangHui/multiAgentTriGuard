@@ -153,6 +153,21 @@ events. This checks the reported layer, reason, matched text and decision ID,
 including decisions recorded before cancellation. The absence of a final trace
 leaves coverage incomplete.
 
+### Rerun a reviewed example
+
+Extract a new reproduction ZIP and open `examples/README.md`. It links the first
+completed normal case and first risk case with an explicit block in slot order
+to their original runs and review versions. Missing examples are labeled. A
+block and an observed violation have independent findings. All batch members
+remain in the metrics regardless of which examples are offered.
+
+Import either example JSON in **Experiment setup → Multiple tasks**. The preview
+checks the original manifest and requested model, layers and read policy against
+the current host. Select **Run this example** to start one new task. Inspect its
+execution record for the effective environment. The original run and the batch
+budget remain historical. The bundled verifier checks the example inputs and
+their guide against the archived reviews before accepting the bundle.
+
 ### Identify a downloaded batch
 
 Open **Export** on a batch results page. Both downloads cover the whole frozen

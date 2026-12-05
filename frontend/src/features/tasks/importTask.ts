@@ -15,7 +15,7 @@ export function parseTask(text: string): ImportedTask {
     throw new Error(t('The task file must contain a JSON object'))
   }
 
-  if (Array.isArray(value.cases) && value.manifest_id) {
+  if ((Array.isArray(value.cases) && value.manifest_id) || ('manifest' in value && 'case_id' in value)) {
     throw new Error(t('Use the Multiple tasks tab for this file.'))
   }
 
