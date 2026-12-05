@@ -3,6 +3,10 @@
 type Translation = readonly [simplified: string, traditional: string, englishOverride?: string]
 
 export const messages: Record<string, Translation> = {
+  'The task is saved. The queue has not confirmed receipt.': ['任务已保存，队列尚未确认接收。', '任務已儲存，佇列尚未確認接收。'],
+  'The queue accepted the task.': ['队列已接收任务。', '佇列已接收任務。'],
+  'No queue receipt recorded.': ['尚无队列接收记录。', '尚無佇列接收紀錄。'],
+  'The system will retry automatically.': ['系统会自动重试。', '系統會自動重試。'],
   'Tool environment version': ['工具环境版本', '工具環境版本'],
   'View version record': ['查看版本记录', '查看版本記錄'],
   'The tool environment could not be verified for this batch.': ['无法核实本批次的工具环境版本，暂不能汇总结果。', '無法核實本批次的工具環境版本，暫不能匯總結果。'],

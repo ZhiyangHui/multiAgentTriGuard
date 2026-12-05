@@ -69,6 +69,13 @@ export function t(key: string, ...parameters: unknown[]): string {
   )
 }
 
+// Describe queue evidence in both the result summary and the historical event list.
+export function queueDeliveryLabel(state: unknown): string {
+  if (state === 'confirmed') return t('The queue accepted the task.')
+  if (state === 'unconfirmed') return t('The task is saved. The queue has not confirmed receipt.')
+  return t('No queue receipt recorded.')
+}
+
 // Translate stable protocol statuses without modifying the values sent to the API.
 export function statusLabel(value: string): string {
   const labels: Record<string, string> = {

@@ -9,22 +9,31 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from backend.app.domain.tasks import Status
 from backend.app.persistence.models.task import BatchPlan, Event, Task, TaskLaunch, now
+from backend.app.schemas.tasks import SavedTask
 from backend.app.services.batch_execution import DELIVERY_GRACE, dispatch_next, is_stale
 from backend.app.services.case_reviews import finish_task
 from backend.app.services.completion_assessments import QUEUED, STATES
+from backend.app.services.queue_delivery import latest_delivery, offer_execution
 
 logger = logging.getLogger(__name__)
 
 
-def publish(task_id, *, assessment=False):
-    """Offer a durable task to the queue. Failed offers leave the deadline in place."""
-    from workers.task_runner.tasks import execute, review_answer
+def publish_assessment(task_id):
+    """Retry the separate assessment job without changing the execution receipt."""
+    from workers.task_runner.tasks import review_answer
 
-    job = review_answer if assessment else execute
     try:
-        job.apply_async(args=[str(task_id)], retry=False)
+        review_answer.apply_async(args=[str(task_id)], retry=False)
     except Exception:
-        logger.warning("Queue delivery deferred for %s (%s)", task_id, job.name)
+        logger.warning("Assessment delivery deferred for task %s", task_id)
+
+
+def start_receipt(db, task):
+    """Return the same durable task and current waiting state on a launch retry."""
+    receipt = SavedTask.model_validate(task)
+    if task.status == Status.QUEUED:
+        receipt.queue_delivery = latest_delivery(db, task.id)
+    return receipt
 
 
 class LaunchConflict(ValueError):
@@ -49,14 +58,14 @@ def start_task(db, task, launch_id, inputs):
             previous = db.get(TaskLaunch, (owner, launch_id))
             if previous.digest != digest:
                 raise LaunchConflict("This launch key was already used with different inputs")
-            return db.get(Task, previous.task_id)
+            return start_receipt(db, db.get(Task, previous.task_id))
 
     task.recovery_at = now() + DELIVERY_GRACE
     task_id = task.id
     db.commit()
 
-    publish(task_id)
-    return task
+    offer_execution(db, task_id)
+    return start_receipt(db, task)
 
 
 def recover_task(db, task_id):
@@ -88,8 +97,10 @@ def recover_task(db, task_id):
     task.recovery_at = now() + DELIVERY_GRACE if waiting else None
     db.commit()
 
-    if queued or assessment:
-        publish(task_id, assessment=assessment)
+    if queued:
+        offer_execution(db, task_id)
+    elif assessment:
+        publish_assessment(task_id)
 
 
 def recover_due(factory):

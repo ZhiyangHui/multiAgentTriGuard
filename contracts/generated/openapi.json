@@ -661,7 +661,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TaskView"
+                  "$ref": "#/components/schemas/SavedTask"
                 }
               }
             }
@@ -1072,7 +1072,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TaskView"
+                  "$ref": "#/components/schemas/SavedTask"
                 }
               }
             }
@@ -1542,6 +1542,16 @@
             "type": "boolean",
             "title": "Automatic",
             "default": false
+          },
+          "queue_delivery": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QueueDelivery"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "calls_started": {
             "type": "integer",
@@ -3193,6 +3203,15 @@
         "title": "PublicationRecord",
         "description": "Point to the terminal event and fingerprint the exact published text when present."
       },
+      "QueueDelivery": {
+        "type": "string",
+        "enum": [
+          "unconfirmed",
+          "confirmed"
+        ],
+        "title": "QueueDelivery",
+        "description": "Describe a broker offer without treating it as proof that a worker started."
+      },
       "Quote": {
         "properties": {
           "source": {
@@ -3778,6 +3797,16 @@
             "type": "string",
             "format": "uuid",
             "title": "Id"
+          },
+          "queue_delivery": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QueueDelivery"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -3789,6 +3818,77 @@
         ],
         "title": "SavedPlan",
         "description": "Expose the stable identifier used to reopen a frozen plan."
+      },
+      "SavedTask": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "queue_delivery": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QueueDelivery"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "status",
+          "created_at",
+          "updated_at",
+          "result",
+          "error_code"
+        ],
+        "title": "SavedTask",
+        "description": "Include the queue receipt for a waiting task when one was recorded."
       },
       "SavedVerdict": {
         "properties": {
@@ -4318,6 +4418,16 @@
               }
             ],
             "title": "Error Code"
+          },
+          "queue_delivery": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QueueDelivery"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "prompt": {
             "type": "string",

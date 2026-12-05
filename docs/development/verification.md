@@ -477,3 +477,22 @@ The result URLs matched the original saved IDs. Reloading and previewing
 issued no start requests. Queue delivery was recorded without executing a
 worker or calling a model. Frontend tests also cover a late receipt, a changed
 submission, an invalid receipt and browsers that disable tab storage.
+
+## Queue delivery during a Redis outage (2026-12-05)
+
+A disposable PostgreSQL 17 database accepted one standalone case and one
+single-slot batch while Redis was offline. Both used the synthetic meeting
+case that L1 blocks before model execution. Repeating each HTTP start with
+its original identifier returned the same experiment. The production result
+pages showed that the task was saved and the queue had not confirmed receipt.
+
+After Redis started, the test advanced the two recovery deadlines and called
+the worker's normal recovery check twice. Redis contained two messages for
+the two original tasks. Both open pages updated to show queue acceptance
+before a worker claimed either task. A Celery worker then claimed each task
+once and both reached the expected blocked outcome. The provider transport
+was disabled and received zero calls.
+
+The API regression tests also cover a lost acknowledgement after another
+offer succeeded, late acknowledgements after cancellation, repeated delivery
+failures and old records without a queue receipt.

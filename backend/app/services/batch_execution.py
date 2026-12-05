@@ -9,6 +9,7 @@ from backend.app.persistence.models.task import BatchPlan, BatchSlot, Task, now
 from backend.app.services.batch_attempts import may_replace_claim
 from backend.app.services.case_reviews import finish_task
 from backend.app.services.case_runs import bind_case
+from backend.app.services.queue_delivery import offer_execution
 
 # The worker has a 270-second hard time limit. Leave a margin for final persistence.
 STALE_AFTER = timedelta(minutes=5)
@@ -197,10 +198,5 @@ def dispatch_next(db, plan_id, identity, *, due_only=False, first_only=False):
     task_id = reserve_next(db, plan)
     db.commit()
 
-    if task_id is not None:
-        from workers.task_runner.tasks import execute
-
-        try:
-            execute.apply_async(args=[str(task_id)], retry=False)
-        except Exception as exc:
-            raise ConnectionError("Batch queue unavailable") from exc
+    if task_id is not None and not offer_execution(db, task_id):
+        raise ConnectionError("Batch queue unavailable")

@@ -31,7 +31,7 @@ from backend.app.evaluation.profiles import requested_config
 from backend.app.persistence.models.task import Event, ExperimentVersion, Task
 from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.providers.deepseek import ProviderError
-from backend.app.schemas.tasks import TaskView
+from backend.app.schemas.tasks import SavedTask
 from backend.app.services.case_reviews import append_review, dossier, ensure_initial_review
 from backend.app.services.case_runs import bind_case
 from backend.app.services.completion_assessments import DONE, AssessmentBusy, perform_assessment
@@ -120,7 +120,7 @@ def preview_example(data: ExampleInput, include_image_option: bool = False, iden
     return ExamplePreview(**controls)
 
 
-@router.post("/cases/runs", response_model=TaskView, status_code=201)
+@router.post("/cases/runs", response_model=SavedTask, status_code=201)
 def create_run(
     data: Start, identity=Depends(owner), db=Depends(session),
     start: bool = False, launch_id: UUID | None = None,

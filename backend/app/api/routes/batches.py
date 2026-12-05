@@ -40,6 +40,7 @@ from backend.app.services.batch_execution import (
     progress,
 )
 from backend.app.services.batch_report import build_report
+from backend.app.services.queue_delivery import latest_delivery
 from backend.app.services.reproduction import export_filename, snapshot_tag, write_bundle
 
 logger = logging.getLogger(__name__)
@@ -53,6 +54,19 @@ def plan_view(row, identity):
         raise HTTPException(404, "Batch plan not found")
 
     return {"id": row.id, "fingerprint": row.fingerprint, "plan": row.snapshot}
+
+
+def waiting_delivery(db, plan_id):
+    """Find the receipt for the waiting slot without loading every slot in the batch."""
+    waiting_task = (
+        select(BatchSlot.task_id)
+        .join(Task, Task.id == BatchSlot.task_id)
+        .where(BatchSlot.plan_id == plan_id, Task.status == "queued")
+        .order_by(BatchSlot.number.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    return latest_delivery(db, waiting_task)
 
 
 def validate_preview(plan: PlanInput, db) -> PreviewResponse:
@@ -113,7 +127,9 @@ def preview_batch(plan: PlanInput, db=Depends(session)):
 @router.get("/{plan_id}", response_model=SavedPlan)
 def get_plan(plan_id: UUID, identity=Depends(owner), db=Depends(session)):
     """Recover the frozen plan even when the host configuration later changes."""
-    return plan_view(db.get(BatchPlan, plan_id), identity)
+    result = plan_view(db.get(BatchPlan, plan_id), identity)
+    result["queue_delivery"] = waiting_delivery(db, plan_id)
+    return result
 
 
 @router.put("/{plan_id}", response_model=SavedPlan)
@@ -163,6 +179,8 @@ def freeze_plan(
     else:
         db.commit()
 
+    # A repeated confirmation reports the original slot without offering it again.
+    result["queue_delivery"] = waiting_delivery(db, plan_id)
     return result
 
 
@@ -173,7 +191,14 @@ def batch_progress(plan_id: UUID, identity=Depends(owner), db=Depends(session)):
     if plan is None:
         raise HTTPException(404, "Batch plan not found")
 
-    return progress(plan, execution_rows(db, plan))
+    rows = execution_rows(db, plan)
+    summary = progress(plan, rows)
+
+    # A serial batch has at most one waiting slot. Historical outcomes never
+    # describe a later slot, and reading progress must never trigger delivery.
+    if summary["state"] == "queued":
+        summary["queue_delivery"] = latest_delivery(db, rows[-1].task_id)
+    return summary
 
 
 @router.post("/{plan_id}/resume", response_model=BatchProgress)

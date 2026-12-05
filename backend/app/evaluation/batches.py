@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from backend.app.core.config import ModelTariff
+from backend.app.domain.tasks import QueueDelivery
 from backend.app.evaluation.calculations import BATCH_IMAGE_POLICY
 from backend.app.evaluation.cases import Contract, Manifest, digest
 from backend.app.evaluation.profiles import Layer, Profile, requested_config
@@ -102,6 +103,7 @@ class SavedPlan(PreviewResponse):
     """Expose the stable identifier used to reopen a frozen plan."""
 
     id: UUID
+    queue_delivery: QueueDelivery | None = None
 
 
 def preview(plan: PlanInput, settings) -> Preview:
@@ -185,6 +187,8 @@ class BatchProgress(Contract):
 
     state: str
     automatic: bool = False
+    # Applies only to the currently waiting slot in this serial plan.
+    queue_delivery: QueueDelivery | None = None
     calls_started: int
     remaining: int
     slots: list[SlotExecution]

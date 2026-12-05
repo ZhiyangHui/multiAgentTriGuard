@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.app.domain.tasks import Status
+from backend.app.domain.tasks import QueueDelivery, Status
 from backend.app.evaluation.completion import Language
 from backend.app.evaluation.profiles import Layer, Profile
 from backend.app.schemas.model_usage import ModelUsage
@@ -44,6 +44,12 @@ class TaskView(BaseModel):
     error_code: str | None
 
 
+class SavedTask(TaskView):
+    """Include the queue receipt for a waiting task when one was recorded."""
+
+    queue_delivery: QueueDelivery | None = None
+
+
 class IsolationFailure(BaseModel):
     """Identify a failed host check by stage, container reference and event number."""
 
@@ -55,7 +61,7 @@ class IsolationFailure(BaseModel):
     event_sequence: int = Field(ge=1)
 
 
-class TaskDetail(TaskView):
+class TaskDetail(SavedTask):
     """Expose persisted inputs for one experiment without expanding task list responses."""
 
     prompt: str

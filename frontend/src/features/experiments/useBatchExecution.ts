@@ -1,6 +1,7 @@
 // Read durable slot progress and submit a batch only after an explicit operator action.
 import { computed, ref, watch, type Ref } from 'vue'
 import { request } from '../../api/client'
+import type { QueueDelivery } from '../../types/tasks'
 
 // Each persisted row points to the same task across redelivery and server restarts.
 interface Execution {
@@ -17,6 +18,7 @@ interface Execution {
 interface Progress {
   automatic: boolean
   state: string
+  queue_delivery?: QueueDelivery | null
   remaining: number
   calls_started: number
   slots: Execution[]

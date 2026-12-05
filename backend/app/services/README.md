@@ -17,3 +17,9 @@ Coordinate through domain rules and repositories. Detectors and low-level contai
 ## Status
 
 Case binding and serial batch admission share the task repository. Saved plans can be resumed after queue or worker interruptions. [Module milestones](../../../docs/requirements/modules.md) · [Verification log](../../../docs/development/verification.md) · [Project overview](../../../README.md).
+
+The host records queue delivery separately from execution. A missing broker
+acknowledgement leaves the saved task eligible for its existing recovery
+schedule. A later acknowledgement is recorded against the same task. Duplicate
+offers cannot undo a confirmed receipt or append another copy of it. Worker
+claims and terminal states take precedence over late queue responses.

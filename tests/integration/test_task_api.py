@@ -46,6 +46,34 @@ def test_create_cancel_terminal_replay(harness):
     assert "task.queued" not in response.text
 
 
+def test_late_queue_receipts_preserve_claims_and_confirmed_delivery(harness):
+    """Handle a late failed offer, cancellation and historical rows without a receipt."""
+    from backend.app.domain.tasks import QueueDelivery
+    from backend.app.services.queue_delivery import record_delivery
+
+    client, factory = harness
+    draft = client.post("/api/tasks", json={"title": "Draft", "prompt": "Read"}).json()
+    task_id = UUID(draft["id"])
+    path = "/api/tasks/" + draft["id"]
+    assert draft["queue_delivery"] is None
+    assert client.get(path).json()["queue_delivery"] is None
+
+    with factory() as db:
+        record_delivery(db, task_id, QueueDelivery.CONFIRMED)
+        record_delivery(db, task_id, QueueDelivery.UNCONFIRMED)
+    assert client.get(path).json()["queue_delivery"] == "confirmed"
+
+    terminal = client.post(path + "/cancel").json()
+    with factory() as db:
+        record_delivery(db, task_id, QueueDelivery.CONFIRMED)
+
+    detail = client.get(path).json()
+    assert terminal["status"] == detail["status"] == "cancelled"
+    assert detail["queue_delivery"] is None
+    replay = client.get(path + "/events").text
+    assert replay.count('"kind":"queue.delivery"') == 1
+
+
 def test_event_backlog_drains_before_waiting_for_live_work(harness, monkeypatch):
     """Replay full pages immediately and poll once after catching up to a running task."""
     client, factory = harness

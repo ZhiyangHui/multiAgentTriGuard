@@ -7,12 +7,16 @@ export interface IsolationFailure {
   event_sequence: number
 }
 
+// A queue receipt describes delivery only; the worker has its own lifecycle events.
+export type QueueDelivery = 'unconfirmed' | 'confirmed'
+
 // Frontend task view matching the backend public fields.
 export interface Task {
   prompt?: string
   document?: string
   // Only the task detail response carries the end of its committed event history.
   event_sequence?: number
+  queue_delivery?: QueueDelivery | null
   model_usage?: ModelUsage | null
   isolation_failures?: IsolationFailure[]
 

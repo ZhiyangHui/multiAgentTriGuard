@@ -24,3 +24,11 @@ on retries. Reusing it with different inputs returns HTTP 409. The read-only
 `POST /api/cases/preview-example` checks that an explicitly selected case, model,
 read policy and layer set can be used on this host before a live rerun. Batches use
 their plan ID and confirmed fingerprint as the retry key.
+
+Task and case starts return the saved ID and a nullable `queue_delivery`.
+While the task is queued, its detail endpoint exposes the same value. Saving or reopening a batch returns the receipt for its currently
+queued slot. The progress endpoint updates this value as the batch advances.
+`confirmed` means the broker acknowledged at least one offer. `unconfirmed`
+means the host tried delivery without receiving an acknowledgement. A null
+value means no current receipt is available. None of these values is a worker
+claim, a model request, or a research outcome.

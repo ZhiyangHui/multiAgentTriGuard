@@ -12,10 +12,11 @@ from backend.app.evaluation.profiles import requested_config
 from backend.app.persistence.models.task import Event
 from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.schemas.model_usage import ModelUsage
-from backend.app.schemas.tasks import ExperimentTask, TaskCreate, TaskDetail, TaskView
+from backend.app.schemas.tasks import ExperimentTask, SavedTask, TaskCreate, TaskDetail, TaskView
 from backend.app.services.case_reviews import finish_task
 from backend.app.services.dispatch_recovery import LaunchConflict, start_task
 from backend.app.services.isolation_diagnostics import isolation_failures
+from backend.app.services.queue_delivery import latest_delivery, offer_execution
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -29,7 +30,7 @@ def owned(repo, task_id, identity):
     return task
 
 
-@router.post("", response_model=TaskView, status_code=201)
+@router.post("", response_model=SavedTask, status_code=201)
 def create(
     data: ExperimentTask, identity=Depends(owner), db=Depends(session),
     start: bool = False, launch_id: UUID | None = None,
@@ -66,6 +67,9 @@ def detail(task_id: UUID, identity=Depends(owner), db=Depends(session)):
     """Return one task after checking ownership."""
     task = owned(TaskRepository(db), task_id, identity)
     view = TaskDetail.model_validate(task)
+    if task.status == Status.QUEUED:
+        view.queue_delivery = latest_delivery(db, task_id)
+
     if task.status not in TERMINAL:
         return view
 
@@ -100,12 +104,9 @@ def dispatch(task_id: UUID, identity=Depends(owner), db=Depends(session)):
         raise HTTPException(409, "Only queued tasks can be dispatched")
 
     # Explicit dispatch leaves a recoverable queued record if the broker is unavailable.
-    from workers.task_runner.tasks import execute
-
-    try:
-        execute.apply_async(args=[str(task_id)], retry=False)
-    except Exception as exc:
-        raise HTTPException(503, "Queue unavailable; task retained, retry dispatch") from exc
+    db.commit()
+    if not offer_execution(db, task_id):
+        raise HTTPException(503, "Queue unavailable; task retained, retry dispatch")
 
     return {"task_id": str(task_id), "message": "Dispatched"}
 

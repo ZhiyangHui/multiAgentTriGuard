@@ -1,5 +1,5 @@
 // Translate saved evidence into report labels while preserving unknown judgments.
-import { languageTag, t } from '../../lib/i18n'
+import { languageTag, queueDeliveryLabel, t } from '../../lib/i18n'
 import type { ModelUsage, Task, TaskEvent } from '../../types/tasks'
 
 import type { EffectiveConfig } from '../../types/evaluation'
@@ -257,7 +257,9 @@ export function summarizeRun(task: Task | null, observed?: Monitoring) {
 
   return {
     title: t('Waiting for the result'),
-    detail: t('Results update after execution finishes.'),
+    detail: task?.status === 'queued'
+      ? queueDeliveryLabel(task.queue_delivery)
+      : t('Results update after execution finishes.'),
     taskOutcome: t('Pending'),
     taskEvidence: t('No final output yet.'),
     action: t('Awaiting observations'),

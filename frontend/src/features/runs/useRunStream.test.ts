@@ -4,7 +4,7 @@ import { effectScope } from 'vue'
 import { afterEach, expect, it, vi } from 'vitest'
 import { request } from '../../api/client'
 import { streamEvents } from '../../api/events'
-import type { Task } from '../../types/tasks'
+import type { Task, TaskEvent } from '../../types/tasks'
 import { readMonitoring } from './report'
 import { useRunReview } from './useRunReview'
 import { useRunStream } from './useRunStream'
@@ -137,6 +137,29 @@ function savedTask(status: string, sequence: number) {
 function observation(sequence: number, kind = 'monitor.record', status?: string) {
   return { sequence, kind, created_at: '', payload: status ? { status } : {} }
 }
+
+it('keeps the current queue receipt during replay and updates it until the worker claims the task', async () => {
+  const initial = { ...savedTask('queued', 3), queue_delivery: 'unconfirmed' as const }
+  vi.mocked(request).mockResolvedValue(initial)
+  let deliver!: (event: TaskEvent) => void
+  vi.mocked(streamEvents).mockImplementation(async (_id, _after, signal, receive) => {
+    deliver = receive
+    await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
+  })
+
+  const run = scope.run(() => useRunStream('summary'))!
+  await flushPromises()
+  deliver({ ...observation(2, 'queue.delivery'), payload: { state: 'confirmed' } })
+  expect(run.task.value?.queue_delivery).toBe('unconfirmed')
+
+  deliver({ ...observation(4, 'queue.delivery'), payload: { state: 'confirmed' } })
+  expect(run.task.value?.queue_delivery).toBe('confirmed')
+
+  deliver(observation(5, 'task.running', 'running'))
+  deliver({ ...observation(6, 'queue.delivery'), payload: { state: 'confirmed' } })
+  expect(run.task.value?.status).toBe('running')
+  expect(run.task.value?.queue_delivery).toBeNull()
+})
 
 it('continues a live run after a clean disconnect and reads its final answer', async () => {
   vi.useFakeTimers()

@@ -97,7 +97,12 @@ def test_single_launch_survives_a_lost_message_and_an_http_retry(harness, monkey
     first = client.post(launch, json=body)
     assert first.status_code == 201, first.text
     task_id = first.json()["id"]
-    assert client.post(launch, json=body).json()["id"] == task_id
+    detail_path = f"/api/tasks/{task_id}"
+    assert first.json()["queue_delivery"] == "unconfirmed"
+    assert client.get(detail_path).json()["queue_delivery"] == "unconfirmed"
+
+    retry = client.post(launch, json=body).json()
+    assert (retry["id"], retry["queue_delivery"]) == (task_id, "unconfirmed")
     changed = {**body, "case_id": manifest["cases"][1]["case_id"]} if bound_case else {**body, "prompt": "Other"}
     assert client.post(launch, json=changed).status_code == 409
     assert queue.call_count == 1
@@ -114,9 +119,14 @@ def test_single_launch_survives_a_lost_message_and_an_http_retry(harness, monkey
     tasks.check_dispatch_deadlines()
     tasks.check_dispatch_deadlines()
     assert queue.call_count == 2
+    assert queue.call_args.kwargs["args"] == [task_id]
+    acknowledged = client.get(detail_path).json()
+    assert (acknowledged["status"], acknowledged["queue_delivery"]) == ("queued", "confirmed")
+
     tasks.execute.run(task_id)
     tasks.execute.run(task_id)
     workflow.assert_called_once()
+    assert client.get(detail_path).json()["queue_delivery"] is None
 
     if not bound_case:
         # Also discard the first assessment delivery. Only the unclaimed review can be reoffered.

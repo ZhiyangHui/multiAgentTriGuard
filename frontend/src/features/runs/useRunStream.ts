@@ -65,12 +65,23 @@ export function useRunStream(view: RunView) {
       // Older queued events can arrive after the initial snapshot already says running.
       // Only host lifecycle transitions can advance the status during replay.
       const current = task.value
+      // The first replay can predate the snapshot. Only a newer queue event can
+      // change its receipt, and a worker claim always takes priority.
+      if (current?.status === 'queued' && event.kind === 'queue.delivery'
+          && event.sequence > (current.event_sequence ?? 0)) {
+        const state = event.payload.state
+        if (state === 'confirmed' || state === 'unconfirmed') {
+          task.value = { ...current, queue_delivery: state }
+        }
+        return
+      }
+
       const status = event.payload.status
       if (!current || terminalStatuses.has(current.status) || typeof status !== 'string') return
       if (event.kind !== `task.${status}`) return
 
       if (status === 'running' || terminalStatuses.has(status)) {
-        task.value = { ...current, status }
+        task.value = { ...current, status, queue_delivery: null }
       }
     }
 

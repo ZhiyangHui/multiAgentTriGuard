@@ -86,7 +86,7 @@ def batch(harness, monkeypatch):
     queue = deque()
     monkeypatch.setattr(tasks.execute, "apply_async", lambda args, retry: queue.append(args[0]))
 
-    def save(budget, *, start=False):
+    def save(budget, *, start=False, expected_delivery=None):
         """Freeze eight ordered slots from the shipped two-case manifest."""
         plan = {
             "manifest": client.get("/api/cases/example").json(),
@@ -98,6 +98,8 @@ def batch(harness, monkeypatch):
         path = f"/api/batches/{uuid4()}"
         response = client.put(path, params={"start": start}, json={"plan": plan, "fingerprint": fingerprint})
         assert response.status_code == 200, response.text
+        if expected_delivery is not None or not start:
+            assert response.json()["queue_delivery"] == expected_delivery
         return path
 
     return client, factory, queue, save
@@ -395,6 +397,42 @@ def test_resume_after_three_runs(batch):
             detail = reopened.get(endpoint).json()
             assert detail["result"]["metrics"]["model_calls"] == row["calls_started"]
             assert reopened.get(endpoint + "/evaluation").json()["binding"]["requested_config"]
+
+
+def test_unconfirmed_batch_start_recovers_the_original_slot(batch, monkeypatch):
+    """Expose a missing acknowledgement at startup and clear it on automatic recovery."""
+    from backend.app.persistence.models.task import BatchPlan
+
+    client, factory, queue, save = batch
+    with monkeypatch.context() as offline:
+        def drop_ack(*args, **kwargs):
+            """Make the broker outcome ambiguous without exposing connection details."""
+            raise OSError("private broker diagnostic")
+
+        offline.setattr(tasks.execute, "apply_async", drop_ack)
+        path = save(32, start=True, expected_delivery="unconfirmed")
+        assert client.get(path).json()["queue_delivery"] == "unconfirmed"
+        waiting = client.get(path + "/progress").json()
+        task_id = waiting["slots"][0]["task_id"]
+        assert (waiting["state"], waiting["queue_delivery"]) == ("queued", "unconfirmed")
+        assert waiting["automatic"] and waiting["remaining"] == 32
+        assert waiting["slots"][0]["attempts"] == waiting["calls_started"] == 0
+
+        # Repeated outages cannot create slots or fill the event log with copies.
+        before = client.get("/api/tasks/" + task_id).json()["event_sequence"]
+        assert client.post(path + "/resume").status_code == 503
+        assert client.get("/api/tasks/" + task_id).json()["event_sequence"] == before
+
+    with factory.begin() as db:
+        plan_id = UUID(path.rsplit("/", 1)[-1])
+        db.get(BatchPlan, plan_id).recovery_at = now() - timedelta(seconds=1)
+
+    tasks.check_dispatch_deadlines()
+    recovered = client.get(path + "/progress").json()
+    assert list(queue) == [task_id]
+    assert recovered["queue_delivery"] == client.get(path).json()["queue_delivery"] == "confirmed"
+    assert recovered["slots"] == waiting["slots"]
+    assert client.get("/api/tasks/" + task_id).json()["event_sequence"] == before + 1
 
 
 def test_started_batch_finishes_after_lost_delivery_without_a_browser(batch):

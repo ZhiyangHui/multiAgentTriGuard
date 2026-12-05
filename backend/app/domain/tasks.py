@@ -2,6 +2,13 @@
 from enum import StrEnum
 
 
+class QueueDelivery(StrEnum):
+    """Describe a broker offer without treating it as proof that a worker started."""
+
+    UNCONFIRMED = "unconfirmed"
+    CONFIRMED = "confirmed"
+
+
 class Status(StrEnum):
     """Define the task lifecycle states shared by persistence and interfaces."""
 

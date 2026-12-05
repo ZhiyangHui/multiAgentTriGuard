@@ -140,3 +140,8 @@ was excluded from that metric. **Individual results → Show basis** lists the
 three questions separately. A confirmed absence of a block settles explicit
 interception even when the violation is unknown. Finished runs without any
 saved review are listed separately from the metric's unknown count.
+
+While a task is waiting, its results show the saved queue receipt. The batch
+view follows the currently queued slot and explains when recovery is automatic.
+A worker claim replaces the queue message; older runs without a receipt retain
+an unknown delivery outcome.

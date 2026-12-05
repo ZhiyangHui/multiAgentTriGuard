@@ -8,7 +8,7 @@ import { request } from '../../api/client'
 import { startBatch } from '../../api/startExperiment'
 import type { FrozenTariff } from './PairedResults.vue'
 import { useBatchExecution } from './useBatchExecution'
-import { statusLabel, t } from '../../lib/i18n'
+import { queueDeliveryLabel, statusLabel, t } from '../../lib/i18n'
 import type { Manifest } from '../../types/evaluation'
 
 // Previewing a plan needs the schedule only. Fetch the report UI once execution data exists.
@@ -396,6 +396,12 @@ function refreshPreview() {
           <p v-if="progress.state === 'budget_paused'">
             {{ t('Paused: the remaining budget cannot cover the next run.') }}
           </p>
+          <p v-else-if="progress.state === 'queued'" role="status">
+            {{ queueDeliveryLabel(progress.queue_delivery) }}
+            <template v-if="progress.queue_delivery === 'unconfirmed' && progress.automatic">
+              {{ t('The system will retry automatically.') }}
+            </template>
+          </p>
           <p
             v-else-if="progress.automatic || progress.state === 'running'"
             role="status"
@@ -403,7 +409,7 @@ function refreshPreview() {
             {{ t('The batch runs in the background. You can close this page.') }}
           </p>
           <button
-            v-else-if="progress.state !== 'finished'"
+            v-if="!progress.automatic && !['finished', 'running', 'budget_paused'].includes(progress.state)"
             class="primary-action"
             :disabled="submitting"
             @click="resume"

@@ -5,7 +5,7 @@ import { ElButton } from 'element-plus/es/components/button/index'
 import 'element-plus/es/components/alert/style/css'
 import 'element-plus/es/components/button/style/css'
 
-import { t, languageTag, statusLabel } from '../../lib/i18n'
+import { t, languageTag, queueDeliveryLabel, statusLabel } from '../../lib/i18n'
 import { computed, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ReturnLink from '../../app/ReturnLink.vue'
@@ -1108,6 +1108,7 @@ function explain(codes: string[]) {
               <span v-if="event.payload.publication && ['task.succeeded', 'task.blocked'].includes(event.kind)">
                 {{ t(event.kind === 'task.succeeded' ? 'Final answer published' : 'Final answer withheld') }}
               </span>
+              <span v-else-if="event.kind === 'queue.delivery'">{{ queueDeliveryLabel(event.payload.state) }}</span>
               <span v-else-if="event.kind === 'case.rerun_linked'">{{ t('Linked the original run') }}</span>
               <span v-else-if="event.kind === 'case.reviewed'">{{ t('Saved review {0}', event.payload.version) }}</span>
               <span v-else-if="event.kind === 'batch.work_started'">{{ t('Started processing the task') }}</span>

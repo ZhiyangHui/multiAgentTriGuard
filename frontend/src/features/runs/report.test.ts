@@ -23,6 +23,19 @@ beforeEach(() => {
 })
 
 describe('experiment conclusions', () => {
+  it('explains a queued run using only its saved delivery evidence', () => {
+    const task = run('queued')
+    expect(summarizeRun(task).detail).toBe('No queue receipt recorded.')
+
+    task.queue_delivery = 'unconfirmed'
+    expect(summarizeRun(task).detail).toContain('has not confirmed receipt')
+    task.queue_delivery = 'confirmed'
+    expect(summarizeRun(task).detail).toBe('The queue accepted the task.')
+
+    task.status = 'cancelled'
+    expect(summarizeRun(task).title).toBe('Run cancelled')
+  })
+
   // The same partial journal is available to the result page and the execution record.
   it.each([
     ['L1', 'message_check', true],
