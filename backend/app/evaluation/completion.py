@@ -156,6 +156,9 @@ def assess_completion(task, settings, language):
     config = (result.get("monitoring") or {}).get("effective_config") or {}
     model = config.get("model") or result.get("requested_model") or settings.model_name
     route = resolve_model(settings, model)
+    # Reviews may be claimed by another worker after an endpoint change or restart.
+    if route.provider == "relay" and config.get("relay_endpoint_sha256") != route.relay_fingerprint:
+        raise ProviderError("profile_settings_changed")
 
     reviewer = ChatCompletionProvider(
         settings.model_copy(update={"model_name": route.model})

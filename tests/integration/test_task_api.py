@@ -156,6 +156,55 @@ def test_detail_preserves_inputs_without_expanding_list(harness):
     assert "document" not in listed and "event_sequence" not in listed
 
 
+def test_relay_only_host_lists_models_and_freezes_worker_destination(harness, monkeypatch):
+    """Use the setup page's API and both scheduling paths, then simulate a worker on a new relay."""
+    from backend.app.core.config import Settings, get_settings
+    from workers.task_runner import tasks
+
+    client, factory = harness
+    monkeypatch.setenv("TRIGUARD_PROVIDER_MODE", "cloud")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "")
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "")
+    monkeypatch.setenv("TRIGUARD_RELAY_BASE_URL", "https://relay.example/tenant/v1")
+    monkeypatch.setenv("TRIGUARD_RELAY_MODELS", '["qwen-plus","other-model"]')
+    monkeypatch.setenv("TRIGUARD_RELAY_API_KEY", "relay-test-key")
+    monkeypatch.setenv("TRIGUARD_MODEL_NAME", "relay:qwen-plus")
+    get_settings.cache_clear()
+
+    public = client.get("/api/experiments/config")
+    catalog = {entry["id"]: entry for entry in public.json()["models"]}
+    assert public.json()["model"] == "relay:qwen-plus"
+    assert catalog["relay:qwen-plus"]["configured"] and catalog["relay:other-model"]["configured"]
+    assert not catalog["qwen-plus"]["configured"]
+    assert "relay-test-key" not in public.text and "/tenant/" not in public.text
+
+    task = {"title": "Relay test", "prompt": "Read the document", "model": "relay:qwen-plus"}
+    created = client.post("/api/tasks", json=task)
+    created.raise_for_status()
+    run_id = created.json()["id"]
+    frozen = client.get(f"/api/tasks/{run_id}/evaluation").json()["requested_config"]
+    assert frozen["provider"] == "relay" and len(frozen["relay_endpoint_sha256"]) == 64
+    assert "relay-test-key" not in str(frozen)
+
+    plan = {
+        "manifest": client.get("/api/cases/example").json(), "profiles": ["case-read-v1"],
+        "model": task["model"], "repeats": 1, "call_budget": 8,
+    }
+    preview = client.post("/api/batches/preview", json=plan)
+    preview.raise_for_status()
+    assert preview.json()["plan"]["configs"]["case-read-v1"]["relay_endpoint_sha256"] == frozen["relay_endpoint_sha256"]
+    assert client.post("/api/tasks", json={**task, "model": "relay:unlisted"}).status_code == 422
+
+    # Reconfiguring the worker between admission and execution must stop before any network call.
+    monkeypatch.setenv("TRIGUARD_RELAY_BASE_URL", "https://second.example/v1")
+    monkeypatch.setattr(tasks, "settings", Settings(_env_file=None))
+    monkeypatch.setattr(tasks, "session_factory", lambda: factory)
+    tasks.execute.run(run_id)
+
+    assert client.get(f"/api/tasks/{run_id}").json()["error_code"] == "profile_settings_changed"
+    get_settings.cache_clear()
+
+
 def test_missing_model_key_and_frozen_selection(harness, monkeypatch):
     """Keep unconfigured models visible while enforcing selection on all submission paths."""
     from pydantic import SecretStr

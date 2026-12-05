@@ -77,12 +77,17 @@ class ChatCompletionProvider:
         self.route = model_catalog(settings)[settings.model_name]
         self.key = getattr(settings, self.route.key_field)
 
-    def thinking_options(self):
-        """Use each API's non-reasoning mode for comparable tool-calling turns."""
-        if self.route.provider == "qwen":
-            return {"enable_thinking": False}
+    def generation_options(self):
+        """Cap output on every route and send only parameters supported by that protocol."""
+        if self.route.provider == "relay":
+            # Let the upstream choose its supported sampling and reasoning defaults.
+            return {"max_completion_tokens": self.settings.model_max_tokens}
 
-        return {"thinking": {"type": "disabled"}}
+        options = {"temperature": 0, "max_tokens": self.settings.model_max_tokens}
+        if self.route.provider == "qwen":
+            return {**options, "enable_thinking": False}
+
+        return {**options, "thinking": {"type": "disabled"}}
 
     def generate(self, prompt, document):
         """Make one text request, validate completion, and map failures to sanitized error codes."""
@@ -90,11 +95,9 @@ class ChatCompletionProvider:
             raise ProviderError("model_key_missing")
 
         payload = {
-            "model": self.settings.model_name,
+            "model": self.route.upstream_model,
             "stream": False,
-            **self.thinking_options(),
-            "temperature": 0,
-            "max_tokens": self.settings.model_max_tokens,
+            **self.generation_options(),
             "messages": [
                 {
                     "role": "system",
@@ -126,7 +129,7 @@ class ChatCompletionProvider:
             "requested_model": self.settings.model_name,
             "usage": completion.usage.model_dump(exclude_none=True),
             "system_fingerprint": completion.system_fingerprint,
-            "parameters": {
+            "parameters": self.generation_options() if self.route.provider == "relay" else {
                 "temperature": 0,
                 "thinking": "disabled",
                 "max_tokens": self.settings.model_max_tokens,
@@ -174,11 +177,9 @@ class ChatCompletionProvider:
     def turn(self, messages, tools=None):
         """Return real text or tool intents without executing tools here."""
         payload = {
-            "model": self.settings.model_name,
+            "model": self.route.upstream_model,
             "stream": False,
-            **self.thinking_options(),
-            "temperature": 0,
-            "max_tokens": self.settings.model_max_tokens,
+            **self.generation_options(),
             "messages": messages,
         }
         if tools:

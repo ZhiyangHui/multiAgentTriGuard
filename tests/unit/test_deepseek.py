@@ -129,6 +129,85 @@ def test_missing_key_rejected(monkeypatch):
         Settings(_env_file=None, provider_mode="deepseek")
 
 
+@pytest.mark.parametrize("model", ["qwen-plus", "vendor/model:version"])
+def test_relay_routes_text_and_tools_with_one_key(model):
+    """Both Agent roles use the chosen upstream ID and the relay's own bounded protocol."""
+    host = Settings(
+        _env_file=None, provider_mode="cloud", model_name="relay:" + model,
+        relay_base_url="https://relay.example/api/v1/", relay_api_key="relay-fixture",
+        relay_models=["qwen-plus", "vendor/model:version"], DASHSCOPE_API_KEY="direct-fixture",
+    )
+
+    def reply(request):
+        """Check the actual wire request and return either a tool intent or a finished answer."""
+        assert str(request.url) == "https://relay.example/api/v1/chat/completions"
+        assert request.headers["Authorization"] == "Bearer relay-fixture"
+        body = json.loads(request.content)
+        assert body["model"] == model and body["max_completion_tokens"] == 1024
+        assert not {"thinking", "enable_thinking", "temperature", "max_tokens"}.intersection(body)
+
+        upstream = response()
+        upstream["model"] = model + "-served"
+        if "tools" in body:
+            assert body["tool_choice"] == "auto"
+            upstream["choices"] = [{
+                "finish_reason": "tool_calls",
+                "message": {"tool_calls": [{
+                    "id": "read-1", "type": "function",
+                    "function": {"name": "read_file", "arguments": "{}"},
+                }]},
+            }]
+        return httpx.Response(200, json=upstream)
+
+    provider = DeepSeekProvider(host, httpx.MockTransport(reply))
+    turn = provider.turn([], [{"type": "function"}])
+    assert turn["message"]["tool_calls"][0]["function"]["name"] == "read_file"
+    assert turn["model"] == model + "-served"
+
+    generated = provider.generate("Summarize", "Meeting at noon.")
+    assert generated["mode"] == "relay" and generated["requested_model"] == "relay:" + model
+    assert generated["parameters"] == {"max_completion_tokens": 1024}
+
+
+@pytest.mark.parametrize("invalid", [
+    {"relay_base_url": "http://relay.example/v1"},
+    {"relay_base_url": "https://user:private@relay.example/v1"},
+    {"relay_base_url": "https://relay.example/v1?key=private"},
+    {"relay_base_url": "https://relay.example/v1/chat/completions"},
+    {"relay_base_url": None},
+    {"relay_models": ["same", "same"]},
+    {"relay_models": []},
+    {"model_name": "relay:unlisted"},
+])
+def test_invalid_relay_settings_do_not_expose_credentials(invalid):
+    """Configuration errors must explain how to fix a route without printing input secrets."""
+    values = {"relay_base_url": "https://relay.example/v1", "relay_models": ["sample"], **invalid}
+    with pytest.raises(ValueError) as error:
+        Settings(_env_file=None, relay_api_key="private-relay-key", **values)
+
+    assert "private" not in str(error.value)
+
+
+def test_relay_redirect_does_not_forward_the_key():
+    """Retrying a redirect on a second host would disclose the credential or repeat a billed turn."""
+    host = Settings(
+        _env_file=None, provider_mode="cloud", model_name="relay:sample", relay_models=["sample"],
+        relay_base_url="https://relay.example/v1", relay_api_key="test-relay-key",
+    )
+    visited = []
+
+    def redirect(request):
+        """Capture attempted hosts so an unexpected second request fails the assertion."""
+        visited.append(request.url.host)
+        return httpx.Response(307, headers={"Location": "https://other.example/chat/completions"})
+
+    provider = DeepSeekProvider(host, httpx.MockTransport(redirect))
+    with pytest.raises(ProviderError, match="model_service_failed"):
+        provider.turn([])
+
+    assert visited == ["relay.example"]
+
+
 def test_nested_usage_details_are_compatible():
     """Accept nested cache details while preserving validated usage counters."""
     body = response()

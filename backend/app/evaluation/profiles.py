@@ -48,6 +48,8 @@ def requested_config(
         # Keep implicit defaults distinguishable for compatibility with queued legacy runs.
         **({"selected_model": model} if model is not None else {}),
         **({"provider": route.provider} if route.provider != "deepseek" else {}),
+        # A queued run must not switch to a different relay after the operator edits .env.
+        **({"relay_endpoint_sha256": route.relay_fingerprint} if route.provider == "relay" else {}),
         "max_tokens": settings.model_max_tokens,
         "model_timeout": settings.model_timeout,
         "model_calls": MODEL_CALL_LIMIT,

@@ -1,5 +1,8 @@
 # Bind public model choices to host-owned destinations and separate credentials.
+import hashlib
 from dataclasses import dataclass
+
+from backend.app.core.config import RELAY_PREFIX
 
 
 @dataclass(frozen=True)
@@ -12,6 +15,16 @@ class ModelOption:
     endpoint: str
     key_variable: str
     key_field: str
+
+    @property
+    def upstream_model(self):
+        """Strip the local route prefix only when addressing a relay."""
+        return self.model.removeprefix(RELAY_PREFIX) if self.provider == "relay" else self.model
+
+    @property
+    def relay_fingerprint(self):
+        """Pin the destination in experiment records without exporting a host's private URL."""
+        return hashlib.sha256(self.endpoint.encode()).hexdigest() if self.provider == "relay" else None
 
     def configured(self, settings):
         """Check local configuration without contacting the provider or inspecting account access."""
@@ -57,7 +70,17 @@ def model_catalog(settings):
         ),
     ]
     catalog = {option.model: option for option in options}
-    if settings.model_name not in catalog:
+    # Separate route IDs let a direct and relayed copy of the same model coexist.
+    for name in settings.relay_models:
+        route_id = RELAY_PREFIX + name
+        base = settings.relay_base_url
+        catalog[route_id] = ModelOption(
+            route_id, "relay", f"{name} · {base.host}",
+            str(base).rstrip("/") + "/chat/completions",
+            "TRIGUARD_RELAY_API_KEY", "relay_api_key",
+        )
+
+    if settings.model_name not in catalog and not settings.model_name.startswith(RELAY_PREFIX):
         name = settings.model_name
         catalog[name] = ModelOption(
             name, "deepseek", name, deepseek, "DEEPSEEK_API_KEY", "deepseek_api_key"

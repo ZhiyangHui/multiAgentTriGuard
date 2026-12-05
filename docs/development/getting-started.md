@@ -44,7 +44,9 @@ test -f .env || cp .env.example .env
 ```
 
 Set the database password and matching connection string in .env.
-Set TRIGUARD_PROVIDER_MODE=deepseek and provide DEEPSEEK_API_KEY to run experiments.
+For direct DeepSeek access, set TRIGUARD_PROVIDER_MODE=deepseek and provide DEEPSEEK_API_KEY.
+For one relay key shared across multiple models, set TRIGUARD_PROVIDER_MODE=cloud and fill
+in the relay block from .env.example. [Relay configuration](../../backend/app/providers/README.md#one-key-for-several-models-through-a-relay)
 Percent-encode special characters in the password portion of the database URL.
 
 ```bash
