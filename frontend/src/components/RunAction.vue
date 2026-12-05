@@ -51,6 +51,7 @@ const hint = computed(() => {
 
     <span
       v-if="hint"
+      class="run-hint"
       :id="hintId"
       role="status"
     >

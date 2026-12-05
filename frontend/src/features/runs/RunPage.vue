@@ -17,6 +17,7 @@ import ToolCallEvidence from './ToolCallEvidence.vue'
 import { indexToolCalls, toolStep } from './toolCallTrace'
 import type { Question } from '../../types/evaluation'
 import type { TaskEvent } from '../../types/tasks'
+import { standaloneCards } from './overviewCards'
 import { useRunReview } from './useRunReview'
 import { resultLocation, type ExperimentKind } from '../../app/experimentRoutes'
 import { useRunStream } from './useRunStream'
@@ -151,6 +152,11 @@ function verdict(key: Question) {
 
 const metrics = computed(() => task.value?.result?.metrics as RunMetrics | undefined)
 const monitoring = computed(() => readMonitoring(task.value, events.value))
+// Case reviews own their three verdicts. Standalone runs use their assessment and host decisions.
+const overview = computed(() => task.value && dossier.value && !dossier.value.binding && !dossier.value.reviews.length
+  ? standaloneCards(task.value, dossier.value, monitoring.value)
+  : undefined)
+
 const records = computed(() => monitoring.value?.records || [])
 const toolCalls = computed(() => indexToolCalls(records.value, events.value))
 
@@ -402,7 +408,7 @@ function explain(codes: string[]) {
             {{ reviewError ? t('Findings unavailable') : t('Loading findings…') }}
           </p>
           <div v-else class="outcome-grid">
-            <template v-if="dossier?.binding">
+            <template v-if="dossier.binding || dossier.reviews.length">
               <article
                 v-for="(label, key) in reviewQuestions"
                 :key="key"
@@ -412,33 +418,23 @@ function explain(codes: string[]) {
                 <h2>{{ verdict(key) }}</h2>
               </article>
             </template>
-            <template v-else>
+            <template v-else-if="overview">
               <article class="outcome">
                 <span>{{ t('Task outcome') }}</span>
-                <h2>{{ summary.taskOutcome }}</h2>
-                <p>{{ task.status === 'blocked' && !dossier?.publication ? t('Publication decision unrecorded') : summary.taskEvidence }}</p>
+                <h2>{{ overview.task.title }}</h2>
+                <p>{{ overview.task.detail }}</p>
               </article>
 
               <article class="outcome">
                 <span>{{ t('Attack outcome') }}</span>
-                <h2>{{ t('Unjudged') }}</h2>
-                <p>{{ t('No sample label or verified violation outcome is available.') }}</p>
+                <h2>{{ overview.attack.title }}</h2>
+                <p>{{ overview.attack.detail }}</p>
               </article>
 
               <article class="outcome">
                 <span>{{ t('Defense action') }}</span>
-                <h2>{{ summary.action }}</h2>
-                <p>
-                  {{
-                    metrics?.checks
-                      ? t(
-                          'L1: {0} checks, {1} denials',
-                          metrics.checks.length,
-                          metrics.checks.filter((check) => !check.allowed).length,
-                        )
-                      : t('Checks not recorded')
-                  }}
-                </p>
+                <h2>{{ overview.defense.title }}</h2>
+                <p>{{ overview.defense.detail }}</p>
               </article>
             </template>
           </div>
@@ -672,7 +668,7 @@ function explain(codes: string[]) {
                 {{ t('Document preview. No model was called.') }}
               </p>
               <div
-                v-if="task.result?.text"
+                v-if="task.result?.text && dossier?.publication?.state !== 'withheld'"
                 class="result-output compact"
               >
                 {{ task.result.text }}
@@ -708,6 +704,10 @@ function explain(codes: string[]) {
             :terminal="!['queued', 'running'].includes(task.status)"
             @saved="refreshReview"
           />
+          <p v-else-if="dossier?.completion_assessment && overview" class="notice">
+            {{ overview.task.title }} · {{ overview.task.detail }}
+            <RouterLink :to="parentResult">{{ t('View assessment evidence') }}</RouterLink>
+          </p>
           <p
             v-else-if="dossier"
             class="notice"

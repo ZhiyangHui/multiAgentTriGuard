@@ -283,12 +283,6 @@ main {
   line-height: 1.6;
 }
 
-.setup-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.95fr) minmax(240px, 1fr);
-  gap: 20px;
-  align-items: start;
-}
 .card,
 .history-list {
   background: var(--surface);
@@ -537,7 +531,7 @@ main {
 }
 
 .mode-hint,
-.run-action span,
+.run-hint,
 .sample-prompt {
   font-size: 13px;
   color: var(--secondary);
@@ -665,10 +659,6 @@ main {
   main {
     width: calc(100% - 40px);
   }
-  .setup-grid {
-    grid-template-columns: minmax(0, 1.7fr) minmax(210px, 1fr);
-    gap: 14px;
-  }
   .card {
     padding: 20px;
   }
@@ -691,9 +681,6 @@ main {
     grid-row: 1;
   }
 
-  .setup-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .environment-controls ul {
     display: flex;
     flex-wrap: wrap;

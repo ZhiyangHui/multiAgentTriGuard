@@ -1,8 +1,9 @@
 <!-- Preview all cases and dispatch only the selected version after server validation. -->
 <script setup lang="ts">
 import { resultLocation } from '../../app/experimentRoutes'
-import { t } from '../../lib/i18n'
-import { computed, defineAsyncComponent, ref } from 'vue'
+import { locale, t } from '../../lib/i18n'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { exampleManifestInCurrentLanguage } from './setupExamples'
 import { parseManifestFile } from './parseManifestFile'
 import { previewCaseInput, type ExampleControls } from './previewCaseInput'
 import CaseComposer from './CaseComposer.vue'
@@ -30,6 +31,7 @@ const emit = defineEmits<{ submitting: [busy: boolean]; exampleLoaded: [loaded: 
 const router = useRouter()
 const startTask = createTaskLauncher('/cases/runs')
 const manifest = ref<Manifest>()
+const usingBuiltInCases = ref(false)
 const example = ref<ExampleControls | null>(null)
 // A new import always starts with the current host image until the user opts in.
 const canRequireOriginalImage = ref(false)
@@ -54,6 +56,7 @@ let draftId = ''
 function clearPreview() {
   generation++
   manifest.value = undefined
+  usingBuiltInCases.value = false
   example.value = null
   canRequireOriginalImage.value = false
   requireOriginalImage.value = false
@@ -66,7 +69,7 @@ function clearPreview() {
 }
 
 // All three entry points pass through the same version and checksum checks before execution.
-async function validateSource(read: () => Promise<unknown>) {
+async function validateSource(read: () => Promise<unknown>, preferredCase?: string) {
   const token = ++generation
   checking.value = true
 
@@ -77,12 +80,15 @@ async function validateSource(read: () => Promise<unknown>) {
       manifest.value = verified.manifest
       example.value = verified.example
       canRequireOriginalImage.value = verified.canRequireOriginalImage
-      selected.value = verified.example?.case_id ?? verified.manifest.cases[0].case_id
+      const previous = verified.manifest.cases.find(item => item.case_id === preferredCase)
+      selected.value = verified.example?.case_id ?? previous?.case_id ?? verified.manifest.cases[0].case_id
       emit('exampleLoaded', !!verified.example)
     }
   } catch (err) {
     if (token !== generation) return
 
+    // A failed language change must never leave the previous revision available to launch.
+    manifest.value = undefined
     if (err instanceof FieldValidationError) {
       issues.value = err.issues
     } else if (err instanceof SyntaxError) {
@@ -99,10 +105,23 @@ async function validateSource(read: () => Promise<unknown>) {
 
 // Preview the shipped normal and risk pair without a local download or a model request.
 function useExample() {
+  const preferredCase = selected.value
   writing.value = false
-  clearPreview()
-  return validateSource(() => request<Manifest>('/cases/example'))
+  if (!usingBuiltInCases.value) clearPreview()
+  usingBuiltInCases.value = true
+  error.value = ''
+  issues.value = []
+
+  return validateSource(async () => {
+    const original = await request<Manifest>('/cases/example')
+    return exampleManifestInCurrentLanguage(original)
+  }, preferredCase)
 }
+
+// Revalidate the localized revision before enabling a run. File imports keep their frozen text.
+watch(locale, () => {
+  if (usingBuiltInCases.value) void useExample()
+})
 
 // Preserve the user's draft when switching back to the file importer.
 function toggleEditor() {
@@ -153,7 +172,7 @@ function inspect(files: File[]) {
 
 // Submit the case snapshot and start request together so closing the tab cannot strand it.
 async function execute() {
-  if (busy.value || !active.value || runUnavailable.value) {
+  if (busy.value || checking.value || !active.value || runUnavailable.value) {
     return
   }
 
@@ -257,7 +276,7 @@ async function execute() {
         {{ t('Choose a case') }}
         <select
           v-model="selected"
-          :disabled="busy"
+          :disabled="busy || checking"
         >
           <option
             v-for="item in manifest.cases"
@@ -343,7 +362,7 @@ async function execute() {
       @run="execute"
     />
 
-    <details v-if="manifest && !example && !unavailable && profiles.length">
+    <details v-if="manifest && !example && !unavailable && profiles.length" :inert="checking">
       <summary>{{ t('Plan a batch') }}</summary>
       <BatchPlanner
         :manifest="manifest"

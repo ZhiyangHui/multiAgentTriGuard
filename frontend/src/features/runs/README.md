@@ -16,6 +16,10 @@ For an unreviewed run, the execution record can still identify a host denial
 saved before cancellation. Runtime containment and startup probes are excluded
 from this protection finding.
 
+Standalone runs keep the three overview cards. Task completion comes from the saved assessment.
+The attack card counts message checks that flagged risk; the defense card uses recorded host decisions.
+Detector failures and missing evidence cannot establish a negative result.
+
 The execution record opens on layer evidence. The overview also exposes the three saved findings. When a blocked
 run has an L1 denial with a recorded match, the overview quotes that passage
 and links to the layer evidence. Review editing stays collapsed while reading.

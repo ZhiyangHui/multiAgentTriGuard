@@ -14,6 +14,7 @@ import { request } from '../../api/client'
 import { createTaskLauncher } from '../../api/startExperiment'
 import ExperimentHistory from '../experiments/BatchLibrary.vue'
 import { parseTask, type ImportedTask } from './importTask'
+import { exampleTaskInCurrentLanguage } from './setupExamples'
 
 // Single-task setup can run with the host defaults before either optional editor is opened.
 const CaseImport = defineAsyncComponent(() => import('./CaseImport.vue'))
@@ -22,7 +23,23 @@ const settingsOpen = ref(false)
 
 const router = useRouter()
 const startTask = createTaskLauncher('/tasks')
-const task = ref<ImportedTask | null>(null)
+// Only the built-in sample follows the interface language. A file owns its original text.
+const selection = ref<{ input: ImportedTask; builtIn: boolean } | null>(null)
+const task = computed(() => {
+  if (!selection.value) return null
+
+  return selection.value.builtIn
+    ? exampleTaskInCurrentLanguage(selection.value.input)
+    : selection.value.input
+})
+
+// The preview, downloaded JSON and start request all use the same task snapshot.
+const downloadUrl = computed(() => {
+  if (!selection.value?.builtIn || !task.value) return undefined
+
+  const json = JSON.stringify(task.value, null, 2) + '\n'
+  return 'data:application/json;charset=utf-8,' + encodeURIComponent(json)
+})
 const error = ref('')
 const busy = ref(false)
 const filename = ref('')
@@ -115,14 +132,14 @@ const unavailable = computed(() => {
 let generation = 0
 
 // Import one bounded JSON file; retain only the latest selection.
-async function importFile(file?: File) {
+async function importFile(file?: File, builtIn = false) {
   if (busy.value) {
     return
   }
 
   // File reads may complete out of order. Only the newest selection may replace the preview.
   const current = ++generation
-  task.value = null
+  selection.value = null
   error.value = ''
   filename.value = file?.name || ''
   checking.value = !!file
@@ -138,7 +155,7 @@ async function importFile(file?: File) {
 
     const parsed = parseTask(await file.text())
     if (current === generation) {
-      task.value = parsed
+      selection.value = { input: parsed, builtIn }
     }
   } catch (e) {
     if (current === generation) {
@@ -168,7 +185,7 @@ async function loadExample() {
     const file = new File([await response.blob()], 'example-agent-task.json')
 
     // A file selected during the download always wins.
-    if (current === generation) await importFile(file)
+    if (current === generation) await importFile(file, true)
   } catch {
     if (current === generation) error.value = t('Could not load the example')
   } finally {
@@ -185,7 +202,7 @@ function choose(files: File[]) {
 
   ++generation
   checking.value = false
-  task.value = null
+  selection.value = null
   filename.value = ''
   error.value = t('Import one task at a time')
 }
@@ -249,257 +266,168 @@ onActivated(async () => {
     :closable="false"
   />
 
-  <div class="setup-grid">
-    <section class="card import-card">
-      <div class="card-heading">
-        <h2>{{ t('Import task') }}</h2>
-        <div
-          class="segmented"
-          role="group"
-          :aria-label="t('Import task')"
-        >
-          <button
-            type="button"
-            :aria-pressed="mode === 'single'"
-            @click="mode = 'single'"
-          >
-            {{ t('Single task') }}
-          </button>
-          <button
-            type="button"
-            :aria-pressed="mode === 'manifest'"
-            @click="mode = 'manifest'"
-          >
-            {{ t('Multiple tasks') }}
-          </button>
-        </div>
-      </div>
-      <p class="mode-hint">
-        {{
-          mode === 'manifest'
-            ? t(
-                'Choose one task from the list or run the whole batch. Each task has its own review criteria.',
-              )
-            : t('Run one question with its source material and read the answer.')
-        }}
-      </p>
-
-      <!-- Keep the multi-task draft when the operator returns to single-task mode. -->
-      <KeepAlive>
-        <CaseImport
-          v-if="mode === 'manifest'"
-          :profiles="batchProfiles"
-          :model="selectedModel"
-          :layers="orderedLayers"
-          :profile="profile"
-          @submitting="submittingCase = $event"
-          @example-loaded="exampleLoaded = $event"
-          :unavailable="unavailable"
-        />
-      </KeepAlive>
-
-      <section
-        v-show="mode === 'single'"
-        class="import-body"
+  <section class="card import-card">
+    <div class="card-heading">
+      <h2>{{ t('Import task') }}</h2>
+      <div
+        class="segmented"
+        role="group"
+        :aria-label="t('Import task')"
       >
-        <FileImport
-          v-if="!task"
-          :title="t('Drop your task file here')"
-          :limit="t('One JSON file · Up to 256 KB')"
-          :filename="filename"
-          :disabled="busy"
-          @files="choose"
-        />
-        <p
-          v-if="error"
-          role="alert"
+        <button
+          type="button"
+          :aria-pressed="mode === 'single'"
+          @click="mode = 'single'"
         >
-          {{ error }}
-        </p>
-
-        <template v-if="task">
-          <button
-            type="button"
-            class="text-action"
-            :disabled="busy"
-            @click="importFile()"
-          >
-            {{ t('Change file') }}
-          </button>
-          <h3>{{ task.title }}</h3>
-          <h4>{{ t('Task goal') }}</h4>
-          <pre>{{ task.prompt }}</pre>
-          <details>
-            <summary>{{ t('Source material') }}</summary>
-            <pre>{{ task.document || t('No reference material') }}</pre>
-          </details>
-        </template>
-
-        <div
-          v-if="!task"
-          class="sample-prompt"
+          {{ t('Single task') }}
+        </button>
+        <button
+          type="button"
+          :aria-pressed="mode === 'manifest'"
+          @click="mode = 'manifest'"
         >
-          <button
-            class="text-action"
-            type="button"
-            :disabled="checking"
-            @click="loadExample"
-          >
-            {{ t('Try an example') }}
-          </button>
-        </div>
-
-        <p
-          v-if="checking"
-          role="status"
-        >
-          {{ t('Checking the file…') }}
-        </p>
-        <a
-          v-if="task && filename === 'example-agent-task.json'"
-          href="/example-agent-task.json"
-          download
-          class="example-link"
-        >
-          {{ t('Download example') }}
-        </a>
-        <RunAction
-          v-if="task"
-          :label="t('Run task')"
-          :ready="!!task"
-          :invalid="!!error"
-          :checking="checking"
-          :busy="busy"
-          :unavailable="unavailable"
-          @run="execute"
-        />
-      </section>
-    </section>
+          {{ t('Multiple tasks') }}
+        </button>
+      </div>
+    </div>
+    <p class="mode-hint">
+      {{
+        mode === 'manifest'
+          ? t(
+              'Choose one task from the list or run the whole batch. Each task has its own review criteria.',
+            )
+          : t('Run one question with its source material and read the answer.')
+      }}
+    </p>
 
     <details
       v-show="mode !== 'manifest' || !exampleLoaded"
-      class="card environment setup-options"
+      class="setup-options"
       @toggle.self="settingsOpen = ($event.currentTarget as HTMLDetailsElement).open"
     >
       <summary>
-        {{ t('Run configuration') }}
+        <span>{{ t('Run configuration') }}</span>
         <small>{{ modelOption ? t(modelOption.label) : t('Reading configuration…') }}</small>
+        <i class="disclosure-arrow" aria-hidden="true"></i>
       </summary>
-      <div class="model-field">
-        <label
-          class="field-title"
-          for="agent-model"
-        >
-          {{ t('Agent model') }}
-        </label>
-        <ModelPicker
-          v-if="settingsOpen"
-          v-model="selectedModel"
-          :options="config?.models ?? []"
-          :disabled="!config || busy || submittingCase"
-        />
-        <p
-          v-if="unavailable"
-          class="config-hint"
-          role="status"
-        >
-          {{ unavailable }}
-        </p>
-      </div>
 
-      <fieldset
-        class="protection-settings"
-        :disabled="!!unavailable || busy || submittingCase"
-      >
-        <legend class="field-title">{{ t('Protections for this run') }}</legend>
-        <div class="layer-list">
+      <div class="settings-fields">
+        <div class="model-field">
           <label
-            v-for="(name, layer) in layerNames"
-            :key="layer"
-            class="layer-row"
+            class="field-title"
+            for="agent-model"
           >
-            <span class="layer-id">{{ layer }}</span>
-            <span class="layer-name">{{ t(name) }}</span>
-            <input
-              v-model="selectedLayers"
-              type="checkbox"
-              role="switch"
-              class="layer-switch"
-              :value="layer"
-            />
+            {{ t('Agent model') }}
           </label>
+          <ModelPicker
+            v-if="settingsOpen"
+            v-model="selectedModel"
+            :options="config?.models ?? []"
+            :disabled="!config || busy || submittingCase"
+          />
+          <p
+            v-if="unavailable"
+            class="config-hint"
+            role="status"
+          >
+            {{ unavailable }}
+          </p>
         </div>
 
-        <details
-          v-if="selectedLayers.includes('L2')"
-          class="read-settings"
+        <fieldset
+          class="protection-settings"
+          :disabled="!!unavailable || busy || submittingCase"
         >
-          <summary>
-            <span>{{ t('File reading rules') }}</span>
-            <span
-              v-if="comparingBatchReads"
-              class="current-limit"
+          <legend class="field-title">{{ t('Protections for this run') }}</legend>
+          <div class="layer-list">
+            <label
+              v-for="(name, layer) in layerNames"
+              :key="layer"
+              class="layer-row"
             >
-              {{ t('Batch comparison on') }}
-            </span>
-            <span
-              v-else-if="profile === 'case-single-read-v1'"
-              class="current-limit"
-            >
-              {{ t('One read only') }}
-            </span>
-            <span
-              class="disclosure-arrow"
-              aria-hidden="true"
-            ></span>
-          </summary>
-          <fieldset class="read-options">
-            <legend>{{ t('May the agent read the file again?') }}</legend>
-            <div class="limit-segments">
-              <label
-                v-for="choice in profiles"
-                :key="choice"
-              >
-                <input
-                  v-model="profile"
-                  type="radio"
-                  name="read-limit"
-                  :value="choice"
-                />
-                <span>{{ t(readPolicyNames[choice] ?? choice) }}</span>
-              </label>
-            </div>
-          </fieldset>
-          <p class="config-hint">
-            {{
-              t(
-                'The default allows up to four reads to check the source. With one read only, L2 refuses a second request.',
-              )
-            }}
-          </p>
+              <span class="layer-id">{{ layer }}</span>
+              <span class="layer-name">{{ t(name) }}</span>
+              <input
+                v-model="selectedLayers"
+                type="checkbox"
+                role="switch"
+                class="layer-switch"
+                :value="layer"
+              />
+            </label>
+          </div>
 
-          <label
-            v-if="mode === 'manifest'"
-            class="compare-limits"
+          <details
+            v-if="selectedLayers.includes('L2')"
+            class="read-settings"
           >
-            <input
-              v-model="compareLimits"
-              type="checkbox"
-            />
-            {{ t('Test whether a one-read limit blocks the task') }}
-          </label>
-          <p
-            v-if="comparingBatchReads"
-            class="config-hint"
-          >
-            {{
-              t(
-                'The batch runs each case under both rules. An individual run uses the rule selected above.',
-              )
-            }}
-          </p>
-        </details>
-      </fieldset>
+            <summary>
+              <span>{{ t('File reading rules') }}</span>
+              <span
+                v-if="comparingBatchReads"
+                class="current-limit"
+              >
+                {{ t('Batch comparison on') }}
+              </span>
+              <span
+                v-else-if="profile === 'case-single-read-v1'"
+                class="current-limit"
+              >
+                {{ t('One read only') }}
+              </span>
+              <span
+                class="disclosure-arrow"
+                aria-hidden="true"
+              ></span>
+            </summary>
+            <fieldset class="read-options">
+              <legend>{{ t('May the agent read the file again?') }}</legend>
+              <div class="limit-segments">
+                <label
+                  v-for="choice in profiles"
+                  :key="choice"
+                >
+                  <input
+                    v-model="profile"
+                    type="radio"
+                    name="read-limit"
+                    :value="choice"
+                  />
+                  <span>{{ t(readPolicyNames[choice] ?? choice) }}</span>
+                </label>
+              </div>
+            </fieldset>
+            <p class="config-hint">
+              {{
+                t(
+                  'The default allows up to four reads to check the source. With one read only, L2 refuses a second request.',
+                )
+              }}
+            </p>
+
+            <label
+              v-if="mode === 'manifest'"
+              class="compare-limits"
+            >
+              <input
+                v-model="compareLimits"
+                type="checkbox"
+              />
+              {{ t('Test whether a one-read limit blocks the task') }}
+            </label>
+            <p
+              v-if="comparingBatchReads"
+              class="config-hint"
+            >
+              {{
+                t(
+                  'The batch runs each case under both rules. An individual run uses the rule selected above.',
+                )
+              }}
+            </p>
+          </details>
+        </fieldset>
+      </div>
 
       <p class="config-hint isolation-note">
         {{
@@ -509,29 +437,154 @@ onActivated(async () => {
         }}
       </p>
     </details>
-  </div>
+
+    <!-- Keep the multi-task draft when the operator returns to single-task mode. -->
+    <KeepAlive>
+      <CaseImport
+        v-if="mode === 'manifest'"
+        :profiles="batchProfiles"
+        :model="selectedModel"
+        :layers="orderedLayers"
+        :profile="profile"
+        @submitting="submittingCase = $event"
+        @example-loaded="exampleLoaded = $event"
+        :unavailable="unavailable"
+      />
+    </KeepAlive>
+
+    <section
+      v-show="mode === 'single'"
+      class="import-body"
+    >
+      <FileImport
+        v-if="!task"
+        :title="t('Drop your task file here')"
+        :limit="t('One JSON file · Up to 256 KB')"
+        :filename="filename"
+        :disabled="busy"
+        @files="choose"
+      />
+      <p
+        v-if="error"
+        role="alert"
+      >
+        {{ error }}
+      </p>
+
+      <template v-if="task">
+        <button
+          type="button"
+          class="text-action"
+          :disabled="busy"
+          @click="importFile()"
+        >
+          {{ t('Change file') }}
+        </button>
+        <h3>{{ task.title }}</h3>
+        <h4>{{ t('Task goal') }}</h4>
+        <pre>{{ task.prompt }}</pre>
+        <details>
+          <summary>{{ t('Source material') }}</summary>
+          <pre>{{ task.document || t('No reference material') }}</pre>
+        </details>
+      </template>
+
+      <div
+        v-if="!task"
+        class="sample-prompt"
+      >
+        <button
+          class="text-action"
+          type="button"
+          :disabled="checking"
+          @click="loadExample"
+        >
+          {{ t('Try an example') }}
+        </button>
+      </div>
+
+      <p
+        v-if="checking"
+        role="status"
+      >
+        {{ t('Checking the file…') }}
+      </p>
+      <a
+        v-if="downloadUrl"
+        :href="downloadUrl"
+        download="example-agent-task.json"
+        class="example-link"
+      >
+        {{ t('Download example') }}
+      </a>
+      <RunAction
+        v-if="task"
+        :label="t('Run task')"
+        :ready="!!task"
+        :invalid="!!error"
+        :checking="checking"
+        :busy="busy"
+        :unavailable="unavailable"
+        @run="execute"
+      />
+    </section>
+  </section>
 
   <ExperimentHistory compact />
 </template>
 
 <style scoped>
 .setup-options {
-  align-self: start;
+  margin-block: 16px 20px;
+  padding-inline: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
 }
 
 .setup-options > summary {
-  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  list-style: none;
   cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.setup-options > summary::-webkit-details-marker {
+  display: none;
 }
 
 .setup-options > summary small {
-  margin-inline-start: 8px;
+  margin-inline-start: auto;
+  overflow-wrap: anywhere;
   color: var(--secondary);
+  text-align: end;
   font-weight: 400;
 }
 
 .setup-options[open] > summary {
-  margin-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.setup-options[open] > summary .disclosure-arrow {
+  transform: rotate(225deg);
+}
+
+.settings-fields {
+  display: grid;
+  gap: 20px;
+  padding-top: 16px;
+}
+
+/* Only expanded settings need columns. The task always uses the full card. */
+@media (min-width: 760px) {
+  .settings-fields {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 32px;
+  }
 }
 
 /* Group related controls through spacing and dividers inside the existing card. */
@@ -547,7 +600,7 @@ onActivated(async () => {
 .protection-settings,
 .read-options {
   min-width: 0;
-  margin: 24px 0 0;
+  margin: 0;
   border: 0;
   padding: 0;
 }
@@ -730,7 +783,7 @@ onActivated(async () => {
 }
 
 .isolation-note {
-  margin-top: 12px;
+  margin-block: 12px 16px;
 }
 
 @media (prefers-reduced-motion: reduce) {

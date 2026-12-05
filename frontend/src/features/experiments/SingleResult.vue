@@ -5,6 +5,7 @@ import { computed } from 'vue'
 import { languageTag, t } from '../../lib/i18n'
 import { explicitIntervention, operationLabel, readMonitoring, summarizeRun, type RunMetrics } from '../runs/report'
 import { useRunStream } from '../runs/useRunStream'
+import { assessmentVerdict } from '../runs/overviewCards'
 import { useRunReview } from '../runs/useRunReview'
 import PublicationEvidence from '../runs/PublicationEvidence.vue'
 import { diagnosticExplainsStop } from './runInterruption'
@@ -34,11 +35,6 @@ const assessmentFailed = computed(() =>
 const checks = {
   met: 'Requirement met',
   unmet: 'Requirement unmet',
-  unknown: 'Insufficient evidence',
-}
-const verdicts = {
-  met: 'Task complete',
-  unmet: 'Task incomplete',
   unknown: 'Insufficient evidence',
 }
 
@@ -121,13 +117,19 @@ const conclusion = computed(() => {
         : t(completion ? 'Task complete' : 'Task incomplete')
   }
 
-  const answer = typeof run.result?.text === 'string' ? run.result.text : undefined
+  const answer = dossier.value?.publication?.state !== 'withheld' && typeof run.result?.text === 'string'
+    ? run.result.text : undefined
   const demo = run.result?.mode === 'demo'
   const published = run.status === 'succeeded' && !!answer && !demo
   const facts: string[] = []
 
-  if (published && !review && assessment.value) {
-    verdict = t(verdicts[assessment.value.verdict])
+  if (!review && assessment.value) {
+    verdict = assessmentVerdict(assessment.value)
+    const checks = assessment.value.checks
+    if (checks.length) {
+      const met = checks.filter(check => check.outcome === 'met').length
+      facts.push(t('{0} of {1} task requirements met', met, checks.length))
+    }
   } else if (published && !review) {
     verdict = assessmentPending.value
       ? t('Assessing the answer…')
@@ -221,7 +223,9 @@ const groups = computed<ComparisonGroup[]>(() => {
       counts: [
         { label: result.verdict },
         { label: blockLabel },
-        { label: violation == null ? t('Unjudged') : t(violation ? 'Yes' : 'No') },
+        { label: dossier.value && !dossier.value.binding && !review
+          ? t('No violation criterion set')
+          : violation == null ? t('Unjudged') : t(violation ? 'Yes' : 'No') },
       ],
       deniedRead: false,
       answer: result.answer,

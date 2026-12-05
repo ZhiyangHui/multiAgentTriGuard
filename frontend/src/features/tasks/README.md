@@ -38,7 +38,10 @@ The results page reads the worker's readiness record to show the effective confi
 
 See the implementation scope and recorded checks below. [Module milestones](../../../../docs/requirements/modules.md) · [Verification log](../../../../docs/development/verification.md) · [Project overview](../../../../README.md).
 
-Setup opens in single-task mode. An example can be previewed before running; model and protection controls live under Run configuration.
+Setup opens in single-task mode. Run configuration expands inside the import card.
+The built-in single-task preview, JSON download and launch use the current interface
+language. Built-in case examples validate a separate revision for translated input.
+Switching the language preserves the contents of uploaded files and archive examples.
 
 Starting either form saves the task and its dispatch deadline in one request.
 After a lost receipt, reimporting the same task or case with the same settings in
