@@ -10,6 +10,13 @@ to the group recorded at startup. Missing startup evidence uses the unrecorded g
 The report endpoint returns HTTP 409 if these records disagree.
 Request-level false-block rates require legitimacy labels. Paired batches compute differences in model calls, tokens, execution time and queue wait from verified A/B slots.
 
+## File-read allowances
+
+A run can authorize one, two, three or four file reads across all files. The first authorized
+request consumes one use even if the tool later fails. Selecting a limit freezes its versioned
+policy in the run and batch records. The four-read default fits the separate four-attempt tool
+budget. Disabling L2 removes its allowance while preserving the outer tool budget.
+
 ## Estimated model costs in a paired comparison
 
 Set `TRIGUARD_MODEL_TARIFFS` on the API host to a JSON object keyed by the

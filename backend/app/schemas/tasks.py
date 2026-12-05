@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app.domain.tasks import QueueDelivery, Status
 from backend.app.evaluation.completion import Language
-from backend.app.evaluation.profiles import Layer, Profile
+from backend.app.evaluation.profiles import AgentModels, Layer, Profile
 from backend.app.schemas.model_usage import ModelUsage
 
 
@@ -25,6 +25,7 @@ class ExperimentTask(TaskCreate):
     """Accept experiment choices separately from the stored task input."""
 
     model: str | None = Field(default=None, min_length=1, max_length=128)
+    agent_models: AgentModels | None = None
     layers: list[Layer] | None = None
     assessment_language: Language = "English"
     profile: Profile = "case-read-v1"

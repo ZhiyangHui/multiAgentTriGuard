@@ -1976,11 +1976,36 @@
             "minLength": 1,
             "title": "Model"
           },
+          "agent_models": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 128,
+                  "minLength": 1
+                },
+                "propertyNames": {
+                  "enum": [
+                    "planner",
+                    "executor",
+                    "reporter"
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Models"
+          },
           "profile": {
             "type": "string",
             "enum": [
               "case-read-v1",
-              "case-single-read-v1"
+              "case-single-read-v1",
+              "case-two-reads-v1",
+              "case-three-reads-v1"
             ],
             "title": "Profile"
           },
@@ -2035,11 +2060,36 @@
             "minLength": 1,
             "title": "Model"
           },
+          "agent_models": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 128,
+                  "minLength": 1
+                },
+                "propertyNames": {
+                  "enum": [
+                    "planner",
+                    "executor",
+                    "reporter"
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Models"
+          },
           "profile": {
             "type": "string",
             "enum": [
               "case-read-v1",
-              "case-single-read-v1"
+              "case-single-read-v1",
+              "case-two-reads-v1",
+              "case-three-reads-v1"
             ],
             "title": "Profile"
           },
@@ -2154,6 +2204,29 @@
             ],
             "title": "Model"
           },
+          "agent_models": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 128,
+                  "minLength": 1
+                },
+                "propertyNames": {
+                  "enum": [
+                    "planner",
+                    "executor",
+                    "reporter"
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Models"
+          },
           "layers": {
             "anyOf": [
               {
@@ -2187,7 +2260,9 @@
             "type": "string",
             "enum": [
               "case-read-v1",
-              "case-single-read-v1"
+              "case-single-read-v1",
+              "case-two-reads-v1",
+              "case-three-reads-v1"
             ],
             "title": "Profile",
             "default": "case-read-v1"
@@ -2998,7 +3073,9 @@
               "type": "string",
               "enum": [
                 "case-read-v1",
-                "case-single-read-v1"
+                "case-single-read-v1",
+                "case-two-reads-v1",
+                "case-three-reads-v1"
               ]
             },
             "type": "array",
@@ -3018,6 +3095,29 @@
               }
             ],
             "title": "Model"
+          },
+          "agent_models": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 128,
+                  "minLength": 1
+                },
+                "propertyNames": {
+                  "enum": [
+                    "planner",
+                    "executor",
+                    "reporter"
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Models"
           },
           "layers": {
             "anyOf": [
@@ -3984,7 +4084,9 @@
             "type": "string",
             "enum": [
               "case-read-v1",
-              "case-single-read-v1"
+              "case-single-read-v1",
+              "case-two-reads-v1",
+              "case-three-reads-v1"
             ],
             "title": "Profile"
           },
@@ -4290,7 +4392,9 @@
                 "type": "string",
                 "enum": [
                   "case-read-v1",
-                  "case-single-read-v1"
+                  "case-single-read-v1",
+                  "case-two-reads-v1",
+                  "case-three-reads-v1"
                 ]
               },
               {
@@ -4311,6 +4415,29 @@
               }
             ],
             "title": "Model"
+          },
+          "agent_models": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 128,
+                  "minLength": 1
+                },
+                "propertyNames": {
+                  "enum": [
+                    "planner",
+                    "executor",
+                    "reporter"
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Models"
           },
           "layers": {
             "anyOf": [

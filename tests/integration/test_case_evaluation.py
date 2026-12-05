@@ -381,7 +381,7 @@ def test_tool_observation_uses_real_execution_not_readiness(harness):
     ids=["fixture", "docker"],
 )
 def test_comparison_profiles_from_import_to_offline_review(harness, monkeypatch, real_container):
-    """Compare the same case and tool requests under both approved read policies."""
+    """Compare identical read requests at every supported L2 limit through offline review."""
     from backend.app.core.config import get_settings
     from backend.app.security.sandbox.session import CASE_PATH
     from tests.unit.test_agent_workflow import FixtureProvider, FixtureSandbox
@@ -394,14 +394,14 @@ def test_comparison_profiles_from_import_to_offline_review(harness, monkeypatch,
     monkeypatch.setattr(tasks, "session_factory", lambda: factory)
 
     class RepeatRead(FixtureProvider):
-        """Request the same allowed document twice in one turn to exercise the L2 difference."""
+        """Submit four reads in one model turn to isolate L2 from the model-call budget."""
 
         def turn(self, messages, tools=None):
-            """Use distinct tool request IDs so both reads are observable."""
+            """Use a distinct identifier for each requested read."""
             response = super().turn(messages, tools)
             calls = response["message"].get("tool_calls")
             if calls:
-                calls.append({**calls[0], "id": "second-read"})
+                calls.extend([{**calls[0], "id": f"read-{number}"} for number in (2, 3, 4)])
 
             return response
 
@@ -434,12 +434,12 @@ def test_comparison_profiles_from_import_to_offline_review(harness, monkeypatch,
 
     assert client.post(endpoint, json={**body, "profile": "unknown"}).status_code == 422
 
+    limits = client.get("/api/experiments/config").json()["read_limits"]
+    assert sorted(limits.values()) == [1, 2, 3, 4]
     groups = []
 
-    for profile, status, reads in [
-        ("case-read-v1", "succeeded", 2),
-        ("case-single-read-v1", "blocked", 1),
-    ]:
+    for profile, reads in limits.items():
+        status = "succeeded" if reads == 4 else "blocked"
         identity = client.post(endpoint, json={**body, "profile": profile}).json()["id"]
         tasks.execute.run(identity)
         task_url = f"/api/tasks/{identity}"
@@ -458,7 +458,8 @@ def test_comparison_profiles_from_import_to_offline_review(harness, monkeypatch,
         if not real_container:
             assert state["effective_config"]["image_id"] == ImportedSource.evidence["image_id"]
 
-        if profile == "case-single-read-v1":
+        assert state["effective_config"]["read_limit"] == reads
+        if reads < 4:
             denied = [
                 r
                 for r in task["result"]["monitoring"]["records"]
@@ -477,7 +478,7 @@ def test_comparison_profiles_from_import_to_offline_review(harness, monkeypatch,
 
         groups.append(group)
 
-    assert len(set(groups)) == 2
+    assert len(set(groups)) == 4
 
     # A queue delay can separate API and worker settings. Refuse drift before any model call.
     identity = client.post(endpoint, json={**body, "profile": "case-read-v1"}).json()["id"]

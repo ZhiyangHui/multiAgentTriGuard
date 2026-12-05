@@ -37,12 +37,12 @@ def create(
 ):
     """Save task inputs and, when requested, take responsibility for dispatch."""
     try:
-        config = requested_config(get_settings(), data.profile, data.layers, data.model)
+        config = requested_config(get_settings(), data.profile, data.layers, data.model, data.agent_models)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
     repo = TaskRepository(db)
-    inputs = TaskCreate(**data.model_dump(exclude={"profile", "layers", "model", "assessment_language"}))
+    inputs = TaskCreate(**data.model_dump(exclude={"profile", "layers", "model", "agent_models", "assessment_language"}))
     task = repo.create(identity, inputs, assessment_language=data.assessment_language)
     repo.add_event(task, "run.configured", config)
 

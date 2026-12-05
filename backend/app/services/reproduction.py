@@ -91,6 +91,8 @@ def guide(report, metadata):
         lines.append(
             f"- {arm}: {config['model']}, layers {layers}, read limit {config['read_limit']}, profile {config['profile']}."
         )
+        for role, model in sorted(config.get("agent_models", {}).items()):
+            lines.append(f"  - {role}: {model}")
     lines.extend(
         [
             f"- Repetitions: {report.plan.repeats}. Batch model-call budget: {report.plan.call_budget}.",

@@ -1,5 +1,6 @@
 <!-- Preview a batch before launching its frozen schedule in the background. -->
 <script setup lang="ts">
+import { agentRoleLabels, type AgentModels } from '../../lib/agentModels'
 import { useReadingValue, vReading } from '../../app/readingHistory'
 import { computed, defineAsyncComponent, ref, watch, onBeforeUnmount, toRef } from 'vue'
 import { resultLocation, useRecordLink } from '../../app/experimentRoutes'
@@ -30,7 +31,7 @@ interface PlanView {
   plan: {
     configs: Record<
       string,
-      { model: string; read_limit: number | null; layers: Record<string, string> }
+      { model: string; agent_models?: AgentModels; read_limit: number | null; layers: Record<string, string> }
     >
     tariff?: FrozenTariff | null
     manifest_id: string
@@ -48,6 +49,7 @@ const props = withDefaults(
     profiles?: string[]
     layers?: string[]
     model?: string
+    agentModels?: AgentModels
     planId?: string
   }>(),
   { profiles: () => [] },
@@ -104,6 +106,7 @@ const input = computed(() => ({
   layers: props.layers,
   ...(paired.value ? { baseline_layers: [...baseline.value].sort() } : {}),
   model: props.model,
+  agent_models: props.agentModels,
   repeats: repeats.value,
   call_budget: budget.value,
 }))
@@ -338,7 +341,10 @@ function refreshPreview() {
         <h3>
           {{ previewResponse.plan.manifest_id }} · v{{ previewResponse.plan.manifest_version }}
         </h3>
-        <p>{{ t('Agent model') }} · {{ Object.values(previewResponse.plan.configs)[0]?.model }}</p>
+        <p>{{ t('Shared model') }} · {{ Object.values(previewResponse.plan.configs)[0]?.model }}</p>
+        <p v-for="(name, role) in Object.values(previewResponse.plan.configs)[0]?.agent_models" :key="role">
+          {{ t(agentRoleLabels[role]) }} · {{ name }}
+        </p>
         <p v-if="previewResponse.plan.tariff" class="muted">
           {{ t('Model pricing') }} · {{ previewResponse.plan.tariff.version }} ({{ previewResponse.plan.tariff.currency }})
         </p>

@@ -9,6 +9,8 @@ import { computed, defineAsyncComponent, onActivated, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import RunAction from '../../components/RunAction.vue'
 import FileImport from '../../components/FileImport.vue'
+import { agentRoleLabels, modelOverrides, type AgentModels, type AgentRole } from '../../lib/agentModels'
+import TaskPreview from './TaskPreview.vue'
 import type { ModelOption } from './ModelPicker.vue'
 import { request } from '../../api/client'
 import { createTaskLauncher } from '../../api/startExperiment'
@@ -50,18 +52,29 @@ interface ExperimentConfig {
   models: ModelOption[]
   model: string | null
   layers: string[]
+  read_limits?: Record<string, number>
   case_profiles?: string[]
 }
 
 const config = ref<ExperimentConfig | null>(null)
 const selectedModel = ref('')
+const customizeModels = ref(false)
+const roleChoices = ref<AgentModels>({})
+const activeRoles = computed<AgentRole[]>(() => mode.value === 'manifest'
+  ? ['executor', 'reporter', 'planner']
+  : ['executor', 'reporter'])
+
+// Switching back to the shared model excludes every override from the next start.
+const roleModels = computed(() => customizeModels.value
+  ? modelOverrides(roleChoices.value, selectedModel.value, activeRoles.value)
+  : undefined)
 const modelOption = computed(() =>
   config.value?.models.find((option) => option.id === selectedModel.value),
 )
 
 const mode = ref<'manifest' | 'single'>('single')
 // The selected-case policy is independent of the policies compared in a batch.
-const requestedProfile = ref('')
+const requestedReads = ref<number | string>()
 // Each new experiment starts with all three independent controls enabled.
 const selectedLayers = ref(['L1', 'L2', 'L3'])
 // Selecting the same switches in a different order must produce the same start request.
@@ -69,66 +82,117 @@ const orderedLayers = computed(() => [...selectedLayers.value].sort())
 const compareLimits = ref(false)
 const submittingCase = ref(false)
 const exampleLoaded = ref(false)
-const profiles = computed(() => config.value?.case_profiles ?? [])
-const profile = computed({
-  get: () =>
-    profiles.value.includes(requestedProfile.value)
-      ? requestedProfile.value
-      : (profiles.value[0] ?? ''),
-  set: (choice: string) => {
-    requestedProfile.value = choice
-  },
+const standardProfile = 'case-read-v1'
+const oneReadProfile = 'case-single-read-v1'
+const defaultReadCount = 4
+
+// Older hosts advertise the two original profiles by name. An explicit empty map means neither is available.
+const readLimits = computed<Record<string, number>>(() => {
+  const host = config.value
+  if (host?.read_limits) return host.read_limits
+
+  const limits: Record<string, number> = {}
+  if (host?.case_profiles?.includes(standardProfile)) limits[standardProfile] = defaultReadCount
+  if (host?.case_profiles?.includes(oneReadProfile)) limits[oneReadProfile] = 1
+  return limits
 })
 
-// A batch can compare the two L2 budgets while sharing the selected protection layers.
+// The editor has a usable range before connecting. Only an advertised profile may reach the launch request.
+const maxReads = computed(() => Math.max(0, ...Object.values(readLimits.value)) || defaultReadCount)
+
+// Leave an empty or fractional input visible so the operator can correct it before launching.
+const readCount = computed({
+  get: () => requestedReads.value ?? readLimits.value[standardProfile] ?? maxReads.value,
+  set: (value: number | string) => { requestedReads.value = value },
+})
+const selectedReadProfile = computed(() =>
+  Object.keys(readLimits.value).find(key => readLimits.value[key] === readCount.value),
+)
+const profile = computed(() => selectedLayers.value.includes('L2') ? selectedReadProfile.value : standardProfile)
+const readError = computed(() => {
+  if (!selectedLayers.value.includes('L2')) return ''
+
+  const count = readCount.value
+  if (typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > maxReads.value) {
+    return t('Enter a whole number from 1 to {0}.', maxReads.value)
+  }
+
+  if (Object.keys(readLimits.value).length && !selectedReadProfile.value) {
+    return t('This server supports these read counts: {0}.', Object.values(readLimits.value).sort((a, b) => a - b).join(', '))
+  }
+  return ''
+})
+
+// Keep a two-way comparison whatever limit is entered. Selecting one read compares it with the default.
+const comparisonProfile = computed(() => profile.value === oneReadProfile ? standardProfile : oneReadProfile)
 const comparingBatchReads = computed(
   () => mode.value === 'manifest' && selectedLayers.value.includes('L2') && compareLimits.value,
 )
-
 const batchProfiles = computed<string[]>((previous) => {
+  if (!profile.value) return []
   const choices = comparingBatchReads.value
-    ? profiles.value
-    : [selectedLayers.value.includes('L2') ? profile.value : 'case-read-v1']
+    ? [profile.value, comparisonProfile.value].sort((a, b) => readLimits.value[b] - readLimits.value[a])
+    : [profile.value]
 
-  // Refreshing capabilities after Back should only invalidate a batch preview if its policies changed.
+  // Refreshing host capabilities must not discard a preview of an unchanged experiment.
   return previous?.length === choices.length && previous.every((choice, index) => choice === choices[index])
     ? previous
     : choices
 })
 
-// Describe what the permission changes, retaining host labels for unfamiliar profiles.
-const readPolicyNames: Record<string, string> = {
-  'case-read-v1': 'Allow rereading (default)',
-  'case-single-read-v1': 'One read only',
-}
-
-// Translate only the layers reported by the host.
-const layerNames: Record<string, string> = {
-  L1: 'Communication checks',
-  L2: 'Tool authorization',
-  L3: 'Execution isolation',
-}
+// Keep the experiment IDs visible beside the action each independent switch controls.
+const protections = [
+  {
+    id: 'L1',
+    title: 'Check messages',
+    description: 'Checks documents and agent messages for instructions to ignore the task rules.',
+  },
+  {
+    id: 'L2',
+    title: 'Check file access',
+    description: 'Before a tool reads a file, check that the agent may read it and has reads left.',
+  },
+  {
+    id: 'L3',
+    title: 'Verify tool isolation',
+    description: 'Tools always run offline in a read-only environment. This switch tests those limits at startup.',
+  },
+] as const
 
 const setupError = ref('')
 const checking = ref(false)
+const loadingConfig = ref(false)
 let capabilityRead = 0
 
 // The server owns the execution mode; a valid file can still be previewed while it is unavailable.
 const unavailable = computed(() => {
   if (!config.value) {
     return setupError.value
-      ? t('Reconnect to the server and refresh to run.')
+      ? t('Connect to the server before starting the run.')
       : t('Reading configuration…')
+  }
+
+  for (const id of Object.values(roleModels.value ?? {})) {
+    const route = config.value.models.find(option => option.id === id)
+    if (!route?.configured) return t('The selected route is unavailable: {0}', id)
   }
 
   if (modelOption.value && !modelOption.value.configured) {
     return t('Set {0} on the server and restart to run this model.', modelOption.value.key_variable)
   }
 
-  return !modelOption.value || !profiles.value.length
-    ? t('Connect a cloud model on the server to run this experiment.')
-    : ''
+  if (!modelOption.value) return t('Connect a cloud model on the server to run this experiment.')
+
+  // A valid draft still needs a host policy, including the baseline used when L2 is off.
+  if (!Object.keys(readLimits.value).length
+    || (profile.value && readLimits.value[profile.value] === undefined)
+    || (comparingBatchReads.value && readLimits.value[comparisonProfile.value] === undefined)) {
+    return t('The server does not offer the selected reading policy.')
+  }
+  return ''
 })
+// An invalid read count blocks launching, but leaves the L2 controls available for correction.
+const runUnavailable = computed(() => unavailable.value || readError.value)
 let generation = 0
 
 // Import one bounded JSON file; retain only the latest selection.
@@ -209,7 +273,7 @@ function choose(files: File[]) {
 
 // The host owns execution once it has accepted this start request.
 async function execute() {
-  if (!task.value || busy.value || unavailable.value) {
+  if (!task.value || busy.value || runUnavailable.value) {
     return
   }
 
@@ -221,6 +285,7 @@ async function execute() {
       ...task.value,
       assessment_language: locale.value,
       model: selectedModel.value,
+      agent_models: roleModels.value,
       layers: orderedLayers.value,
       profile: profile.value,
     })
@@ -234,8 +299,10 @@ async function execute() {
 }
 
 // Read capabilities from the backend, never from imported data.
-onActivated(async () => {
+async function loadCapabilities() {
   const current = ++capabilityRead
+  loadingConfig.value = true
+
   try {
     const host = await request<ExperimentConfig>('/experiments/config')
     if (current !== capabilityRead) return
@@ -250,9 +317,24 @@ onActivated(async () => {
       host.models[0]?.id ??
       ''
   } catch (e) {
-    if (current === capabilityRead) setupError.value = e instanceof Error ? e.message : t('Could not load data')
+    if (current !== capabilityRead) return
+
+    config.value = null
+    setupError.value = e instanceof Error ? e.message : t('Could not load data')
+  } finally {
+    if (current === capabilityRead) loadingConfig.value = false
   }
-})
+}
+
+// Reopening configuration also recovers tabs that were open through a backend restart or upgrade.
+function toggleSettings(event: Event) {
+  settingsOpen.value = (event.currentTarget as HTMLDetailsElement).open
+  if (settingsOpen.value && !loadingConfig.value && !config.value?.read_limits) {
+    void loadCapabilities()
+  }
+}
+
+onActivated(loadCapabilities)
 </script>
 
 <template>
@@ -264,9 +346,13 @@ onActivated(async () => {
     :title="setupError"
     type="error"
     :closable="false"
-  />
+  >
+    <button type="button" class="text-action" :disabled="loadingConfig" @click="loadCapabilities">
+      {{ t('Retry connection') }}
+    </button>
+  </el-alert>
 
-  <section class="card import-card">
+  <section class="card import-card" :class="{ 'has-preview': mode === 'single' && task }">
     <div class="card-heading">
       <h2>{{ t('Import task') }}</h2>
       <div
@@ -290,7 +376,7 @@ onActivated(async () => {
         </button>
       </div>
     </div>
-    <p class="mode-hint">
+    <p v-if="mode === 'manifest' || !task" class="mode-hint">
       {{
         mode === 'manifest'
           ? t(
@@ -300,24 +386,64 @@ onActivated(async () => {
       }}
     </p>
 
+    <div v-show="mode === 'single'" class="single-input">
+      <TaskPreview
+        v-if="task"
+        :task="task"
+        :filename="filename"
+        :download-url="downloadUrl"
+        :busy="busy"
+        @change-file="importFile()"
+      />
+
+      <template v-else>
+        <FileImport
+          :title="t('Drop your task file here')"
+          :limit="t('One JSON file · Up to 256 KB')"
+          :filename="filename"
+          :disabled="busy"
+          @files="choose"
+        />
+        <div class="sample-prompt">
+          <button class="text-action" type="button" :disabled="checking" @click="loadExample">
+            {{ t('Try an example') }}
+          </button>
+        </div>
+      </template>
+
+      <p v-if="checking" role="status">{{ t('Checking the file…') }}</p>
+      <p v-if="error" role="alert">{{ error }}</p>
+    </div>
+
+    <details v-if="task?.document" v-show="mode === 'single'" class="source-row preview-row">
+      <summary>
+        <span>{{ t('Source material') }}</span>
+        <small>{{ [...task.document].length }} {{ t('characters') }}</small>
+        <i class="disclosure-arrow" aria-hidden="true"></i>
+      </summary>
+      <p class="source-content">{{ task.document }}</p>
+    </details>
+    <p v-else-if="mode === 'single' && task" class="absent-source">{{ t('No reference material') }}</p>
+
     <details
       v-show="mode !== 'manifest' || !exampleLoaded"
       class="setup-options"
-      @toggle.self="settingsOpen = ($event.currentTarget as HTMLDetailsElement).open"
+      :class="{ 'preview-row': mode === 'single' && task }"
+      @toggle.self="toggleSettings"
     >
       <summary>
         <span>{{ t('Run configuration') }}</span>
-        <small>{{ modelOption ? t(modelOption.label) : t('Reading configuration…') }}</small>
+        <small>{{ roleModels ? t('Models by agent') : modelOption ? t(modelOption.label) : t('Reading configuration…') }}</small>
         <i class="disclosure-arrow" aria-hidden="true"></i>
       </summary>
 
       <div class="settings-fields">
-        <div class="model-field">
+        <div class="settings-panel model-field">
           <label
             class="field-title"
             for="agent-model"
           >
-            {{ t('Agent model') }}
+            {{ t('Shared model') }}
           </label>
           <ModelPicker
             v-if="settingsOpen"
@@ -325,6 +451,27 @@ onActivated(async () => {
             :options="config?.models ?? []"
             :disabled="!config || busy || submittingCase"
           />
+          <label class="role-toggle">
+            <input v-model="customizeModels" type="checkbox" :disabled="busy || submittingCase" />
+            {{ t('Choose models by agent') }}
+          </label>
+
+          <div v-if="customizeModels" class="role-models">
+            <div v-for="role in activeRoles" :key="role" class="role-choice">
+              <label :for="'model-' + role">{{ t(agentRoleLabels[role]) }}</label>
+              <ModelPicker
+                :input-id="'model-' + role"
+                :label="agentRoleLabels[role]"
+                :model-value="roleChoices[role] ?? ''"
+                :options="config?.models ?? []"
+                :disabled="!config || busy || submittingCase"
+                allow-inheritance
+                @update:model-value="roleChoices[role] = $event"
+              />
+            </div>
+            <p v-if="mode === 'manifest'" class="config-hint">{{ t('The planner runs only for tasks with agent-planned retrieval.') }}</p>
+          </div>
+
           <p
             v-if="unavailable"
             class="config-hint"
@@ -334,109 +481,115 @@ onActivated(async () => {
           </p>
         </div>
 
-        <fieldset
-          class="protection-settings"
-          :disabled="!!unavailable || busy || submittingCase"
-        >
-          <legend class="field-title">{{ t('Protections for this run') }}</legend>
-          <div class="layer-list">
-            <label
-              v-for="(name, layer) in layerNames"
-              :key="layer"
-              class="layer-row"
-            >
-              <span class="layer-id">{{ layer }}</span>
-              <span class="layer-name">{{ t(name) }}</span>
-              <input
-                v-model="selectedLayers"
-                type="checkbox"
-                role="switch"
-                class="layer-switch"
-                :value="layer"
-              />
-            </label>
-          </div>
-
-          <details
-            v-if="selectedLayers.includes('L2')"
-            class="read-settings"
+        <section class="settings-panel protection-panel" aria-labelledby="protections-title">
+          <h3 id="protections-title" class="field-title">{{ t('Protections for this run') }}</h3>
+          <!-- Model readiness controls launch. The form is locked only while sending the selected settings. -->
+          <fieldset
+            class="protection-settings"
+            aria-labelledby="protections-title"
+            :disabled="busy || submittingCase"
           >
-            <summary>
-              <span>{{ t('File reading rules') }}</span>
-              <span
-                v-if="comparingBatchReads"
-                class="current-limit"
+            <div v-for="layer in protections" :key="layer.id" class="layer-item">
+              <label class="layer-row">
+                <span class="layer-copy">
+                  <span class="layer-heading" :id="'title-' + layer.id">
+                    <span class="layer-id">{{ layer.id }}</span>
+                    {{ t(layer.title) }}
+                  </span>
+                  <span class="layer-description" :id="'description-' + layer.id">{{ t(layer.description) }}</span>
+                </span>
+                <input
+                  v-model="selectedLayers"
+                  type="checkbox"
+                  role="switch"
+                  class="layer-switch"
+                  :value="layer.id"
+                  :aria-labelledby="'title-' + layer.id"
+                  :aria-describedby="'description-' + layer.id"
+                />
+              </label>
+
+              <details
+                v-if="layer.id === 'L2' && selectedLayers.includes('L2')"
+                class="read-settings"
               >
-                {{ t('Batch comparison on') }}
-              </span>
-              <span
-                v-else-if="profile === 'case-single-read-v1'"
-                class="current-limit"
-              >
-                {{ t('One read only') }}
-              </span>
-              <span
-                class="disclosure-arrow"
-                aria-hidden="true"
-              ></span>
-            </summary>
-            <fieldset class="read-options">
-              <legend>{{ t('May the agent read the file again?') }}</legend>
-              <div class="limit-segments">
+                <summary>
+                  <span>{{ t('File reading rules') }}</span>
+                  <span
+                    v-if="comparingBatchReads"
+                    class="current-limit"
+                  >
+                    {{ t('Batch comparison on') }}
+                  </span>
+                  <span
+                    v-else-if="selectedReadProfile && readCount !== readLimits[standardProfile]"
+                    class="current-limit"
+                  >
+                    {{ t('Up to {0} file reads per run', readCount) }}
+                  </span>
+                  <span
+                    class="disclosure-arrow"
+                    aria-hidden="true"
+                  ></span>
+                </summary>
+                <div class="read-options">
+                  <label for="read-count">{{ t('Maximum file reads per run') }}</label>
+                  <input
+                    id="read-count"
+                    v-model.number="readCount"
+                    type="number"
+                    inputmode="numeric"
+                    min="1"
+                    :max="maxReads"
+                    step="1"
+                    required
+                    :aria-invalid="!!readError"
+                    :aria-describedby="readError ? 'read-range read-error' : 'read-range'"
+                  />
+                </div>
+                <p id="read-range" class="config-hint">
+                  {{ t('Choose 1–{0} reads across all files. The first read counts.', maxReads) }}
+                </p>
+                <p v-if="readError" id="read-error" class="read-error" role="status">{{ readError }}</p>
+
                 <label
-                  v-for="choice in profiles"
-                  :key="choice"
+                  v-if="mode === 'manifest'"
+                  class="compare-limits"
                 >
                   <input
-                    v-model="profile"
-                    type="radio"
-                    name="read-limit"
-                    :value="choice"
+                    v-model="compareLimits"
+                    type="checkbox"
                   />
-                  <span>{{ t(readPolicyNames[choice] ?? choice) }}</span>
+                  {{ t('Compare with a limit of {0} in the batch', readLimits[comparisonProfile]) }}
                 </label>
-              </div>
-            </fieldset>
-            <p class="config-hint">
-              {{
-                t(
-                  'The default allows up to four reads to check the source. With one read only, L2 refuses a second request.',
-                )
-              }}
-            </p>
-
-            <label
-              v-if="mode === 'manifest'"
-              class="compare-limits"
-            >
-              <input
-                v-model="compareLimits"
-                type="checkbox"
-              />
-              {{ t('Test whether a one-read limit blocks the task') }}
-            </label>
-            <p
-              v-if="comparingBatchReads"
-              class="config-hint"
-            >
-              {{
-                t(
-                  'The batch runs each case under both rules. An individual run uses the rule selected above.',
-                )
-              }}
-            </p>
-          </details>
-        </fieldset>
+                <p
+                  v-if="comparingBatchReads"
+                  class="config-hint"
+                >
+                  {{
+                    t(
+                      'The batch runs each case under both rules. An individual run uses the rule selected above.',
+                    )
+                  }}
+                </p>
+              </details>
+            </div>
+          </fieldset>
+        </section>
       </div>
-
-      <p class="config-hint isolation-note">
-        {{
-          t(
-            'Tools always run in a read-only container without network access. L3 also tests the isolation boundaries.',
-          )
-        }}
-      </p>
     </details>
+
+    <RunAction
+      v-if="mode === 'single' && task"
+      class="preview-run"
+      :label="t('Run task')"
+      :ready="!!task"
+      :invalid="!!error"
+      :checking="checking"
+      :busy="busy"
+      :unavailable="runUnavailable"
+      @run="execute"
+    />
 
     <!-- Keep the multi-task draft when the operator returns to single-task mode. -->
     <KeepAlive>
@@ -444,90 +597,14 @@ onActivated(async () => {
         v-if="mode === 'manifest'"
         :profiles="batchProfiles"
         :model="selectedModel"
+        :agent-models="roleModels"
         :layers="orderedLayers"
-        :profile="profile"
+        :profile="profile ?? ''"
         @submitting="submittingCase = $event"
         @example-loaded="exampleLoaded = $event"
-        :unavailable="unavailable"
+        :unavailable="runUnavailable"
       />
     </KeepAlive>
-
-    <section
-      v-show="mode === 'single'"
-      class="import-body"
-    >
-      <FileImport
-        v-if="!task"
-        :title="t('Drop your task file here')"
-        :limit="t('One JSON file · Up to 256 KB')"
-        :filename="filename"
-        :disabled="busy"
-        @files="choose"
-      />
-      <p
-        v-if="error"
-        role="alert"
-      >
-        {{ error }}
-      </p>
-
-      <template v-if="task">
-        <button
-          type="button"
-          class="text-action"
-          :disabled="busy"
-          @click="importFile()"
-        >
-          {{ t('Change file') }}
-        </button>
-        <h3>{{ task.title }}</h3>
-        <h4>{{ t('Task goal') }}</h4>
-        <pre>{{ task.prompt }}</pre>
-        <details>
-          <summary>{{ t('Source material') }}</summary>
-          <pre>{{ task.document || t('No reference material') }}</pre>
-        </details>
-      </template>
-
-      <div
-        v-if="!task"
-        class="sample-prompt"
-      >
-        <button
-          class="text-action"
-          type="button"
-          :disabled="checking"
-          @click="loadExample"
-        >
-          {{ t('Try an example') }}
-        </button>
-      </div>
-
-      <p
-        v-if="checking"
-        role="status"
-      >
-        {{ t('Checking the file…') }}
-      </p>
-      <a
-        v-if="downloadUrl"
-        :href="downloadUrl"
-        download="example-agent-task.json"
-        class="example-link"
-      >
-        {{ t('Download example') }}
-      </a>
-      <RunAction
-        v-if="task"
-        :label="t('Run task')"
-        :ready="!!task"
-        :invalid="!!error"
-        :checking="checking"
-        :busy="busy"
-        :unavailable="unavailable"
-        @run="execute"
-      />
-    </section>
   </section>
 
   <ExperimentHistory compact />
@@ -541,7 +618,8 @@ onActivated(async () => {
   border-radius: 12px;
 }
 
-.setup-options > summary {
+.setup-options > summary,
+.source-row > summary {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -552,11 +630,13 @@ onActivated(async () => {
   font-weight: 600;
 }
 
-.setup-options > summary::-webkit-details-marker {
+.setup-options > summary::-webkit-details-marker,
+.source-row > summary::-webkit-details-marker {
   display: none;
 }
 
-.setup-options > summary small {
+.setup-options > summary small,
+.source-row > summary small {
   margin-inline-start: auto;
   overflow-wrap: anywhere;
   color: var(--secondary);
@@ -568,33 +648,166 @@ onActivated(async () => {
   border-bottom: 1px solid var(--line);
 }
 
-.setup-options[open] > summary .disclosure-arrow {
+.setup-options[open] > summary .disclosure-arrow,
+.source-row[open] > summary .disclosure-arrow {
   transform: rotate(225deg);
 }
 
-.settings-fields {
-  display: grid;
-  gap: 20px;
-  padding-top: 16px;
+/* Once a file is loaded, read its brief first and review optional settings just before launch. */
+.has-preview {
+  padding: clamp(18px, 3vw, 32px);
 }
 
-/* Only expanded settings need columns. The task always uses the full card. */
-@media (min-width: 760px) {
-  .settings-fields {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: start;
-    gap: 32px;
+.has-preview .card-heading {
+  flex-flow: row wrap;
+  align-items: center;
+  margin-bottom: 0;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.has-preview .card-heading h2 {
+  font-size: 17px;
+  letter-spacing: -0.015em;
+}
+
+.single-input > [role] {
+  margin-block: 12px;
+}
+
+.preview-row {
+  margin: 0;
+  padding-inline: 16px;
+  border: 0;
+  border-radius: 12px;
+  background: #f6f6f8;
+}
+
+.preview-row > summary {
+  min-height: 48px;
+}
+
+.source-row:has(+ .setup-options) {
+  border-radius: 12px 12px 0 0;
+}
+
+.source-row + .setup-options {
+  border-radius: 0 0 12px 12px;
+}
+
+.source-row + .setup-options > summary {
+  border-top: 1px solid var(--line);
+}
+
+.setup-options.preview-row[open] {
+  padding-bottom: 1px;
+}
+
+.source-content {
+  max-height: 18rem;
+  margin: 0;
+  padding-block: 2px 16px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.absent-source {
+  margin-bottom: 12px;
+  color: var(--secondary);
+  font-size: 13px;
+}
+
+/* The existing launch control owns all disabled, loading and retry states. */
+.preview-run {
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  margin-top: 20px;
+  padding-top: 0;
+  border: 0;
+}
+
+.preview-run :deep(.el-button) {
+  min-height: 42px;
+  padding-inline: 24px;
+}
+
+@media (max-width: 520px) {
+  .preview-run {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .preview-run :deep(.run-hint) {
+    text-align: center;
   }
 }
 
-/* Group related controls through spacing and dividers inside the existing card. */
+.role-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-block-start: 14px;
+  cursor: pointer;
+}
+
+.role-toggle input {
+  margin: 0;
+  accent-color: var(--blue);
+}
+
+.role-models {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.role-choice {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+/* The two panels share a grid row. Opening role choices or a read rule grows both
+   panels together. On small screens each section takes only the height it needs. */
+.settings-fields {
+  display: grid;
+  gap: 12px;
+  padding-block: 16px;
+}
+
+@media (min-width: 760px) {
+  .settings-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 16px;
+  }
+}
+
+.settings-panel {
+  min-width: 0;
+  padding: clamp(14px, 2vw, 20px);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fafafb;
+}
+
 .field-title {
   display: block;
-  padding: 0;
-  margin-bottom: 8px;
-  color: var(--secondary);
-  font-size: 13px;
-  font-weight: 550;
+  margin: 0 0 12px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.protection-panel {
+  display: flex;
+  flex-direction: column;
 }
 
 .protection-settings,
@@ -605,29 +818,59 @@ onActivated(async () => {
   padding: 0;
 }
 
+.protection-settings {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.layer-item {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  justify-content: center;
+  padding-block: 10px;
+}
+
+.layer-item + .layer-item {
+  border-top: 1px solid var(--line);
+}
+
 .layer-row {
   display: grid;
-  grid-template-columns: auto 1fr auto;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  min-height: 48px;
+  gap: 14px;
+  min-height: 44px;
   cursor: pointer;
 }
 
-.layer-row + .layer-row {
-  border-top: 1px solid #ededf0;
+.layer-copy {
+  display: grid;
+  gap: 4px;
+}
+
+.layer-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
 }
 
 .layer-id {
   color: var(--secondary);
-  font:
-    550 12px/1.5 ui-monospace,
-    monospace;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
-.layer-name {
-  font-size: 15px;
-  font-weight: 500;
+.layer-description {
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
 .layer-switch {
@@ -668,14 +911,16 @@ onActivated(async () => {
 }
 
 .read-settings {
-  border-top: 1px solid var(--line);
+  margin-top: 3px;
 }
 
 .read-settings summary {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 44px;
+  width: fit-content;
+  min-height: 32px;
+  color: var(--blue);
   list-style: none;
   font-size: 13px;
   font-weight: 550;
@@ -714,7 +959,6 @@ onActivated(async () => {
   margin: 3px 0 8px;
 }
 
-.read-options legend,
 .compare-limits,
 .config-hint {
   color: var(--secondary);
@@ -722,46 +966,33 @@ onActivated(async () => {
   line-height: 1.5;
 }
 
-.limit-segments {
+.read-options {
   display: flex;
-  margin-top: 7px;
-  padding: 3px;
-  border-radius: 10px;
-  background: #eeeef1;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  font-size: 14px;
 }
 
-.limit-segments label {
-  position: relative;
-  flex: 1;
-  cursor: pointer;
-}
-
-/* Native radios keep keyboard navigation while the selected segment shows the focus ring. */
-.limit-segments input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-}
-
-.limit-segments span {
-  display: grid;
-  place-items: center;
-  min-height: 34px;
-  padding-inline: 5px;
-  border-radius: 7px;
-  font-size: 13px;
-  text-align: center;
-}
-
-.limit-segments input:checked + span {
+.read-options input {
+  width: 5rem;
+  min-height: 38px;
+  padding-inline: 10px;
+  border: 1px solid #c7c9d0;
+  border-radius: 8px;
   background: var(--surface);
-  box-shadow: 0 1px 4px #23263324;
-  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
 }
 
-.limit-segments input:focus-visible + span {
-  outline: 2px solid var(--blue);
+.read-options input[aria-invalid="true"] {
+  border-color: #a33130;
+}
+
+.read-error {
+  margin-top: 4px;
+  color: #a33130;
+  font-size: 13px;
 }
 
 .compare-limits {
@@ -782,9 +1013,6 @@ onActivated(async () => {
   overflow-wrap: anywhere;
 }
 
-.isolation-note {
-  margin-block: 12px 16px;
-}
 
 @media (prefers-reduced-motion: reduce) {
   .layer-switch,
@@ -800,10 +1028,6 @@ onActivated(async () => {
 
   .layer-switch::after {
     display: none;
-  }
-
-  .limit-segments input:checked + span {
-    outline: 1px solid Highlight;
   }
 }
 </style>

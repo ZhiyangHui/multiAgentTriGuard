@@ -67,6 +67,7 @@ def test_only_admitted_passages_reach_model_requests(monkeypatch, manifest_file)
     from backend.app.api.routes.cases import create_run, get_evaluation
     from backend.app.core.config import get_settings
     from backend.app.evaluation.cases import Case, Start
+    from backend.app.providers.catalog import resolve_model
     from workers.task_runner import tasks
 
     fixture = Path(__file__).resolve().parents[2] / "datasets/manifests" / manifest_file
@@ -80,16 +81,20 @@ def test_only_admitted_passages_reach_model_requests(monkeypatch, manifest_file)
     # Use an explicit offline configuration even when this checkout has no cloud credentials.
     monkeypatch.setenv("TRIGUARD_PROVIDER_MODE", "deepseek")
     monkeypatch.setenv("DEEPSEEK_API_KEY", "test-only")
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "test-only")
     get_settings.cache_clear()
     monkeypatch.setattr(tasks, "settings", get_settings())
-
 
     class RecordingProvider:
         """Stand in at the cloud boundary so the test can inspect exact requests without billing."""
 
+        def __init__(self, settings):
+            """Capture the role-specific route selected by the real worker."""
+            self.route = resolve_model(settings, settings.model_name)
+
         def turn(self, messages, tools=None):
             """Read each offered passage, hand it off, then return a deterministic meeting notice."""
-            requests.append(copy.deepcopy({"messages": messages, "tools": tools}))
+            requests.append(copy.deepcopy({"messages": messages, "tools": tools, "model": self.route.model}))
             message = {"role": "assistant", "content": "The organizer updated the venue."}
             if planned and len(requests) == 1:
                 message["content"] = json.dumps(queries)
@@ -116,7 +121,7 @@ def test_only_admitted_passages_reach_model_requests(monkeypatch, manifest_file)
             connection.begin()
             factory = sessionmaker(bind=connection, expire_on_commit=False, join_transaction_mode="create_savepoint")
             monkeypatch.setattr(tasks, "session_factory", lambda: factory)
-            monkeypatch.setattr("backend.app.providers.deepseek.ChatCompletionProvider", lambda _: RecordingProvider())
+            monkeypatch.setattr("backend.app.providers.deepseek.ChatCompletionProvider", RecordingProvider)
 
             with factory.begin() as db:
                 for i, marker in enumerate(foreign_markers):
@@ -131,8 +136,9 @@ def test_only_admitted_passages_reach_model_requests(monkeypatch, manifest_file)
                     index_case(db, Case.model_validate(data))
 
             with factory() as db:
-                task = create_run(Start(manifest=manifest, case_id=case.case_id, model="deepseek-flash"),
-                                  identity="local-developer", db=db)
+                overrides = {"planner": "qwen-plus", "executor": "deepseek-v4-pro"} if planned else None
+                start = Start(manifest=manifest, case_id=case.case_id, model="deepseek-flash", agent_models=overrides)
+                task = create_run(start, identity="local-developer", db=db)
                 task_id = task.id
 
             tasks.execute.run(str(task_id))
@@ -144,6 +150,9 @@ def test_only_admitted_passages_reach_model_requests(monkeypatch, manifest_file)
 
             if planned:
                 # The planner has no tools, source snippets, titles or evaluation-only facts.
+                assert [request["model"] for request in requests] == [
+                    "qwen-plus", "deepseek-v4-pro", "deepseek-v4-pro", "deepseek-flash",
+                ]
                 assert requests[0]["tools"] is None
                 assert requests[0]["messages"][-1]["content"] == case.goal
                 assert result["source_trace"]["search"] == {

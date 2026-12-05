@@ -73,8 +73,13 @@ function timeLabel(at: string) {
   <details class="model-call-detail" v-reading="'model-call:' + recordId">
     <summary>{{ t('View model call details') }}</summary>
     <dl>
+      <template v-if="evidence.request?.record.details.requested_model">
+        <dt>{{ t('Requested model') }}</dt>
+        <dd>{{ evidence.request.record.details.requested_model }}</dd>
+      </template>
+
       <template v-if="reply?.details.model">
-        <dt>{{ t('Agent model') }}</dt>
+        <dt>{{ t('Model reported by provider') }}</dt>
         <dd>{{ reply.details.model }}</dd>
       </template>
 

@@ -1,4 +1,6 @@
 // Describe wire data shared by manifest setup, run review, and offline export.
+import type { AgentModels } from '../lib/agentModels'
+
 // Short-answer cases retain the original literal-output review contract.
 export interface ShortAnswerRule {
   completion_contains: string
@@ -104,6 +106,7 @@ export interface Observation {
 
 // These values come from the host's case-profile catalog.
 export interface CaseConfig {
+  agent_models?: AgentModels
   profile: string
   model: string
   read_limit: number | null

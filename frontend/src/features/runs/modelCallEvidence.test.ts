@@ -29,6 +29,7 @@ it.each(['Simplified Chinese', 'Traditional Chinese', 'English'] as const)(
   'shows a verified round trip, usage and next file request in %s', async language => {
     locale.value = language
     const request = entry('sent', 'model_request')
+    request.details = { requested_model: 'relay:configured-name' }
     const reply = entry('received', 'model_response')
     reply.at = '2026-12-05T15:43:41.870Z'
     reply.details = {
@@ -50,6 +51,9 @@ it.each(['Simplified Chinese', 'Traditional Chinese', 'English'] as const)(
     const html = await renderToString(app.use(router))
     expect(index.get(reply.id)).toBe(index.get(request.id))
     expect(index.get('other')?.reply).toBeUndefined()
+    expect(html).toContain(t('Requested model'))
+    expect(html).toContain('relay:configured-name')
+    expect(html).toContain(t('Model reported by provider'))
     expect(html).toContain('deepseek-flash')
     expect(html).toContain('0.87')
     expect(html).toContain(t('{0} input + {1} output = {2} tokens', 453, 41, 494))

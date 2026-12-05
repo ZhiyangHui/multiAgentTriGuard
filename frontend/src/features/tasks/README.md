@@ -23,9 +23,13 @@ using the host's configured tool image reference, **Use the original tool image*
 can be selected before launch. This freezes the observed version even if the tag
 moves. A different import resets the choice to the current host image.
 
-The model selector shows the host catalog and marks missing credentials. The chosen model applies to single tasks and every slot in a batch. All three protections start enabled.
-Single tasks, selected manifest cases and batches share the layer selection. File reading rules are collapsed by default. The standard policy allows rereading
-within the four-attempt tool budget. A batch can compare it with the one-read policy.
+The model panel shows the shared selection and optional per-agent choices. The protection panel
+describes each switch beside its name in the current language. L2 contains its file reading
+rules. The panels share a row on wide screens and stack on narrow ones. All three protections
+start enabled. The switches and the read count remain editable while connecting or when
+the selected model has no key. Reconnecting checks the same draft against the host's
+advertised policies. Submitting a run briefly locks its settings.
+Single tasks, selected manifest cases and batches share the layer selection. File reading rules are collapsed by default. Operators can enter a whole number from one to four (default four). L2 counts each authorized file read against one allowance for the entire run, including the first read. A batch can compare the chosen limit with one read, or with the default when one is selected.
 The tool container stays isolated for all combinations. L3 adds boundary probes.
 The results page reads the worker's readiness record to show the effective configuration.
 
@@ -38,7 +42,9 @@ The results page reads the worker's readiness record to show the effective confi
 
 See the implementation scope and recorded checks below. [Module milestones](../../../../docs/requirements/modules.md) · [Verification log](../../../../docs/development/verification.md) · [Project overview](../../../../README.md).
 
-Setup opens in single-task mode. Run configuration expands inside the import card.
+Setup opens in single-task mode. After import, the preview shows the task title and goal
+above the source material and run settings. File actions stay beside the selected file,
+and the launch button follows the settings. On narrow screens it spans the card.
 The built-in single-task preview, JSON download and launch use the current interface
 language. Built-in case examples validate a separate revision for translated input.
 Switching the language preserves the contents of uploaded files and archive examples.

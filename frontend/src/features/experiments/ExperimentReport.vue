@@ -94,7 +94,7 @@ function answerParts(answer: string) {
           <h2>{{ t('Run outcomes') }}</h2>
           <div v-if="!$slots.overview" class="report-identity">
             <span>{{ name }}</span>
-            <span v-if="model">{{ t('Agent model') }} · {{ model }}</span>
+            <span v-if="model">{{ t('Shared model') }} · {{ model }}</span>
           </div>
         </div>
 

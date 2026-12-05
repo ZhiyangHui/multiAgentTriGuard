@@ -1,5 +1,6 @@
 // Validate an ordinary manifest or a single-case input exported by a reproduction bundle.
 import { request } from '../../api/client'
+import type { AgentModels } from '../../lib/agentModels'
 import type { Manifest, RerunOrigin } from '../../types/evaluation'
 
 // These settings come back from the host only after it checks the model, profile and case.
@@ -7,6 +8,7 @@ export interface ExampleControls {
   origin?: RerunOrigin | null
   case_id: string
   model: string
+  agent_models?: AgentModels
   profile: string
   layers: string[]
 }

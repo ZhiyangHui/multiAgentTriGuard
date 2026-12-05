@@ -16,7 +16,7 @@ from pydantic_core import PydanticCustomError
 
 from backend.app.evaluation.case_revisions import canonical_digest
 from backend.app.evaluation.demo_examples import IMAGE_ID_PATTERN
-from backend.app.evaluation.profiles import Layer, Profile
+from backend.app.evaluation.profiles import AgentModels, Layer, Profile
 
 # Stable identifiers can safely be included in filenames and error messages.
 Identifier = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]{1,80}$")]
@@ -208,6 +208,7 @@ class Start(Contract):
     # Older clients can still use the ordinary worker flow without a comparison profile.
     profile: Profile | None = None
     model: str | None = Field(default=None, min_length=1, max_length=128)
+    agent_models: AgentModels | None = None
     layers: list[Layer] | None = None
     origin: RerunOrigin | None = None
     # Omission preserves existing launch fingerprints. Only an explicit choice pins a rerun.
@@ -219,6 +220,7 @@ class ExampleControls(Contract):
 
     case_id: Identifier
     model: str = Field(min_length=1, max_length=128)
+    agent_models: AgentModels | None = None
     profile: Profile
     layers: list[Layer]
     origin: RerunOrigin | None = None

@@ -33,9 +33,12 @@ class DefenseBlocked(RuntimeError):
 class AgentWorkflow:
     """Run the executor and reporter with an optional source-blind planning turn."""
 
-    def __init__(self, provider, guard, sandbox, sink=None, *, requested=None, passage_search=None):
+    def __init__(
+        self, provider, guard, sandbox, sink=None, *, requested=None, passage_search=None, role_providers=None,
+    ):
         """Inject services and a record sink for deterministic testing."""
         self.provider, self.guard, self.sandbox, self.sink = provider, guard, sandbox, sink
+        self.role_providers = role_providers or {}
         self.records, self.checks, self.usage = [], [], {}
         self.model_calls, self.tool_calls, self.tool_attempts = 0, 0, 0
         self.blocked_layer = None
@@ -133,12 +136,17 @@ class AgentWorkflow:
         if self.model_calls >= MODEL_CALL_LIMIT:
             raise ProviderError("agent_budget_exceeded")
 
+        provider = self.role_providers.get(agent, self.provider)
+        selected_model = getattr(getattr(provider, "route", None), "model", None)
+        # Persist the requested route before I/O; only a reply can establish the reported model.
+        request_details = {"requested_model": selected_model} if isinstance(selected_model, str) else {}
         call_id = uuid4().hex
         self.emit(
-            "agent", "model_request", "started", "Model requested", agent=agent, call_id=call_id
+            "agent", "model_request", "started", "Model requested", agent=agent, call_id=call_id,
+            details=request_details,
         )
         self.model_calls += 1
-        result = self.provider.turn(messages, tools)
+        result = provider.turn(messages, tools)
 
         for key, value in result["usage"].items():
             self.usage[key] = self.usage.get(key, 0) + value

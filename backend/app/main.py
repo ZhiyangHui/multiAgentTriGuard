@@ -6,7 +6,7 @@ from backend.app.api.routes.batches import router as batch_router
 from backend.app.api.routes.cases import router as case_router
 from backend.app.api.routes.history import router as history_router
 from backend.app.api.routes.tasks import router as task_router
-from backend.app.evaluation.profiles import available_profiles
+from backend.app.evaluation.profiles import READ_LIMITS, available_profiles
 from backend.app.providers.catalog import model_catalog
 
 
@@ -42,7 +42,9 @@ def create_app():
                 for option in catalog.values()
             ],
             "mode": settings.provider_mode if profiles else "disabled",
-            "case_profiles": profiles,
+            # Older clients submit this entire list for their two-policy comparison.
+            "case_profiles": [name for name in ("case-read-v1", "case-single-read-v1") if name in profiles],
+            "read_limits": {name: READ_LIMITS[name] for name in profiles},
             "workflow": "two-agent-read-v1" if profiles else None,
             "layers": ["L1", "L2", "L3"] if profiles else [],
             "model": settings.model_name if profiles else None,

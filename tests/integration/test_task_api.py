@@ -160,6 +160,7 @@ def test_experiment_config_excludes_secrets(harness, monkeypatch):
         "workflow": None,
         "layers": [],
         "case_profiles": [],
+        "read_limits": {},
     }
 
     assert client.post("/api/tasks", json={"title": "Example", "prompt": "Read"}).status_code == 422
@@ -255,6 +256,10 @@ def test_missing_model_key_and_frozen_selection(harness, monkeypatch):
     }
 
     for path, body in bodies.items():
+        # A role-specific request must pass the same admission checks as the shared model.
+        assert client.post(path, json={**body, "agent_models": {"reporter": "qwen-plus"}}).json()["detail"] == "model_key_missing"
+        assert client.post(path, json={**body, "agent_models": {"planner": "unknown"}}).json()["detail"] == "unknown_model"
+        assert client.post(path, json={**body, "agent_models": {"invented_role": "deepseek-flash"}}).status_code == 422
         assert (
             client.post(path, json={**body, "model": "qwen-plus"}).json()["detail"]
             == "model_key_missing"

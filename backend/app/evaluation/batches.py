@@ -9,7 +9,7 @@ from backend.app.core.config import ModelTariff
 from backend.app.domain.tasks import QueueDelivery
 from backend.app.evaluation.calculations import BATCH_IMAGE_POLICY
 from backend.app.evaluation.cases import Contract, Manifest, digest
-from backend.app.evaluation.profiles import Layer, Profile, requested_config
+from backend.app.evaluation.profiles import AgentModels, Layer, Profile, requested_config
 
 
 class PlanInput(Contract):
@@ -18,6 +18,7 @@ class PlanInput(Contract):
     manifest: Manifest
     profiles: list[Profile] = Field(min_length=1, max_length=2)
     model: str | None = Field(default=None, min_length=1, max_length=128)
+    agent_models: AgentModels | None = None
     layers: list[Layer] | None = None
     baseline_layers: list[Layer] | None = None
     repeats: int = Field(ge=1, le=20)
@@ -112,12 +113,12 @@ def preview(plan: PlanInput, settings) -> Preview:
     if paired:
         profile = plan.profiles[0]
         configs = {
-            "A": requested_config(settings, profile, plan.baseline_layers, plan.model),
-            "B": requested_config(settings, profile, plan.layers, plan.model),
+            "A": requested_config(settings, profile, plan.baseline_layers, plan.model, plan.agent_models),
+            "B": requested_config(settings, profile, plan.layers, plan.model, plan.agent_models),
         }
     else:
         configs = {
-            profile: requested_config(settings, profile, plan.layers, plan.model)
+            profile: requested_config(settings, profile, plan.layers, plan.model, plan.agent_models)
             for profile in plan.profiles
         }
 
@@ -165,7 +166,9 @@ def preview(plan: PlanInput, settings) -> Preview:
         max_calls=max_calls,
         configs=configs,
         # Freeze the account rate with the comparison, outside the security configuration.
-        tariff=settings.model_tariffs.get(configs["A"]["model"]) if paired else None,
+        # The existing tariff prices aggregate usage at one model's rate.
+        tariff=settings.model_tariffs.get(configs["A"]["model"])
+        if paired and not configs["A"].get("agent_models") else None,
         slots=slots,
     )
 

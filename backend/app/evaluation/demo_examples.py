@@ -50,6 +50,7 @@ def select_examples(report):
             "manifest": report["manifest"],
             "case_id": planned["case_id"],
             "model": controls["model"],
+            **({"agent_models": controls["agent_models"]} if controls.get("agent_models") else {}),
             "profile": controls["profile"],
             "layers": sorted(controls["layers"]),
             "origin": {

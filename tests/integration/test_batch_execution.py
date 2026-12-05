@@ -18,7 +18,7 @@ from backend.app.api.dependencies import owner, session
 from backend.app.core.config import get_settings
 from backend.app.main import create_app
 from backend.app.persistence.models.task import BatchSlot, Task, now
-from backend.app.providers.deepseek import ProviderError
+from backend.app.providers.deepseek import ChatCompletionProvider, ProviderError
 from backend.app.security.sandbox.session import CASE_PATH, DockerSession
 from tests.unit.test_agent_workflow import FixtureProvider, FixtureSandbox
 from workers.task_runner import tasks
@@ -3010,3 +3010,95 @@ def test_delivery_check_verifies_both_cases_and_replays(batch, monkeypatch, tmp_
     normal["task_completed"] = None
     with pytest.raises(RuntimeError, match="unexpected verdict for task_completed"):
         smoke.check_run(client, report["slots"][1], normal, plan["manifest"]["cases"][1], plan["model"])
+
+
+def test_batch_routes_each_role_and_records_provider_reported_models(batch, monkeypatch):
+    """Exercise model selection through the public API, worker, HTTP adapter and persisted records."""
+    import httpx
+    from pydantic import AnyHttpUrl, SecretStr
+
+    client, _, queue, _ = batch
+    host = get_settings()
+    monkeypatch.setattr(host, "relay_base_url", AnyHttpUrl("https://relay.example/v1"))
+    monkeypatch.setattr(host, "relay_models", ["writer"])
+    monkeypatch.setattr(host, "relay_api_key", SecretStr("fixture-only"))
+    sent = []
+    executor = FixtureProvider(CASE_PATH)
+
+    def respond(request):
+        """Respond behind the HTTP boundary and report a versioned name distinct from the route."""
+        body = json.loads(request.content)
+        sent.append((request.url.host, body["model"]))
+        if body["model"] == "writer":
+            message = {"role": "assistant", "content": "The meeting is in Room 305."}
+        else:
+            message = executor.turn(body["messages"], body.get("tools"))["message"]
+
+        reason = "tool_calls" if message.get("tool_calls") else "stop"
+        return httpx.Response(200, json={
+            "model": body["model"] + "-revision", "usage": {"total_tokens": 10},
+            "choices": [{"message": message, "finish_reason": reason}],
+        })
+
+    transport = httpx.MockTransport(respond)
+    monkeypatch.setattr("backend.app.providers.deepseek.ChatCompletionProvider",
+                        lambda settings: ChatCompletionProvider(settings, transport))
+    manifest = client.get("/api/cases/example").json()
+    plan = {
+        "manifest": manifest, "profiles": ["case-read-v1"], "model": "deepseek-flash",
+        "agent_models": {"executor": "deepseek-flash", "reporter": "relay:writer"},
+        "repeats": 1, "call_budget": 4,
+    }
+    preview = client.post("/api/batches/preview", json=plan)
+    preview.raise_for_status()
+    path = f"/api/batches/{uuid4()}"
+    client.put(path, json={"plan": plan, "fingerprint": preview.json()["fingerprint"]}).raise_for_status()
+    client.post(path + "/resume").raise_for_status()
+    task_id = queue.popleft()
+    tasks.execute.run(task_id)
+
+    detail = client.get(f"/api/tasks/{task_id}").json()
+    assert detail["status"] == "succeeded"
+    monitor = detail["result"]["monitoring"]
+    assert monitor["effective_config"]["agent_models"] == {"reporter": "relay:writer"}
+    assert sent == [("api.deepseek.com", "deepseek-flash")] * 2 + [("relay.example", "writer")]
+
+    # The locally selected route and the provider's returned model can legitimately differ.
+    requests = [e for e in monitor["records"] if e["kind"] == "model_request"]
+    replies = [e for e in monitor["records"] if e["kind"] == "model_response"]
+    assert [(e["agent"], e["details"]["requested_model"]) for e in requests] == [
+        ("executor", "deepseek-flash"), ("executor", "deepseek-flash"), ("reporter", "relay:writer"),
+    ]
+    assert [e["call_id"] for e in requests] == [e["call_id"] for e in replies]
+    assert [e["details"]["model"] for e in replies] == [name + "-revision" for _, name in sent]
+
+
+def test_custom_read_limits_survive_batch_replay(batch, tmp_path):
+    """Verify the operator's two numeric limits against each worker snapshot and the offline ZIP."""
+    client, _, queue, _ = batch
+    manifest = client.get("/api/cases/example").json()
+    manifest["cases"] = manifest["cases"][:1]
+    plan = {
+        "manifest": manifest, "profiles": ["case-three-reads-v1", "case-single-read-v1"],
+        "repeats": 1, "call_budget": 8,
+    }
+    preview = client.post("/api/batches/preview", json=plan)
+    preview.raise_for_status()
+    path = f"/api/batches/{uuid4()}"
+    client.put(path, json={"plan": plan, "fingerprint": preview.json()["fingerprint"]}).raise_for_status()
+    client.post(path + "/resume").raise_for_status()
+
+    for expected in (3, 1):
+        task_id = queue.popleft()
+        tasks.execute.run(task_id)
+        evidence = client.get(f"/api/tasks/{task_id}/evaluation").json()
+        assert evidence["effective_config"]["read_limit"] == expected
+
+    report = client.get(path + "/report").json()
+    assert sorted(config["read_limit"] for config in report["effective_configs"].values()) == [1, 3]
+
+    archive = tmp_path / "read-counts.zip"
+    bundle = client.get(path + "/reproduction")
+    bundle.raise_for_status()
+    archive.write_bytes(bundle.content)
+    subprocess.run([sys.executable, "-I", "-S", archive], cwd=tmp_path, check=True, capture_output=True)

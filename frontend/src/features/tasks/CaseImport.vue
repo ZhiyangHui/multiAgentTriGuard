@@ -14,6 +14,7 @@ import { useRouter } from 'vue-router'
 import { FieldValidationError, request, type FieldIssue } from '../../api/client'
 import ManifestIssues from './ManifestIssues.vue'
 import { createTaskLauncher } from '../../api/startExperiment'
+import { agentRoleLabels, type AgentModels } from '../../lib/agentModels'
 import type { Manifest } from '../../types/evaluation'
 
 // Only a validated manifest with an available model can preview a batch schedule.
@@ -24,6 +25,7 @@ const props = defineProps<{
   profiles: string[]
   profile: string
   model: string
+  agentModels?: AgentModels
   layers: string[]
 }>()
 const emit = defineEmits<{ submitting: [busy: boolean]; exampleLoaded: [loaded: boolean] }>()
@@ -185,6 +187,7 @@ async function execute() {
       case_id: selected.value,
       layers: props.layers,
       model: props.model,
+      agent_models: props.agentModels,
       ...(props.profile ? { profile: props.profile } : {}),
     }
     const saved = await startTask({
@@ -266,10 +269,11 @@ async function execute() {
         </p>
         <p v-else id="rerun-image-help">{{ t('The new run uses the tool environment on this server.') }}</p>
         <p v-if="!example.origin">{{ t('This older example has no original review to compare.') }}</p>
-        <p>{{ t('Agent model') }} · {{ example.model }}</p>
+        <p>{{ t('Shared model') }} · {{ example.model }}</p>
+        <p v-for="(name, role) in example.agent_models" :key="role">{{ t(agentRoleLabels[role]) }} · {{ name }}</p>
         <p>{{ t('Protections for this run') }} · {{ example.layers.join(' + ') || t('No optional protections') }}</p>
         <p v-if="example.layers.includes('L2')">
-          {{ t(example.profile === 'case-single-read-v1' ? 'One read only' : 'Allow rereading (default)') }}
+          {{ t(example.profile) }}
         </p>
       </div>
       <label v-else>
@@ -367,6 +371,7 @@ async function execute() {
       <BatchPlanner
         :manifest="manifest"
         :model="model"
+        :agent-models="agentModels"
         :profiles="profiles"
         :layers="layers"
       />

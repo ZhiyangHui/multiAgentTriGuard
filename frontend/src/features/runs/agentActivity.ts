@@ -1,13 +1,10 @@
 // Turn agent observations into readable timeline entries without changing their order or identity.
+import { agentRoleLabels } from '../../lib/agentModels'
 import { t } from '../../lib/i18n'
 import type { ModelUsage } from '../../types/tasks'
 import type { MonitorRecord } from './report'
 
-const roles: Record<string, string> = {
-  executor: 'Executor agent',
-  reporter: 'Reporting agent',
-  planner: 'Search planner',
-}
+const roles: Readonly<Record<string, string>> = agentRoleLabels
 
 // Request events record the role, not a transcript. Describe only the role's assigned job.
 const purposes: Record<string, string> = {

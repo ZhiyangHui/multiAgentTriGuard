@@ -115,7 +115,8 @@ def execute(task_id: str):
         pinned_batch = batch_id is not None and config and config.get("image_policy") == BATCH_IMAGE_POLICY
         if config:
             expected = requested_config(
-                settings, config["profile"], list(config["layers"]), config.get("selected_model")
+                settings, config["profile"], list(config["layers"]), config.get("selected_model"),
+                config.get("agent_models"),
             )
             if pinned_batch:
                 # Use the reference the API froze. A worker restart may change its default tag.
@@ -180,6 +181,13 @@ def execute(task_id: str):
         # Bind a private settings copy to this task; other runs keep their selected models.
         route = resolve_model(settings, config["model"] if config else settings.model_name)
         run_settings = settings.model_copy(update={"model_name": route.model})
+        # The provider boundary owns credentials. Roles receive only their selected client.
+        role_providers = {
+            role: ChatCompletionProvider(settings.model_copy(update={"model_name": name}))
+            for role, name in (config or {}).get("agent_models", {}).items()
+        }
+        # A mixed run has no single provider to attribute all of its calls to.
+        run_mode = "cloud" if role_providers else route.provider
         admitted_document = document
         sources = binding["case"].get("sources") if binding else None
         retrieval = binding["case"].get("retrieval") if binding else None
@@ -232,6 +240,7 @@ def execute(task_id: str):
             sandbox,
             persist_record,
             requested=config,
+            **({"role_providers": role_providers} if role_providers else {}),
             **({"passage_search": passage_search} if passage_search is not None else {}),
         )
 
@@ -239,8 +248,8 @@ def execute(task_id: str):
         status = Status.BLOCKED if outcome["blocked"] else Status.SUCCEEDED
         result = {"reasons": outcome["reasons"]} if outcome["blocked"] else outcome["result"]
 
-        # A legacy task may lack a frozen config. Attribute it to the route used by the worker.
-        result["mode"] = route.provider
+        # Per-call records carry exact model identities, even if a run spans providers.
+        result["mode"] = run_mode
 
         # Take one sample before publishing the result. Both the displayed duration and
         # the raw terminal receipt must describe exactly the same interval.
@@ -313,7 +322,7 @@ def execute(task_id: str):
         if workflow is not None and hasattr(workflow, "snapshot"):
             elapsed_ns = perf_counter_ns() - started_ns
             evidence = {
-                "mode": route.provider,
+                "mode": run_mode,
                 "monitoring": workflow.snapshot(),
                 "metrics": {
                     "duration_ms": elapsed_milliseconds(elapsed_ns),

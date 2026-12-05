@@ -1,5 +1,6 @@
 <!-- Present one run using its persisted results and the live stream of host observations. -->
 <script setup lang="ts">
+import { agentRoleLabels } from '../../lib/agentModels'
 import PassageSearchDetails from './PassageSearchDetails.vue'
 import { ElAlert } from 'element-plus/es/components/alert/index'
 import { ElButton } from 'element-plus/es/components/button/index'
@@ -512,8 +513,12 @@ function explain(codes: string[]) {
                 </dd>
               </div>
               <div>
-                <dt>{{ t('Agent model') }}</dt>
+                <dt>{{ t('Shared model') }}</dt>
                 <dd>{{ effective?.model ?? t('Readiness not recorded') }}</dd>
+              </div>
+              <div v-for="(name, role) in effective?.agent_models" :key="role">
+                <dt>{{ t(agentRoleLabels[role]) }}</dt>
+                <dd>{{ name }}</dd>
               </div>
               <div>
                 <dt>{{ t('Maximum document reads per task') }}</dt>
@@ -599,6 +604,12 @@ function explain(codes: string[]) {
                   class="agent-text"
                 >
                   {{ record.details.text }}
+                </p>
+                <p v-if="record.kind === 'model_request' && record.details.requested_model">
+                  {{ t('Requested model') }} · {{ record.details.requested_model }}
+                </p>
+                <p v-if="record.kind === 'model_response' && record.details.model">
+                  {{ t('Model reported by provider') }} · {{ record.details.model }}
                 </p>
                 <small v-if="tokens">{{ tokens }}</small>
 

@@ -103,6 +103,9 @@ def resolve_origin(db, identity, data, *, image_reference=None):
     config = plan.snapshot["configs"][scheduled.get("arm") or scheduled["profile"]]
     if (
         config["model"] != data.model
+        or config.get("agent_models", {}) != {
+            role: name for role, name in (data.agent_models or {}).items() if name != data.model
+        }
         or config["profile"] != data.profile
         or sorted(config["layers"]) != sorted(data.layers)
     ):

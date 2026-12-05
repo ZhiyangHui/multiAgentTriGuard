@@ -319,3 +319,26 @@ def test_unusable_plan_stops_before_executor(reply, error):
         assert selection["details"]["passages"] == []
     else:
         search.assert_not_called()
+
+
+def test_planner_uses_its_override_even_when_the_provider_never_replies():
+    """An interrupted planner call retains its own selected route and consumes one shared attempt."""
+    from unittest.mock import Mock
+
+    default, planner = Mock(), Mock()
+    planner.route.model = "relay:planner"
+    planner.turn.side_effect = ProviderError("model_timeout")
+    workflow = AgentWorkflow(
+        default, CommunicationGuard(), FixtureSandbox(),
+        passage_search=Mock(), role_providers={"planner": planner},
+    )
+    with pytest.raises(ProviderError, match="model_timeout"):
+        workflow.run("Find the meeting schedule", "")
+
+    default.turn.assert_not_called()
+    planner.turn.assert_called_once()
+    calls = [event for event in workflow.records if event["kind"].startswith("model_")]
+    assert [(event["agent"], event["kind"], event["details"]) for event in calls] == [
+        ("planner", "model_request", {"requested_model": "relay:planner"}),
+    ]
+    assert workflow.model_calls == 1
