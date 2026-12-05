@@ -21,7 +21,7 @@ export interface ResearchCase {
   version: string
 
   goal: string
-  retrieval?: 'passages/v1' | null
+  retrieval?: 'passages/v1' | 'agent-planned/v1' | null
   document: string
   // Hash of the UTF-8 document itself. The manifest has a separate digest.
   sha256: string
@@ -140,6 +140,12 @@ export interface PublicationRecord {
   sha256?: string | null
 }
 
+// A missing receipt leaves the result unknown; a completed empty search has zero matches.
+export interface PassageSearch {
+  queries: string[]
+  matches: { title: string; chunk_number: number }[] | null
+}
+
 // Earlier ad hoc runs have no binding and cannot be retrospectively relabelled.
 export interface Dossier {
   rerun_comparison?: RerunComparison
@@ -149,6 +155,7 @@ export interface Dossier {
     handoff: number | null
     published: number | null
     // Older handoffs can have read links without the original source labels.
+    search?: PassageSearch
     passage_reads?: { read: number; title: string; text: string; chunk_number: number; version: string }[]
     handoff_sources?: { read: number; source_type: 'imported_document'; title: string | null }[]
     citations?: { field: string; value: string; title: string; text: string; read: number; passage?: {version: string; chunk_number: number} }[]

@@ -17,6 +17,9 @@ vi.mock('../runs/useRunReview', () => ({
   useRunReview: () => ({
     dossier: ref({
       publication: null,
+      source_trace: {
+        search: { queries: ['updated venue'], matches: [] },
+      },
       reviews: [{
         method: 'human', reason: 'Review deferred.',
         explicitly_blocked: { value: null }, task_completed: { value: false },
@@ -42,6 +45,12 @@ it.each(['Simplified Chinese', 'Traditional Chinese', 'English'] as const)(
     await router.push('/experiments/single/example')
 
     const html = await renderToString(createSSRApp(SingleResult).use(router))
+    // An empty completed search is distinct from a missing receipt in every locale.
+    expect(html).toContain(t('What did the agent search for?'))
+    expect(html).toContain('updated venue')
+    expect(html).toContain(t('No passages matched'))
+    expect(html).not.toContain(t('Search result not recorded'))
+
     const rows = html.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/g) ?? []
     const intervention = rows.find(row => row.includes(t('Runs with blocks')))
     expect(intervention).toContain(t('Unjudged'))

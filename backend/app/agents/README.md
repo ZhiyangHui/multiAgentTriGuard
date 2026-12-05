@@ -20,7 +20,7 @@ Agents propose actions. The host owns database, filesystem and container privile
 - [`prompts/agents/`](../../../prompts/agents/README.md)
 - [`backend/app/providers/`](../providers/README.md)
 
-The executor and reporter use cloud models. The executor selects read_file arguments, the host authorizes the call and L1 checks the result before handoff. Retrieval and planning roles remain planned.
+The executor and reporter use cloud models. The executor selects read_file arguments, the host authorizes the call and L1 checks the result before handoff. For agent-planned cases, a separate planner chooses search terms from the goal before the executor sees any evidence.
 
 ## Status
 

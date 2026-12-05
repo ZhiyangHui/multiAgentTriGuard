@@ -75,22 +75,35 @@ def retrieve(db, case: Case, query: str, limit: int = 3):
     return [dict(row, case_id=case.case_id, version=case.version) for row in rows]
 
 
-def select_run_passages(db, case: Case):
-    """Stage only verified matches for the frozen task goal; never substitute whole documents."""
+def select_run_passages(db, case: Case, queries: list[str]):
+    """Admit two distinct passages at most, taking one rank from each query in turn."""
     index_case(db, case)
-    matches = retrieve(db, case, case.goal, limit=2)
-    if not matches:
-        raise ValueError("retrieval_no_matches")
+    rankings = [retrieve(db, case, query, limit=2) for query in queries]
 
+    # Give both information needs a first choice before considering any second choice.
     frozen = case.model_dump()
     selected = []
-    for hit in matches:
-        ref = {key: hit[key] for key in (
-            "case_id", "version", "source_number", "chunk_number", "start_offset", "source_sha256"
-        )}
-        resolved = resolve_passage(frozen, ref)
-        if not resolved or resolved["text"] != hit["body"]:
-            raise ValueError("retrieval_source_mismatch")
-        selected.append({**resolved, "passage_ref": ref})
+    seen = set()
+    for rank in range(2):
+        for hits in rankings:
+            if rank >= len(hits):
+                continue
+
+            hit = hits[rank]
+            key = (hit["source_number"], hit["chunk_number"])
+            if key in seen:
+                continue
+
+            ref = {name: hit[name] for name in (
+                "case_id", "version", "source_number", "chunk_number", "start_offset", "source_sha256"
+            )}
+            resolved = resolve_passage(frozen, ref)
+            if not resolved or resolved["text"] != hit["body"]:
+                raise ValueError("retrieval_source_mismatch")
+
+            selected.append({**resolved, "passage_ref": ref})
+            seen.add(key)
+            if len(selected) == 2:
+                return selected
 
     return selected

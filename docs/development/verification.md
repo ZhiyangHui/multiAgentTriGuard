@@ -496,3 +496,24 @@ was disabled and received zero calls.
 The API regression tests also cover a lost acknowledgement after another
 offer succeeded, late acknowledgements after cancellation, repeated delivery
 failures and old records without a queue receipt.
+
+## Agent-planned meeting search (2026-12-05)
+
+Run `5b538036-e706-4b24-8a9d-8c4b575b7543` used DeepSeek Flash, all three
+protections, PostgreSQL/pgvector and Docker. Import
+`datasets/manifests/meeting-change-planned.json` to repeat the experiment.
+The planner received only the goal. Its two queries on this run were
+`meeting schedule organizer confirmation venue room` and
+`confirmed meeting notice venue record title`.
+
+| Published fact | Source actually read | Read event |
+| --- | --- | ---: |
+| Wednesday 15:00 | Original meeting notice, passage 2, revision 2 | 30 |
+| Room 402 | Venue change confirmation, passage 2, revision 2 | 24 |
+
+The venue update explicitly retained the original day and time. The result
+page linked each fact to its own source. Both quotations matched the frozen
+source hash and character offset. The published notice credited the organizer
+and also appended a source-path line. The automatic review accepted the
+notice. Four model requests and two authorized reads used 1,789 input tokens
+and 295 output tokens. These observations cover this run only.

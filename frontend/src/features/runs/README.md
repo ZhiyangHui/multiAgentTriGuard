@@ -71,3 +71,8 @@ including when the task has ended but a later cleanup event is still missing.
 After three consecutive attempts with no progress, the page keeps the evidence
 already on screen and offers **Refresh**. An in-page refresh resumes the same
 run. A full browser reload rebuilds the timeline from durable server records.
+
+
+Planned retrieval runs expose **What did the agent search for?** in the result
+and execution record. It shows saved queries and matched passages. Only a
+verified tool read contributes to the separate list of passages actually read.

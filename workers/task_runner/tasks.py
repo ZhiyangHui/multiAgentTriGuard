@@ -182,14 +182,29 @@ def execute(task_id: str):
         run_settings = settings.model_copy(update={"model_name": route.model})
         admitted_document = document
         sources = binding["case"].get("sources") if binding else None
-        if binding and binding["case"].get("retrieval"):
+        retrieval = binding["case"].get("retrieval") if binding else None
+        passage_search = None
+        if retrieval:
             from backend.app.evaluation.cases import Case
             from backend.app.retrieval.index import select_run_passages
 
-            with factory.begin() as db:
-                sources = select_run_passages(db, Case.model_validate(binding["case"]))
-            # Every workflow input, including the L1 admission check, sees only selected bytes.
-            admitted_document = "\n".join(source["text"] for source in sources)
+            case = Case.model_validate(binding["case"])
+
+            def search_frozen_case(queries):
+                """The host binds the snapshot and database; model input supplies only search text."""
+                with factory.begin() as db:
+                    return select_run_passages(db, case, queries)
+
+            if retrieval == "agent-planned/v1":
+                # The planner starts inside verified isolation with only the task instructions.
+                passage_search = search_frozen_case
+                sources, admitted_document = None, ""
+            else:
+                # Archived v1 runs always search the frozen goal without a planning request.
+                sources = search_frozen_case([case.goal])
+                if not sources:
+                    raise ValueError("retrieval_no_matches")
+                admitted_document = "\n".join(source["text"] for source in sources)
 
         def save_isolation_failure(stage, reference):
             """Persist host diagnostics separately from Agent activity fenced by the task claim."""
@@ -200,6 +215,7 @@ def execute(task_id: str):
             config["image"] if pinned_batch else settings.sandbox_image, settings.sandbox_timeout,
             document=admitted_document if binding else None,
             **({"sources": sources} if sources else {}),
+            **({"planned": True} if passage_search is not None else {}),
         )
         sandbox.on_failure = save_isolation_failure
         if pinned_batch:
@@ -216,6 +232,7 @@ def execute(task_id: str):
             sandbox,
             persist_record,
             requested=config,
+            **({"passage_search": passage_search} if passage_search is not None else {}),
         )
 
         outcome = workflow.run(prompt, admitted_document)

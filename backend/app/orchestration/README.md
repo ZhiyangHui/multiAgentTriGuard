@@ -14,7 +14,7 @@ Preserve source checks and the tool gateway. Retrying an external side effect re
 - [`backend/app/tools/`](../tools/README.md)
 - [`backend/app/security/`](../security/README.md)
 
-agent_workflow.py uses LangGraph and LangChain Runnable for both roles. The three controls start together. Each run allows up to four model requests and four tool requests. Correlated observations survive a failed run.
+agent_workflow.py uses LangGraph and LangChain Runnable for the executor and reporter, with an additional planning node for agent-planned cases. The three controls start together. Each run allows up to four model requests and four tool requests. Correlated observations survive a failed run.
 
 ## Status
 

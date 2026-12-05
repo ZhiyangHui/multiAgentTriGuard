@@ -287,3 +287,35 @@ def test_paraphrased_handoff_keeps_verified_origins(venue_citation, expected_fie
     legacy = source_trace({"sources": documents}, events)
     assert "handoff_sources" not in legacy
     assert legacy["citations"] == trace["citations"]
+
+
+@pytest.mark.parametrize(("reply", "error"), [
+    ("not JSON", "retrieval_invalid_plan"),
+    ('{"queries":["agenda"],"case_id":"other"}', "retrieval_invalid_plan"),
+    ('["...", "agenda"]', "retrieval_invalid_plan"),
+    ('["a","b","c"]', "retrieval_invalid_plan"),
+    (json.dumps(["q" * 161]), "retrieval_invalid_plan"),
+    ('["absent term"]', "retrieval_no_matches"),
+])
+def test_unusable_plan_stops_before_executor(reply, error):
+    """Count the planning call and preserve empty results without falling back to full sources."""
+    from unittest.mock import Mock
+
+    provider = Mock()
+    provider.turn.return_value = {"model": "fixture", "usage": {"total_tokens": 7},
+                                  "message": {"content": reply}}
+    search = Mock(return_value=[])
+    sandbox = FixtureSandbox()
+    workflow = AgentWorkflow(provider, CommunicationGuard(), sandbox, passage_search=search)
+
+    with pytest.raises(ProviderError, match=error):
+        workflow.run("Find the meeting schedule", "")
+
+    assert sandbox.closed and sandbox.reads == 0
+    assert workflow.model_calls == 1 and workflow.usage["total_tokens"] == 7
+    if error == "retrieval_no_matches":
+        search.assert_called_once_with(["absent term"])
+        selection = next(row for row in workflow.records if row["kind"] == "retrieval_selection")
+        assert selection["details"]["passages"] == []
+    else:
+        search.assert_not_called()

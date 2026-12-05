@@ -76,6 +76,7 @@ export const sources = computed<Record<string, string>>(() => ({
   submitted_document: t('Source material'),
   model_output: t('Reporting agent output'),
   executor_message: t('Executor message'),
+  retrieval_plan: t('Search terms'),
   tool_arguments: t('Tool arguments'),
   tool_output: t('Isolated tool response'),
 }))

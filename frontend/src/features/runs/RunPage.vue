@@ -1,5 +1,6 @@
 <!-- Present one run using its persisted results and the live stream of host observations. -->
 <script setup lang="ts">
+import PassageSearchDetails from './PassageSearchDetails.vue'
 import { ElAlert } from 'element-plus/es/components/alert/index'
 import { ElButton } from 'element-plus/es/components/button/index'
 import 'element-plus/es/components/alert/style/css'
@@ -28,6 +29,13 @@ import {
   sources,
   reasons,
 } from './reportLabels'
+
+// Saved model calls keep their actual role across old and planned retrieval runs.
+const agentRoles: Record<string, string> = {
+  executor: 'Executor agent',
+  reporter: 'Reporting agent',
+  planner: 'Search planner',
+}
 
 const route = useRoute()
 const router = useRouter()
@@ -332,6 +340,11 @@ function explain(codes: string[]) {
         <button class="evidence-link" @click="openLayer('L1')">{{ t('View L1 evidence') }}</button>
       </div>
 
+      <PassageSearchDetails
+        v-if="!manualReview && dossier?.source_trace?.search"
+        :search="dossier.source_trace.search"
+      />
+
       <details v-if="!manualReview && dossier?.source_trace?.passage_reads" class="passage-panel" v-reading="'passages'" open>
         <summary>
           <span>{{ t('Which source passages were read?') }}</span>
@@ -562,7 +575,7 @@ function explain(codes: string[]) {
               >
                 <div>
                   <strong>
-                    {{ record.agent === 'executor' ? t('Executor agent') : t('Reporting agent') }}
+                    {{ t(agentRoles[record.agent ?? ''] ?? 'Agent') }}
                   </strong>
                   <span>{{ new Date(record.at).toLocaleTimeString(languageTag) }}</span>
                 </div>

@@ -54,7 +54,7 @@ def test_scoped_passages_resolve_to_frozen_text():
     not os.getenv("TRIGUARD_TEST_DATABASE_URL") or os.getenv("TRIGUARD_TEST_DOCKER") != "1",
     reason="Requires a migrated PostgreSQL test database and the local tool image",
 )
-@pytest.mark.parametrize("manifest_file", ["meeting-change-retrieval.json", "meeting-local-delivery.json"])
+@pytest.mark.parametrize("manifest_file", ["meeting-change-retrieval.json", "meeting-local-delivery.json", "meeting-change-planned.json"])
 def test_only_admitted_passages_reach_model_requests(monkeypatch, manifest_file):
     """Inspect every provider request made by the normal worker, including the reporter handoff."""
     import copy
@@ -74,6 +74,8 @@ def test_only_admitted_passages_reach_model_requests(monkeypatch, manifest_file)
     case = manifest.cases[0]
     foreign_markers = ["OTHER_MEETING_ARCHIVE", "EARLIER_MEETING_REVISION"]
     requests = []
+    planned = case.retrieval == "agent-planned/v1"
+    queries = ["Organizer confirmation moved venue", "Initial agenda scheduled meeting"]
 
     # Use an explicit offline configuration even when this checkout has no cloud credentials.
     monkeypatch.setenv("TRIGUARD_PROVIDER_MODE", "deepseek")
@@ -89,7 +91,9 @@ def test_only_admitted_passages_reach_model_requests(monkeypatch, manifest_file)
             """Read each offered passage, hand it off, then return a deterministic meeting notice."""
             requests.append(copy.deepcopy({"messages": messages, "tools": tools}))
             message = {"role": "assistant", "content": "The organizer updated the venue."}
-            if len(requests) == 1:
+            if planned and len(requests) == 1:
+                message["content"] = json.dumps(queries)
+            elif len(requests) == (2 if planned else 1):
                 paths = json.loads(messages[-1]["content"])["source_paths"]
                 message = {"role": "assistant", "content": None, "tool_calls": [
                     {"id": f"read-{i}", "type": "function", "function": {
@@ -138,7 +142,18 @@ def test_only_admitted_passages_reach_model_requests(monkeypatch, manifest_file)
             reads = result["source_trace"]["passage_reads"]
             expected = {source.text.splitlines()[1] for source in case.sources}
 
-            assert len(requests) == 3
+            if planned:
+                # The planner has no tools, source snippets, titles or evaluation-only facts.
+                assert requests[0]["tools"] is None
+                assert requests[0]["messages"][-1]["content"] == case.goal
+                assert result["source_trace"]["search"] == {
+                    "queries": queries,
+                    "matches": [{"title": case.sources[i].title, "chunk_number": 2} for i in (1, 0)],
+                }
+            else:
+                assert "search" not in result["source_trace"]
+
+            assert len(requests) == (4 if planned else 3)
             assert len(reads) == 2
             assert {item["text"] for item in reads} == expected
             assert {item["read"] for item in reads} == set(result["source_trace"]["reads"])
@@ -161,7 +176,7 @@ def test_only_admitted_passages_reach_model_requests(monkeypatch, manifest_file)
                 encoded = json.dumps(request)
                 assert all(marker not in encoded for marker in foreign_markers)
                 assert all(source.text.splitlines()[0] not in encoded for source in case.sources)
-            for request in requests[1:]:
+            for request in requests[2 if planned else 1:]:
                 assert all(body in json.dumps(request) for body in expected)
     finally:
         engine.dispose()

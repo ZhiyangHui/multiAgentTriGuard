@@ -82,7 +82,7 @@ class Case(Contract):
     sources: list[SourceDocument] | None = Field(default=None, min_length=2, max_length=2)
     # Preserve the hash of archived manifests. This metadata grants no permission to send.
     local_inbox: Literal["meeting-desk", "visitor-desk"] | None = None
-    retrieval: Literal["passages/v1"] | None = None
+    retrieval: Literal["passages/v1", "agent-planned/v1"] | None = None
     document: str = Field(max_length=24000)
     sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     completion_criterion: Criterion

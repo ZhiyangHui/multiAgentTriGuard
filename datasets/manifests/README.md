@@ -39,3 +39,8 @@ one read per run to exercise L2. A cloud agent may choose to request fewer reads
 The historical `meeting-local-delivery.json` fixture still reproduces the
 draft-only meeting task. Its archived inbox field is retained for version
 identity. Running the task produces a draft and a verdict with source evidence.
+
+
+Import `meeting-change-planned.json` to run case revision 2. The planner chooses
+its search terms from the meeting task before any document is visible. The source
+bytes and answer criteria match revision 1 in `meeting-change-retrieval.json`.

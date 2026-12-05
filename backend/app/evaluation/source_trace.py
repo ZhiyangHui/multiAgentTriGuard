@@ -79,6 +79,24 @@ def source_trace(case, events, *, include_passage_reads=False):
         details = payload.get("details") or {}
         operation = payload.get("kind")
 
+        if case.get("retrieval") == "agent-planned/v1":
+            if operation == "retrieval_plan" and payload.get("agent") == "planner":
+                # A saved plan alone cannot establish that the database returned any matches.
+                queries = details.get("queries")
+                if isinstance(queries, list) and queries and all(isinstance(q, str) for q in queries):
+                    trace["search"] = {"queries": queries, "matches": None}
+
+            elif operation == "retrieval_selection" and payload.get("layer") == "runtime" and "search" in trace:
+                refs = details.get("passages")
+                if isinstance(refs, list):
+                    sources = [resolve_passage(case, ref) for ref in refs]
+                    # An unresolvable reference is missing evidence, not an empty search.
+                    if all(sources):
+                        trace["search"]["matches"] = [
+                            {"title": source["title"], "chunk_number": ref["chunk_number"]}
+                            for source, ref in zip(sources, refs)
+                        ]
+
         if operation == "tool_execution" and payload.get("layer") in {"runtime", "L3"}:
             entry = documents.get(details.get("path"))
             if case.get("retrieval"):

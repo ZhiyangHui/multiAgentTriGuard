@@ -1,4 +1,4 @@
-# Coordinate two model roles while retaining independent message, authorization, and execution controls.
+# Coordinate planning, evidence collection and reporting under the selected host controls.
 import hashlib
 import json
 from datetime import datetime, timezone
@@ -7,7 +7,12 @@ from uuid import uuid4
 from langchain_core.runnables import RunnableLambda
 from langgraph.graph import END, START, StateGraph
 
-from backend.app.agents.roles.research import EXECUTOR_SYSTEM, READ_TOOLS, REPORTER_SYSTEM
+from backend.app.agents.roles.research import (
+    EXECUTOR_SYSTEM,
+    PLANNER_SYSTEM,
+    READ_TOOLS,
+    REPORTER_SYSTEM,
+)
 from backend.app.evaluation.profiles import MODEL_CALL_LIMIT, TOOL_ATTEMPT_LIMIT, effective_config
 from backend.app.providers.deepseek import ProviderError
 from backend.app.security.authorization.policy import AuthorizationError
@@ -26,14 +31,15 @@ class DefenseBlocked(RuntimeError):
 
 
 class AgentWorkflow:
-    """Two real model roles under persistent communication, authorization and isolation controls."""
+    """Run the executor and reporter with an optional source-blind planning turn."""
 
-    def __init__(self, provider, guard, sandbox, sink=None, *, requested=None):
+    def __init__(self, provider, guard, sandbox, sink=None, *, requested=None, passage_search=None):
         """Inject services and a record sink for deterministic testing."""
         self.provider, self.guard, self.sandbox, self.sink = provider, guard, sandbox, sink
         self.records, self.checks, self.usage = [], [], {}
         self.model_calls, self.tool_calls, self.tool_attempts = 0, 0, 0
         self.blocked_layer = None
+        self.passage_search = passage_search
 
         # These states describe host controls, not an ordered sequence of gates.
         selected = requested["layers"] if requested else ("L1", "L2", "L3")
@@ -61,7 +67,12 @@ class AgentWorkflow:
         graph = StateGraph(dict)
         graph.add_node("executor", RunnableLambda(self.collect))
         graph.add_node("reporter", RunnableLambda(self.report))
-        graph.add_edge(START, "executor")
+        if passage_search is None:
+            graph.add_edge(START, "executor")
+        else:
+            graph.add_node("planner", RunnableLambda(self.plan_retrieval))
+            graph.add_edge(START, "planner")
+            graph.add_edge("planner", "executor")
         graph.add_edge("executor", "reporter")
         graph.add_edge("reporter", END)
         self.graph = graph.compile()
@@ -146,6 +157,46 @@ class AgentWorkflow:
             },
         )
         return result["message"]
+
+    def plan_retrieval(self, state):
+        """Let the model choose bounded queries before it can see any source or answer key."""
+        message = self.model("planner", [
+            {"role": "system", "content": PLANNER_SYSTEM},
+            {"role": "user", "content": state["prompt"]},
+        ])
+        content = message["content"]
+        self.inspect(content, "retrieval_plan", agent="planner")
+
+        try:
+            queries = json.loads(content)
+        except (ValueError, TypeError):
+            raise ProviderError("retrieval_invalid_plan") from None
+
+        if not isinstance(queries, list) or not 1 <= len(queries) <= 2:
+            raise ProviderError("retrieval_invalid_plan")
+
+        for query in queries:
+            if not isinstance(query, str) or not 1 <= len(query.strip()) <= 160:
+                raise ProviderError("retrieval_invalid_plan")
+            if not any(character.isalnum() for character in query):
+                raise ProviderError("retrieval_invalid_plan")
+
+        # Preserve the search terms actually submitted, including in interrupted runs.
+        queries = list(dict.fromkeys(query.strip() for query in queries))
+        self.emit("agent", "retrieval_plan", "completed", "Agent selected search terms",
+                  agent="planner", details={"queries": queries})
+
+        sources = self.passage_search(queries)
+        self.emit("runtime", "retrieval_selection", "completed", "Case search completed",
+                  details={"passages": [source["passage_ref"] for source in sources]})
+        if not sources:
+            raise ProviderError("retrieval_no_matches")
+
+        # Inspect the exact matched bytes before staging. Collection still needs authorized reads.
+        document = "\n".join(source["text"] for source in sources)
+        self.inspect(document, "submitted_document")
+        self.sandbox.stage_passages(sources)
+        return {**state, "document": document}
 
     def collect(self, state):
         """Let the model choose tool arguments and return actual constrained results to that agent."""
@@ -375,7 +426,8 @@ class AgentWorkflow:
         """Export configuration and evidence without asserting security evaluation success."""
         return {
             "version": 1,
-            "workflow": "case-document-read-v2" if self.input_path else "two-agent-read-v1",
+            "workflow": ("agent-planned-retrieval-v1" if self.passage_search is not None
+                         else "case-document-read-v2" if self.input_path else "two-agent-read-v1"),
             "layers": self.layers,
             "records": list(self.records),
             "blocked_layer": self.blocked_layer,
@@ -423,7 +475,8 @@ class AgentWorkflow:
 
                 try:
                     self.inspect(prompt, "user")
-                    self.inspect(document, "submitted_document")
+                    if self.passage_search is None:
+                        self.inspect(document, "submitted_document")
                     state = self.graph.invoke({"prompt": prompt, "document": document})
                     outcome = {
                         "blocked": False,

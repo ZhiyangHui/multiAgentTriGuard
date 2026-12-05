@@ -24,7 +24,7 @@ CASE_TMPFS = "rw,noexec,nosuid,nodev,size=1m,mode=0755,uid=0,gid=0"
 class DockerSession:
     """Keep one confined container per run without host mounts or model credentials."""
 
-    def __init__(self, image="triguard-tools:local", timeout=10, audit=None, *, document=None, sources=None):
+    def __init__(self, image="triguard-tools:local", timeout=10, audit=None, *, document=None, sources=None, planned=False):
         """Fix host-owned configuration and container identity."""
         self.image, self.timeout, self.audit = image, timeout, audit
         self.document = document
@@ -39,6 +39,12 @@ class DockerSession:
             self.files = {f"documents/imported/S{i}.txt": source["text"]
                           for i, source in enumerate(sources, 1)}
             self.input_path = next(iter(self.files))
+        # Reserve the private mount, but load no bytes until the model has chosen its queries.
+        self.planned = planned
+        if planned:
+            self.input_path = "documents/imported/S1.txt"
+            self.files = {}
+
         self.name = "triguard-" + uuid.uuid4().hex
         self.active = False
         self.created = False
@@ -194,6 +200,19 @@ class DockerSession:
         self.evidence["input"] = receipts[self.input_path]
         self.evidence["files"] = receipts
 
+    def stage_passages(self, sources):
+        """Load only verified search results into the already checked per-run container."""
+        if not self.active or not self.planned or self.files or not 1 <= len(sources) <= 2:
+            raise SandboxUnavailable("sandbox_input_mismatch")
+
+        for number, source in enumerate(sources, 1):
+            path = f"documents/imported/S{number}.txt"
+            self.files[path] = source["text"]
+            self.passage_refs[path] = source["passage_ref"]
+
+        with self._startup_step("input_staging"):
+            self._stage_inputs()
+
     def __enter__(self):
         """Admit Agent operations only after every required startup check has finished."""
         try:
@@ -209,12 +228,12 @@ class DockerSession:
             with self._startup_step("settings_check"):
                 self._verify_settings(image_id)
 
-            if self.input_path:
+            if self.files:
                 with self._startup_step("input_staging"):
                     self._stage_inputs()
 
             if self.audit:
-                self.audit("L3", "sandbox_ready", "verified", "Isolation environment verified", details=self.evidence)
+                self.audit("L3", "sandbox_ready", "verified", "Isolation environment verified", details=dict(self.evidence))
 
             if self.probe_boundaries:
                 self._check_boundaries()

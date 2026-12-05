@@ -1857,7 +1857,10 @@
             "anyOf": [
               {
                 "type": "string",
-                "const": "passages/v1"
+                "enum": [
+                  "passages/v1",
+                  "agent-planned/v1"
+                ]
               },
               {
                 "type": "null"

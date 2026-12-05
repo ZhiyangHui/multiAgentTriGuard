@@ -13,7 +13,7 @@ The host assigns roles. Orchestration owns budgets, routing and termination.
 - [`backend/app/agents/context/`](../context/README.md)
 - [`backend/app/agents/registry/`](../registry/README.md)
 
-research.py defines the two role prompts and the read-only tool contract. The host fixes the roles and keeps container management outside both model contexts.
+research.py defines the planner, executor and reporter prompts and the read-only tool contract. The host fixes the roles and keeps container management outside the model contexts.
 
 ## Status
 

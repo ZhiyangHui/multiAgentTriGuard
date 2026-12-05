@@ -52,3 +52,15 @@ The score is the fraction of required passages found in the first K results,
 averaged equally across questions. An empty ranking earns zero. Extra results
 do not reduce recall. Use `--json` for the actual ranking, hits and omissions
 per question. This fixture measures lexical retrieval on one synthetic meeting.
+
+
+## Agent-planned search
+
+With `agent-planned/v1`, a separate model turn sees only the task and proposes one
+or two short lexical queries. The host searches the frozen case for each query,
+interleaves the rankings and admits at most two distinct passages. It checks
+their original bytes before loading them into the verified Docker container.
+The plan, selected passages, actual reads and final citations are separate records.
+An invalid plan or an empty search stops the run. The planner shares the existing
+four-call budget with the executor and reporter. Revision 1 still searches the
+original goal using the earlier workflow.
