@@ -24,6 +24,11 @@ and reporter requests at the provider boundary. It indexes a competing case and
 an older revision, then checks that their unique text and the current case's
 unselected lines are absent from every request. No cloud call is made.
 
+With `TRIGUARD_TEST_DOCKER=1`, `test_database_backup.py` runs the maintenance CLI
+against a disposable PostgreSQL 17 container. It requires the local
+`pgvector/pgvector:pg17` and tool images. The restored batch and scoped vector
+search are checked against the source. The model responses are deterministic.
+
 ## Related modules
 
 - [`database/`](../../database/README.md)

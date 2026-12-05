@@ -15,4 +15,4 @@ Preview cleanup and restrict it to known generated resources. Protect source, li
 
 ## Status
 
-This directory describes planned work. [Module milestones](../../docs/requirements/modules.md) · [Verification log](../../docs/development/verification.md) · [Project overview](../../README.md).
+The database CLI creates private PostgreSQL backups and restores trusted dumps to a new database. [Commands and recovery procedure](../../docs/operations/README.md). [Module milestones](../../docs/requirements/modules.md) · [Verification log](../../docs/development/verification.md) · [Project overview](../../README.md).

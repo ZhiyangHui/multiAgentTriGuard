@@ -442,3 +442,19 @@ The integration test downloads through the normal API and runs the verifier from
 inside the new ZIP. It accepts a reformatted copy of the correct download. It
 rejects a second batch with identical rates, a newer review that leaves all rates
 unchanged, and a JSON export record with an incorrect review count.
+
+## PostgreSQL recovery drill (2026-12-05)
+
+A disposable PostgreSQL 17 cluster held a normal meeting run and a blocked
+meeting run. The worker used deterministic model responses and the actual tool
+image. Both runs had a saved review. After a logical backup and restore into a
+new database, the result API returned the same batch report. The original JSON
+download matched the reproduction ZIP exported from the recovered database
+(two of two reviewed runs). The same pgvector query returned identical passages,
+source hashes, offsets and distances.
+
+A missing source database left no published backup. An occupied backup path and
+an existing database were preserved. Invalid input failed before database
+creation. Truncating a valid dump halfway through its table data left a fresh
+target with no partially restored table. The default CLI was also exercised
+against an isolated Compose project using the same service definition.

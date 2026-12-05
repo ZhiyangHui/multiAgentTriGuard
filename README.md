@@ -11,6 +11,7 @@ Start PostgreSQL, Redis, the task worker, API and Vue workspace with `.venv/bin/
 - [Runtime architecture](docs/architecture/runtime.md)
 - [Module milestones](docs/requirements/modules.md)
 - [Verification log](docs/development/verification.md)
+- [Back up or restore the workspace](docs/operations/README.md)
 
 ## Directory index
 
