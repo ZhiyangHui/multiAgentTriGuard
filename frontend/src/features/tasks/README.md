@@ -41,7 +41,8 @@ See the implementation scope and recorded checks below. [Module milestones](../.
 Setup opens in single-task mode. An example can be previewed before running; model and protection controls live under Run configuration.
 
 Starting either form saves the task and its dispatch deadline in one request.
-Retries of identical inputs from the same form reuse its launch key. The
+After a lost receipt, reimporting the same task or case with the same settings in
+the same tab reuses its launch key, even after a page reload. The
 accepted task runs and receives its assessment even after the tab closes.
 
 Rejected manifests show the task number, case identifier (when valid), and exact

@@ -5,6 +5,7 @@ import { computed, defineAsyncComponent, ref, watch, onBeforeUnmount, toRef } fr
 import { resultLocation, useRecordLink } from '../../app/experimentRoutes'
 import { useRouter } from 'vue-router'
 import { request } from '../../api/client'
+import { startBatch } from '../../api/startExperiment'
 import type { FrozenTariff } from './PairedResults.vue'
 import { useBatchExecution } from './useBatchExecution'
 import { statusLabel, t } from '../../lib/i18n'
@@ -96,13 +97,12 @@ const page = props.planId ? useReadingValue<number>('schedule-page', 0) : ref(0)
 
 // Every edit or navigation invalidates responses belonging to the previous form.
 let requestVersion = 0
-let planIdForSave = ''
 
 const input = computed(() => ({
   manifest: props.manifest,
   profiles: props.profiles,
   layers: props.layers,
-  ...(paired.value ? { baseline_layers: baseline.value } : {}),
+  ...(paired.value ? { baseline_layers: [...baseline.value].sort() } : {}),
   model: props.model,
   repeats: repeats.value,
   call_budget: budget.value,
@@ -193,15 +193,9 @@ async function submitPlan() {
   try {
     // The server checks the fingerprint before binding case revisions to this plan ID.
     if (previewResponse.value) {
-      await request('/batches/' + planIdForSave + '?start=true', {
-        method: 'PUT',
-        body: JSON.stringify({ plan: input.value, fingerprint: previewResponse.value.fingerprint }),
-      })
+      const startedPlan = await startBatch(input.value, previewResponse.value.fingerprint)
 
       if (requestVersion === versionAtStart) {
-        const startedPlan = planIdForSave
-        // A subsequent explicit launch of this retained preview is a new experiment.
-        planIdForSave = crypto.randomUUID()
         if (router.currentRoute.value.path === '/tasks') await router.push(resultLocation('batch', startedPlan))
       }
       return
@@ -215,7 +209,6 @@ async function submitPlan() {
 
     if (requestVersion === versionAtStart) {
       previewResponse.value = result
-      planIdForSave = crypto.randomUUID()
     }
   } catch (e) {
     if (requestVersion === versionAtStart) {

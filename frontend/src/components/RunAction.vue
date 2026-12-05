@@ -30,7 +30,10 @@ const hint = computed(() => {
       ? t('Check the message above, then choose the file again.')
       : t('Choose a file to enable this button.')
   }
-  return props.unavailable || t('Ready. Running opens the results page.')
+  if (props.unavailable) return props.unavailable
+
+  // A launch error already explains the next action beside the button.
+  return props.invalid ? '' : t('Ready. Running opens the results page.')
 })
 </script>
 
@@ -40,13 +43,14 @@ const hint = computed(() => {
       type="primary"
       :loading="busy"
       :disabled="!ready || checking || busy || !!unavailable"
-      :aria-describedby="hintId"
+      :aria-describedby="hint ? hintId : undefined"
       @click="emit('run')"
     >
       {{ label }}
     </el-button>
 
     <span
+      v-if="hint"
       :id="hintId"
       role="status"
     >

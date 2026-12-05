@@ -39,7 +39,7 @@ estimate** to inspect the saved tariff. The UI preserves sub-cent precision.
 
 ## Status
 
-The batch planner previews a validated manifest across read policies and repetitions, then saves the reviewed schedule at a stable URL. After preview, Start batch freezes the plan and admits the first slot in one request. The saved page shows progress and evidence. Older saved-only plans keep their explicit start action. [Module milestones](../../../../docs/requirements/modules.md) · [Verification log](../../../../docs/development/verification.md) · [Project overview](../../../../README.md).
+The batch planner previews a validated manifest across read policies and repetitions, then saves the reviewed schedule at a stable URL. After preview, Start batch freezes the plan and admits the first slot in one request. The saved page shows progress and evidence. After a lost receipt, starting the same preview again in the same tab reuses its batch ID across reloads. A confirmed start clears that ID for the next deliberate run. Older saved-only plans keep their explicit start action. [Module milestones](../../../../docs/requirements/modules.md) · [Verification log](../../../../docs/development/verification.md) · [Project overview](../../../../README.md).
 
 In **Run configuration**, the tool environment version opens the original image
 reservation. The event shows its full Docker image ID. Drafts without a reservation

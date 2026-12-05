@@ -47,6 +47,8 @@ const mode = ref<'manifest' | 'single'>('single')
 const requestedProfile = ref('')
 // Each new experiment starts with all three independent controls enabled.
 const selectedLayers = ref(['L1', 'L2', 'L3'])
+// Selecting the same switches in a different order must produce the same start request.
+const orderedLayers = computed(() => [...selectedLayers.value].sort())
 const compareLimits = ref(false)
 const submittingCase = ref(false)
 const exampleLoaded = ref(false)
@@ -202,7 +204,7 @@ async function execute() {
       ...task.value,
       assessment_language: locale.value,
       model: selectedModel.value,
-      layers: selectedLayers.value,
+      layers: orderedLayers.value,
       profile: profile.value,
     })
 
@@ -288,7 +290,7 @@ onActivated(async () => {
           v-if="mode === 'manifest'"
           :profiles="batchProfiles"
           :model="selectedModel"
-          :layers="selectedLayers"
+          :layers="orderedLayers"
           :profile="profile"
           @submitting="submittingCase = $event"
           @example-loaded="exampleLoaded = $event"

@@ -1474,6 +1474,10 @@ export const messages: Record<string, Translation> = {
     '请每次导入一个任务',
     '請每次導入一個任務',
   ],
+  'Start could not be confirmed. Retry with the same inputs and settings.': [
+    '尚未收到启动确认。请使用相同的输入和配置重试。',
+    '尚未收到啟動確認。請使用相同的輸入和設定重試。',
+  ],
   'Could not start the task': ['启动失败', '啓動失敗'],
   'Could not load data': ['加载失败', '載入失敗'],
   'EXPERIMENT SETUP': ['EXPERIMENT SETUP', 'EXPERIMENT SETUP'],

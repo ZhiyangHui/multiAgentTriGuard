@@ -458,3 +458,22 @@ an existing database were preserved. Invalid input failed before database
 creation. Truncating a valid dump halfway through its table data left a fresh
 target with no partially restored table. The default CLI was also exercised
 against an isolated Compose project using the same service definition.
+
+## Retrying a start after reloading the browser (2026-12-05)
+
+The production UI called the real start endpoints against a disposable database.
+For each entry point the test server saved the first start, recorded the queue
+delivery and returned HTTP 503 in place of the successful receipt. After a
+reload in the same tab, the operator selected the same inputs and retried.
+The batch required a fresh preview before confirmation.
+
+| Setup action | Start requests | Experiments saved | Queue deliveries |
+| --- | ---: | ---: | ---: |
+| Run the single-task example | 2 | 1 task | 1 |
+| Run the selected meeting-room case | 2 | 1 task | 1 |
+| Start the four-run meeting-room batch | 2 | 1 batch | 1 first slot |
+
+The result URLs matched the original saved IDs. Reloading and previewing
+issued no start requests. Queue delivery was recorded without executing a
+worker or calling a model. Frontend tests also cover a late receipt, a changed
+submission, an invalid receipt and browsers that disable tab storage.
