@@ -31,6 +31,9 @@ const router = useRouter()
 const startTask = createTaskLauncher('/cases/runs')
 const manifest = ref<Manifest>()
 const example = ref<ExampleControls | null>(null)
+// A new import always starts with the current host image until the user opts in.
+const canRequireOriginalImage = ref(false)
+const requireOriginalImage = ref(false)
 // A verified example uses its own host-checked model, independent of the setup form.
 const runUnavailable = computed(() => example.value ? '' : props.unavailable)
 const selected = ref('')
@@ -52,6 +55,8 @@ function clearPreview() {
   generation++
   manifest.value = undefined
   example.value = null
+  canRequireOriginalImage.value = false
+  requireOriginalImage.value = false
   emit('exampleLoaded', false)
   selected.value = ''
   filename.value = ''
@@ -71,6 +76,7 @@ async function validateSource(read: () => Promise<unknown>) {
     if (token === generation) {
       manifest.value = verified.manifest
       example.value = verified.example
+      canRequireOriginalImage.value = verified.canRequireOriginalImage
       selected.value = verified.example?.case_id ?? verified.manifest.cases[0].case_id
       emit('exampleLoaded', !!verified.example)
     }
@@ -162,7 +168,11 @@ async function execute() {
       model: props.model,
       ...(props.profile ? { profile: props.profile } : {}),
     }
-    const saved = await startTask({ manifest: manifest.value, ...controls })
+    const saved = await startTask({
+      manifest: manifest.value,
+      ...controls,
+      ...(canRequireOriginalImage.value && requireOriginalImage.value ? { require_original_image: true } : {}),
+    })
 
     if (router.currentRoute.value.path === '/tasks') await router.push(resultLocation('single', saved.id))
   } catch (err) {
@@ -228,7 +238,14 @@ async function execute() {
       </p>
       <div v-if="example" class="example-settings">
         <strong>{{ t('Rerun one case') }} · {{ example.case_id }}</strong>
-        <p>{{ t('The new run uses the tool environment on this server.') }}</p>
+        <label v-if="canRequireOriginalImage" class="image-choice">
+          <input v-model="requireOriginalImage" type="checkbox" :disabled="busy" aria-describedby="rerun-image-help" />
+          {{ t('Use the original tool image') }}
+        </label>
+        <p v-if="requireOriginalImage" id="rerun-image-help">
+          {{ t('If the original image is unavailable, the run stops before any model call.') }}
+        </p>
+        <p v-else id="rerun-image-help">{{ t('The new run uses the tool environment on this server.') }}</p>
         <p v-if="!example.origin">{{ t('This older example has no original review to compare.') }}</p>
         <p>{{ t('Agent model') }} · {{ example.model }}</p>
         <p>{{ t('Protections for this run') }} · {{ example.layers.join(' + ') || t('No optional protections') }}</p>
@@ -349,6 +366,22 @@ async function execute() {
   margin: 0;
   color: var(--muted);
   font-size: 14px;
+}
+
+.example-settings .image-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  padding-block: 6px;
+  cursor: pointer;
+}
+
+.image-choice input {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--accent, #0071e3);
 }
 
 .case-entry-actions {

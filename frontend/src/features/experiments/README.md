@@ -21,6 +21,12 @@ column follows the rerun's own latest saved review. Select a judgment to open it
 evidence, then return to the expanded comparison. An example from another workspace
 shows the archived findings and the evidence filename in its source ZIP.
 
+The same panel compares the Docker image IDs confirmed at startup. Expand the
+image summary for both versions and their startup records. A portable example
+can supply the original ID from its file. A missing ID leaves the comparison
+unknown after execution. Different images can affect timing, even when the
+selected model and protections match.
+
 ## Related modules
 
 - [`configs/experiments/`](../../../../configs/experiments/README.md)

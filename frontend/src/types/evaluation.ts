@@ -62,10 +62,25 @@ export interface RerunOrigin {
   run_id: string
   review_version: number
   findings: Record<Question, boolean | null>
+  image_id?: string | null
+}
+
+// An imported image ID has no local execution record to link to.
+export interface ToolImageObservation {
+  image_id: string
+  event: number | null
+}
+
+// Missing startup evidence keeps the image comparison unresolved.
+export interface ToolImageComparison {
+  status: 'same' | 'different' | 'pending' | 'unknown'
+  original: ToolImageObservation | null
+  current: ToolImageObservation | null
 }
 
 // Only this server can attach event numbers for evidence it has resolved locally.
 export interface RerunComparison {
+  tool_environment?: ToolImageComparison
   original: RerunOrigin & { events: Record<Question, number> | null }
   current: { findings: Record<Question, boolean | null>; events: Record<Question, number> } | null
 }
@@ -143,6 +158,7 @@ export interface Dossier {
   completion_assessment?: CompletionAssessment | null
   requested_config?: CaseConfig | null
   binding: {
+    required_image_id?: string
     requested_config?: CaseConfig
     case: ResearchCase
     manifest_id: string

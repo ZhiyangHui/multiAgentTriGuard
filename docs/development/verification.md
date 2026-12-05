@@ -392,3 +392,18 @@ execution, open **Compare with original run** and follow each finding to its rec
 The source batch and the new runs recorded different Docker image IDs. This
 acceptance covers repeatable inputs, verdict provenance and offline calculations.
 Comparing runtime or cost under identical environments requires the same image ID.
+
+## Tool image evidence on rerun results
+
+The two saved room-number reruns above were reopened after adding the image
+comparison. Their original examples predate the optional archived image ID.
+Both result pages recovered the original version from the batch member's startup
+record and showed that the rerun used a different image. The normal case linked
+to events 7 and 8 in the original and new runs respectively. The blocked case
+linked to events 8 and 9. Each link opened the full image ID at that event.
+Returning to the result restored both expanded sections.
+
+A fresh ZIP from the unchanged eight-run batch included the observed image in
+each example. Its standalone verifier checked the two IDs against their own
+run files and reproduced the report metrics. This check read existing results
+without launching another model request.

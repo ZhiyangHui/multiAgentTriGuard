@@ -19,14 +19,18 @@ export async function previewCaseInput(input: unknown) {
   }
 
   if (input && typeof input === 'object' && 'manifest' in input) {
-    const example = await request<ExampleControls>('/cases/preview-example', {
-      method: 'POST',
-      body: JSON.stringify(input),
-    })
+    // Keep the host's capability separate from the controls posted back on launch.
+    const preview = await request<ExampleControls & { can_require_original_image?: boolean }>(
+      '/cases/preview-example?include_image_option=true', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      },
+    )
 
-    return { manifest: input.manifest as Manifest, example }
+    const { can_require_original_image: canRequireOriginalImage = false, ...example } = preview
+    return { manifest: input.manifest as Manifest, example, canRequireOriginalImage }
   }
 
   await request('/cases/validate', { method: 'POST', body: JSON.stringify(input) })
-  return { manifest: input as Manifest, example: null }
+  return { manifest: input as Manifest, example: null, canRequireOriginalImage: false }
 }

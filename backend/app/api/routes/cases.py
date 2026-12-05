@@ -16,8 +16,8 @@ from backend.app.domain.tasks import TERMINAL
 from backend.app.evaluation.assessment_report import AssessmentReport, build_report
 from backend.app.evaluation.cases import (
     Case,
-    ExampleControls,
     ExampleInput,
+    ExamplePreview,
     Manifest,
     Review,
     ReviewBase,
@@ -92,24 +92,32 @@ def resolve_case_start(data: Start | ExampleInput):
     return case, config
 
 
-def check_origin(db, identity, data):
+def check_origin(db, identity, data, *, image_reference=None):
     """Report conflicting provenance consistently before any task or revision is saved."""
     try:
-        return resolve_origin(db, identity, data)
+        return resolve_origin(db, identity, data, image_reference=image_reference)
     except OriginMismatch as exc:
         raise HTTPException(422, "Example origin does not match the saved run") from exc
 
 
-@router.post("/cases/preview-example", response_model=ExampleControls, response_model_exclude_unset=True)
-def preview_example(data: ExampleInput, identity=Depends(owner), db=Depends(session)):
+@router.post("/cases/preview-example", response_model=ExamplePreview, response_model_exclude_unset=True)
+def preview_example(data: ExampleInput, include_image_option: bool = False, identity=Depends(owner), db=Depends(session)):
     """Check a portable launch input without saving a task, reserving a revision or dispatching work."""
     _, config = resolve_case_start(data)
     if config["profile"] != data.profile:
         raise HTTPException(422, "Example read policy conflicts with its protections")
 
     check_versions(db, data.manifest, register=False)
-    check_origin(db, identity, data)
-    return ExampleControls(**data.model_dump(exclude={"manifest"}, exclude_unset=True))
+    _, eligible_image = check_origin(
+        db, identity, data, image_reference=config["image"] if include_image_option else None,
+    )
+    controls = data.model_dump(exclude={"manifest"}, exclude_unset=True)
+
+    # Earlier clients pass the preview straight back as input. Advertise this
+    # read-only capability only to clients that explicitly requested it.
+    if include_image_option:
+        controls["can_require_original_image"] = eligible_image is not None
+    return ExamplePreview(**controls)
 
 
 @router.post("/cases/runs", response_model=TaskView, status_code=201)
@@ -119,9 +127,14 @@ def create_run(
 ):
     """Freeze the case and optional start request in the same transaction."""
     case, config = resolve_case_start(data)
-    origin = check_origin(db, identity, data)
+    origin, required_image = check_origin(
+        db, identity, data, image_reference=config["image"] if data.require_original_image else None,
+    )
+    if data.require_original_image and required_image is None:
+        raise HTTPException(422, "Original tool image cannot be verified in this workspace")
+
     check_versions(db, data.manifest, register=True)
-    task = bind_case(db, identity, data.manifest, case, config)
+    task = bind_case(db, identity, data.manifest, case, config, required_image_id=required_image)
 
     # The worker reads case.bound. Keep the old outcomes outside that input and its evaluator.
     if origin is not None:

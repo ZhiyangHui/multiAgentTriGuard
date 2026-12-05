@@ -17,7 +17,7 @@ from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.persistence.session import session_factory
 from backend.app.services.batch_attempts import begin_batch_work, claim_task
 from backend.app.services.batch_execution import dispatch_next
-from backend.app.services.batch_image import select_batch_image
+from backend.app.services.batch_image import require_local_image, select_batch_image
 from backend.app.services.case_reviews import (
     finish_task,
     recover_missing_case_reviews,
@@ -203,7 +203,12 @@ def execute(task_id: str):
         )
         sandbox.on_failure = save_isolation_failure
         if pinned_batch:
-            sandbox.select_batch_image = partial(select_batch_image, factory, batch_id, identity, config["image"])
+            sandbox.select_image = partial(select_batch_image, factory, batch_id, identity, config["image"])
+        elif binding and "required_image_id" in binding:
+            # Dispatch recovery reads the same committed ID, even if the tool tag has moved.
+            sandbox.select_image = partial(
+                require_local_image, binding["required_image_id"], unavailable="rerun_image_unavailable",
+            )
 
         workflow = AgentWorkflow(
             ChatCompletionProvider(run_settings),
@@ -275,6 +280,7 @@ def execute(task_id: str):
             "sandbox_unavailable",
             "sandbox_command_failed",
             "batch_image_unavailable",
+            "rerun_image_unavailable",
             "sandbox_invalid_response",
             "sandbox_cleanup_unconfirmed",
             "sandbox_configuration_mismatch",

@@ -74,6 +74,15 @@ function startupLabel(event: TaskEvent) {
   return t('Startup confirmed: {0}', names)
 }
 
+// Show the image from the selected event even when a newer report has different settings.
+const selectedStartupImage = computed(() => {
+  const event = selectedEvent.value
+  if (event?.kind !== 'monitor.record' || event.payload.kind !== 'controls_ready') return
+
+  const details = event.payload.details as { effective_config?: { image_id?: string } } | undefined
+  return details?.effective_config?.image_id
+})
+
 const manualReview = computed(() => route.query.review === 'manual')
 const section = useReadingValue<string>('record-tab', 'evidence')
 const inProgress = computed(() => ['queued', 'running'].includes(task.value?.status ?? ''))
@@ -1112,6 +1121,9 @@ function explain(codes: string[]) {
               </span>
               <span v-else-if="event.kind === 'monitor.record' && event.payload.kind === 'controls_ready'">
                 {{ startupLabel(event) }}
+                <small v-if="event === selectedEvent && selectedStartupImage" class="image-id">
+                  {{ t('Verified image') }} · <code>{{ selectedStartupImage }}</code>
+                </small>
               </span>
               <span v-else>
               {{

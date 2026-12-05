@@ -15,6 +15,7 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from backend.app.evaluation.case_revisions import canonical_digest
+from backend.app.evaluation.demo_examples import IMAGE_ID_PATTERN
 from backend.app.evaluation.profiles import Layer, Profile
 
 # Stable identifiers can safely be included in filenames and error messages.
@@ -195,6 +196,8 @@ class RerunOrigin(Contract):
     run_id: UUID = Field(strict=False)
     review_version: int = Field(ge=1, le=2147483647)
     findings: OutcomeSnapshot
+    # Evidence for comparison only. The execution host chooses its own tool image.
+    image_id: str | None = Field(default=None, pattern=IMAGE_ID_PATTERN)
 
 
 class Start(Contract):
@@ -207,6 +210,8 @@ class Start(Contract):
     model: str | None = Field(default=None, min_length=1, max_length=128)
     layers: list[Layer] | None = None
     origin: RerunOrigin | None = None
+    # Omission preserves existing launch fingerprints. Only an explicit choice pins a rerun.
+    require_original_image: bool | None = None
 
 
 class ExampleControls(Contract):
@@ -217,6 +222,12 @@ class ExampleControls(Contract):
     profile: Profile
     layers: list[Layer]
     origin: RerunOrigin | None = None
+
+
+class ExamplePreview(ExampleControls):
+    """Advertise a host-supported choice separately from the portable launch input."""
+
+    can_require_original_image: bool = False
 
 
 class ExampleInput(ExampleControls):

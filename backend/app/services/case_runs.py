@@ -4,7 +4,7 @@ from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.schemas.tasks import TaskCreate
 
 
-def bind_case(db, identity, manifest, case, config, *, reservation=None):
+def bind_case(db, identity, manifest, case, config, *, reservation=None, required_image_id=None):
     """Create a queued task and its immutable case evidence in the caller's transaction."""
     repo = TaskRepository(db)
     task = repo.create(identity, TaskCreate(title=case.case_id, prompt=case.goal), batch_reservation=reservation)
@@ -21,6 +21,8 @@ def bind_case(db, identity, manifest, case, config, *, reservation=None):
             "manifest_sha256": digest(manifest),
             "case": case.model_dump(exclude_none=True),
             **({"requested_config": config} if config else {}),
+            # This optional digest comes from the original host startup event, never a file field.
+            **({"required_image_id": required_image_id} if required_image_id is not None else {}),
         },
     )
     return task

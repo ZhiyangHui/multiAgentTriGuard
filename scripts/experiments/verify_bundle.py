@@ -143,12 +143,17 @@ def verify_comparison(slot, evidence, *, paired):
         raise ValueError(f"Compared interventions differ from archived events in slot {slot['number']}")
 
 
-def verify_readiness(slot, evidence, configurations):
-    """Resolve one paired run's effective settings and link against its own startup event."""
-    ready = next((
+def startup_event(evidence):
+    """Find the first recorded host startup in the archived event order."""
+    return next((
         event for event in evidence["events"]
         if event["kind"] == "monitor.record" and event["payload"].get("kind") == "controls_ready"
     ), None)
+
+
+def verify_readiness(slot, evidence, configurations):
+    """Resolve one paired run's effective settings and link against its own startup event."""
+    ready = startup_event(evidence)
     details = (ready["payload"].get("details") or {}) if ready else {}
     config = details.get("effective_config")
     number = slot["number"]
@@ -488,7 +493,7 @@ def verify(archive, calculate):
     """Check all file hashes, then recompute the entire metrics object and evidence joins."""
     from calculations import verify_review_owner
     from evaluation.case_revisions import canonical_digest, expected_bindings
-    from evaluation.demo_examples import example_guide, select_examples
+    from evaluation.demo_examples import example_guide, select_examples, startup_image_id
     from evaluation.export_record import verify_export_record
     from image_evidence import verify_image_selection
 
@@ -707,6 +712,13 @@ def verify(archive, calculate):
         supplied = json.loads(archive.read(f"examples/{name}.json"))
         if canonical_digest(supplied) != canonical_digest(example["request"]):
             raise ValueError(f"Example input differs from the frozen run: {name}")
+
+        # Compare an exported image with this run's own startup event even for unpaired plans.
+        evidence = json.loads(archive.read(f"runs/{example['run_id']}.json"))
+        ready = startup_event(evidence)
+        observed = startup_image_id(ready["kind"], ready["payload"]) if ready else None
+        if supplied["origin"].get("image_id") != observed:
+            raise ValueError(f"Example image differs from the original startup record: {name}")
     if archive.read("examples/README.md") != example_guide(examples).encode("utf-8"):
         raise ValueError("Example guide differs from the selected reviews")
 

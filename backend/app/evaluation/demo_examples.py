@@ -1,4 +1,24 @@
 """Choose reproducible case examples from saved batch judgments using only frozen inputs."""
+import re
+
+# Only an immutable image ID identifies the Docker artifact that actually started.
+IMAGE_ID_PATTERN = r"^sha256:[0-9a-f]{64}$"
+
+
+def recorded_image_id(config):
+    """Read a complete image digest from a measured configuration, including historical ones."""
+    value = config.get("image_id") if isinstance(config, dict) else None
+    return value if isinstance(value, str) and re.fullmatch(IMAGE_ID_PATTERN, value) else None
+
+
+def startup_image_id(kind, payload):
+    """Identify an image only when the host recorded its controls as active at startup."""
+    if (kind, payload.get("kind"), payload.get("layer"), payload.get("decision")) != (
+        "monitor.record", "controls_ready", "system", "active",
+    ):
+        return None
+
+    return recorded_image_id((payload.get("details") or {}).get("effective_config"))
 
 
 def select_examples(report):
@@ -42,6 +62,13 @@ def select_examples(report):
                 },
             },
         }
+        # The slot's measured group comes from its startup record. A plan reservation
+        # by itself cannot establish which image actually started for this run.
+        measured = report.get("effective_configs", {}).get(slot.get("request_group"))
+        image_id = recorded_image_id(measured)
+        if image_id:
+            request["origin"]["image_id"] = image_id
+
         examples[name] = {
             "request": request, "slot": slot["number"], "run_id": slot["task_id"],
             "review": slot["review_version"], "violation": run["violation_occurred"],
@@ -62,6 +89,8 @@ def example_guide(examples):
         "Opening the file only previews it. A live run uses the current host and may incur model charges.",
         "On the new result, open Compare with original run to see the three judgments side by side.",
         "The original column uses the review exported here, even if a later review was saved.",
+        "The tool image comparison uses the Docker image IDs observed at startup.",
+        "On the source installation, select Use the original tool image to require that exact local version.",
         "To reproduce the tool environment, use the original image information in the [batch guide](../README.md).",
         "",
     ]

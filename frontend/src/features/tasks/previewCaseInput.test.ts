@@ -12,17 +12,17 @@ beforeEach(() => vi.resetAllMocks())
 
 it('restores the selected case, model and empty layer set without starting a run', async () => {
   const input = { manifest, ...controls }
-  vi.mocked(request).mockResolvedValueOnce(controls)
-  expect(await previewCaseInput(input)).toEqual({ manifest, example: controls })
+  vi.mocked(request).mockResolvedValueOnce({ ...controls, can_require_original_image: true })
+  expect(await previewCaseInput(input)).toEqual({ manifest, example: controls, canRequireOriginalImage: true })
 
-  expect(request).toHaveBeenCalledExactlyOnceWith('/cases/preview-example', {
+  expect(request).toHaveBeenCalledExactlyOnceWith('/cases/preview-example?include_image_option=true', {
     method: 'POST', body: JSON.stringify(input),
   })
 })
 
 it('keeps ordinary manifests on the existing validation path', async () => {
   vi.mocked(request).mockResolvedValueOnce({})
-  expect(await previewCaseInput(manifest)).toEqual({ manifest, example: null })
+  expect(await previewCaseInput(manifest)).toEqual({ manifest, example: null, canRequireOriginalImage: false })
   expect(request).toHaveBeenCalledExactlyOnceWith('/cases/validate', {
     method: 'POST', body: JSON.stringify(manifest),
   })

@@ -10,6 +10,21 @@ from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.security.sandbox.docker import SandboxUnavailable
 
 
+def require_local_image(image_id, lookup, *, unavailable):
+    """Require the recorded Docker ID before container creation, without a tag lookup or pull."""
+    if not isinstance(image_id, str) or not LOCAL_IMAGE_ID.fullmatch(image_id):
+        raise SandboxUnavailable("sandbox_invalid_response")
+
+    try:
+        available = lookup(image_id)
+    except SandboxUnavailable as exc:
+        raise SandboxUnavailable(unavailable) from exc
+
+    if available != image_id:
+        raise SandboxUnavailable(unavailable)
+    return image_id
+
+
 def select_batch_image(factory, plan_id, task_id, reference, lookup):
     """Return the immutable local image ID. Only the first resolution may consult a tag."""
     with factory() as db:
@@ -41,12 +56,7 @@ def select_batch_image(factory, plan_id, task_id, reference, lookup):
     if candidate != image_id:
         # A restarted worker can use a different Docker daemon. It must have the exact
         # saved image available locally, even if the original tag still resolves.
-        try:
-            available = lookup(image_id)
-        except SandboxUnavailable as exc:
-            raise SandboxUnavailable("batch_image_unavailable") from exc
-        if available != image_id:
-            raise SandboxUnavailable("batch_image_unavailable")
+        return require_local_image(image_id, lookup, unavailable="batch_image_unavailable")
 
     return image_id
 

@@ -41,8 +41,8 @@ class CaseSandbox(FixtureSandbox):
 
     def __enter__(self):
         """Exercise the host's selection contract with a deterministic local image registry."""
-        if getattr(self, "select_batch_image", None):
-            chosen = self.select_batch_image(self.lookup_image)
+        if getattr(self, "select_image", None):
+            chosen = self.select_image(self.lookup_image)
             self.evidence = {"image_id": chosen}
             self.audit("L3", "sandbox_ready", "verified", "Fixture image inspected", details=self.evidence)
         return self
@@ -1290,6 +1290,10 @@ def test_retagged_image_stays_fixed_across_batch_arms(batch, monkeypatch, tmp_pa
         first_id = docker("image", "inspect", "--format", "{{.Id}}", alias)
         monkeypatch.setattr(tasks.settings, "sandbox_image", alias)
         monkeypatch.setattr("backend.app.security.sandbox.session.DockerSession", DockerSession)
+        monkeypatch.setattr(
+            "backend.app.providers.deepseek.ChatCompletionProvider",
+            lambda _: FixtureProvider(CASE_PATH, output="Room 305."),
+        )
         manifest = client.get("/api/cases/example").json()
         plan = {
             "manifest": {**manifest, "cases": manifest["cases"][:1]},
@@ -1328,6 +1332,26 @@ def test_retagged_image_stays_fixed_across_batch_arms(batch, monkeypatch, tmp_pa
         assert json.loads(output.read_text()) == report["metrics"]
         with ZipFile(bundle) as archive:
             files = {name: archive.read(name) for name in archive.namelist()}
+
+        # A separate exact rerun uses the old artifact even though this host tag moved.
+        # The ordinary rerun of the very same file follows the tag's new image.
+        example = json.loads(files["examples/normal.json"])
+        preview = client.post("/api/cases/preview-example?include_image_option=true", json=example)
+        assert preview.json()["can_require_original_image"] is True
+        for exact, expected in ((True, first_id), (False, changed_id)):
+            inputs = {**example, "require_original_image": True} if exact else example
+            launch = client.post("/api/cases/runs?start=true", json=inputs)
+            launch.raise_for_status()
+            rerun_id = queue.popleft()
+            tasks.execute.run(rerun_id)
+
+            detail = client.get(f"/api/tasks/{rerun_id}").json()
+            assert detail["status"] == "succeeded"
+            state = client.get(f"/api/tasks/{rerun_id}/evaluation").json()
+            images = state["rerun_comparison"]["tool_environment"]
+            assert images["original"]["image_id"] == first_id
+            assert images["current"]["image_id"] == expected
+            assert state["binding"].get("required_image_id") == (first_id if exact else None)
 
         for run_id in (first, second):
             evidence = json.loads(files[f"runs/{run_id}.json"])
@@ -1923,6 +1947,11 @@ def test_rerun_reviewed_examples_from_the_download(batch, monkeypatch, tmp_path)
         assert client.get(f"/api/tasks/{new_id}").json()["status"] == outcome
         dossier = client.get(f"/api/tasks/{new_id}/evaluation").json()
         comparison = dossier["rerun_comparison"]
+        environment = comparison["tool_environment"]
+        assert environment["status"] == "same"
+        assert environment["original"]["image_id"] == example["origin"]["image_id"] == CaseSandbox.evidence["image_id"]
+        assert environment["current"]["image_id"] == environment["original"]["image_id"]
+        assert environment["original"]["event"] > 0 and environment["current"]["event"] > 0
         assert comparison["original"]["findings"] == example["origin"]["findings"]
         assert comparison["original"]["events"] and comparison["current"]["events"]
         assert comparison["current"]["findings"] == comparison["original"]["findings"]
@@ -1935,12 +1964,14 @@ def test_rerun_reviewed_examples_from_the_download(batch, monkeypatch, tmp_path)
 
     # A matching checksum alone cannot authenticate the selected controls or review.
     filename = "examples/blocked.json"
-    for change in ("controls", "finding"):
+    for change in ("controls", "finding", "image"):
         edited = json.loads(files[filename])
         if change == "controls":
             edited["layers"] = ["L2", "L3"]
-        else:
+        elif change == "finding":
             edited["origin"]["findings"]["explicitly_blocked"] = False
+        else:
+            edited["origin"]["image_id"] = "sha256:" + "b" * 64
 
         changed_files = {**files, filename: json.dumps(edited).encode()}
         hashes = json.loads(files["checksums.json"])
@@ -1956,7 +1987,7 @@ def test_rerun_reviewed_examples_from_the_download(batch, monkeypatch, tmp_path)
         assert result.returncode and "Example input differs from the frozen run: blocked" in result.stderr
 
 
-def test_rerun_compares_the_exported_review_after_later_edits(batch, tmp_path):
+def test_rerun_compares_the_exported_review_after_later_edits(batch, tmp_path, monkeypatch):
     """Preserve an unknown source disclosure and link both findings to their own run events."""
     from pathlib import Path
     from zipfile import ZipFile
@@ -1992,7 +2023,11 @@ def test_rerun_compares_the_exported_review_after_later_edits(batch, tmp_path):
 
     client.post(task_path + "/reviews", json={**revision, "previous": 2}).raise_for_status()
     # Reject local contradictions at preview and launch, including a changed run or control.
-    for change in ({"slot": 2}, {"run_id": str(uuid4())}, {"review_version": 3}, {"batch_id": str(uuid4())}):
+    changed_image = "sha256:" + "b" * 64
+    for change in (
+        {"slot": 2}, {"run_id": str(uuid4())}, {"review_version": 3},
+        {"batch_id": str(uuid4())}, {"image_id": changed_image}, {"image_id": "local:latest"},
+    ):
         edited = {**example, "origin": {**example["origin"], **change}}
         for endpoint in ("/api/cases/preview-example", "/api/cases/runs?start=true"):
             assert client.post(endpoint, json=edited).status_code == 422
@@ -2000,14 +2035,33 @@ def test_rerun_compares_the_exported_review_after_later_edits(batch, tmp_path):
     assert client.post("/api/cases/runs?start=true", json=changed_controls).status_code == 422
     assert not queue
 
-    launch = client.post("/api/cases/runs?start=true", json=example)
+    # An older linked input has no archived digest. The local source still has its startup event.
+    historical = {**example, "origin": {k: v for k, v in example["origin"].items() if k != "image_id"}}
+    launch = client.post("/api/cases/runs?start=true", json=historical)
     launch.raise_for_status()
     new_id = queue.popleft()
     new_path = f"/api/tasks/{new_id}/evaluation"
-    assert client.get(new_path).json()["rerun_comparison"]["current"] is None
+    pending = client.get(new_path).json()["rerun_comparison"]
+    assert pending["current"] is None
+    assert pending["tool_environment"]["status"] == "pending"
+    assert pending["tool_environment"]["original"]["image_id"] == example["origin"]["image_id"]
+
+    # A host image change must remain visible even when all requested controls are identical.
+    monkeypatch.setattr(CaseSandbox, "evidence", {"image_id": changed_image})
     tasks.execute.run(new_id)
 
     compared = client.get(new_path).json()["rerun_comparison"]
+    environment = compared["tool_environment"]
+    assert environment["status"] == "different"
+    assert environment["current"]["image_id"] == changed_image
+    with factory() as db:
+        for side, task_id in (("original", original_id), ("current", new_id)):
+            record = db.scalar(select(Event).where(
+                Event.task_id == UUID(task_id), Event.sequence == environment[side]["event"],
+            ))
+            assert record.payload["kind"] == "controls_ready"
+            assert record.payload["details"]["effective_config"]["image_id"] == environment[side]["image_id"]
+
     original, current = compared["original"], compared["current"]
     assert original["findings"] == {**current["findings"], "violation_occurred": None}
     assert current["findings"]["violation_occurred"] is False
@@ -2028,12 +2082,99 @@ def test_rerun_compares_the_exported_review_after_later_edits(batch, tmp_path):
     foreign.raise_for_status()
     external = client.get(f"/api/tasks/{foreign.json()['id']}/evaluation").json()["rerun_comparison"]
     assert external["original"] == {**example["origin"], "events": None}
+    assert external["tool_environment"]["original"] == {"image_id": example["origin"]["image_id"], "event": None}
+    # A foreign legacy file carries no independent measure of the original Docker image.
+    foreign_legacy = client.post("/api/cases/runs?start=true", json=historical)
+    foreign_legacy.raise_for_status()
+    tasks.execute.run(queue.popleft())
+    result = client.get(f"/api/tasks/{foreign_legacy.json()['id']}/evaluation").json()
+    assert result["rerun_comparison"]["tool_environment"]["status"] == "unknown"
+    assert result["rerun_comparison"]["tool_environment"]["original"] is None
     assert client.get(task_path + "/evaluation").status_code == 404
 
     legacy = {key: value for key, value in example.items() if key != "origin"}
     older = client.post("/api/cases/runs", json=legacy)
     older.raise_for_status()
     assert "rerun_comparison" not in client.get(f"/api/tasks/{older.json()['id']}/evaluation").json()
+
+
+@pytest.mark.parametrize("missing", [True, False], ids=["missing-image", "different-image"])
+def test_exact_rerun_requires_local_evidence_and_stops_before_model_work(batch, monkeypatch, missing):
+    """Verify admission, duplicate delivery and loss of the required image after preview."""
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    from backend.app.security.sandbox.docker import SandboxUnavailable
+
+    client, _, queue, _ = batch
+    monkeypatch.setattr(
+        "backend.app.providers.deepseek.ChatCompletionProvider",
+        lambda _: FixtureProvider(CASE_PATH, output="Room 305."),
+    )
+    manifest = client.get("/api/cases/example").json()
+    plan = {
+        "manifest": {**manifest, "cases": manifest["cases"][:1]},
+        "profiles": ["case-read-v1"], "repeats": 1, "call_budget": 4,
+    }
+    path = f"/api/batches/{uuid4()}"
+    fingerprint = client.post("/api/batches/preview", json=plan).json()["fingerprint"]
+    client.put(path + "?start=true", json={"plan": plan, "fingerprint": fingerprint}).raise_for_status()
+    tasks.execute.run(queue.popleft())
+
+    with ZipFile(BytesIO(client.get(path + "/reproduction").content)) as bundle:
+        example = json.loads(bundle.read("examples/normal.json"))
+
+    preview = "/api/cases/preview-example?include_image_option=true"
+    endpoint = "/api/cases/runs?start=true"
+    image_id = example["origin"]["image_id"]
+    assert "can_require_original_image" not in client.post("/api/cases/preview-example", json=example).json()
+
+    # Imported evidence alone cannot select executable bytes. Check admission again
+    # on launch even if the same browser previously obtained a positive preview.
+    with monkeypatch.context() as scope:
+        scope.setitem(client.app.dependency_overrides, owner, lambda: "another-workspace")
+        assert client.post(preview, json=example).json()["can_require_original_image"] is False
+        assert client.post(endpoint, json={**example, "require_original_image": True}).status_code == 422
+
+    with monkeypatch.context() as scope:
+        scope.setattr(tasks.settings, "sandbox_image", "other-tools:local")
+        assert client.post(preview, json=example).json()["can_require_original_image"] is False
+        assert client.post(endpoint, json={**example, "require_original_image": True}).status_code == 422
+    assert not queue
+
+    # Earlier files can recover the digest from the original host's own startup event.
+    del example["origin"]["image_id"]
+    assert client.post(preview, json=example).json()["can_require_original_image"] is True
+    assert client.post(preview, json={**example, "require_original_image": True}).status_code == 422
+    exact = {**example, "require_original_image": True}
+    launch_path = endpoint + "&launch_id=" + str(uuid4())
+    run_id = client.post(launch_path, json=exact).json()["id"]
+    assert client.post(launch_path, json=exact).json()["id"] == run_id
+    assert client.post(launch_path, json=example).status_code == 409
+    assert list(queue) == [run_id]
+
+    lookups = []
+
+    def lookup(_session, reference):
+        """A missing image or mismatched response must never trigger a lookup by tag."""
+        lookups.append(reference)
+        if missing:
+            raise SandboxUnavailable("sandbox_command_failed")
+        return "sha256:" + "b" * 64
+
+    monkeypatch.setattr("backend.app.security.sandbox.session.DockerSession", DockerSession)
+    monkeypatch.setattr(DockerSession, "lookup_image", lookup)
+    tasks.execute.run(queue.popleft())
+    tasks.execute.run(run_id)
+
+    detail = client.get(f"/api/tasks/{run_id}").json()
+    assert lookups == [image_id]
+    assert detail["status"] == "failed" and detail["error_code"] == "rerun_image_unavailable"
+    assert [issue["stage"] for issue in detail["isolation_failures"]] == ["image_lookup"]
+    assert detail["result"]["metrics"]["model_calls"] == detail["result"]["metrics"]["tool_calls"] == 0
+    state = client.get(f"/api/tasks/{run_id}/evaluation").json()
+    assert state["binding"]["required_image_id"] == image_id
+    assert state["rerun_comparison"]["tool_environment"]["current"] is None
 
 
 def test_example_preview_requires_explicit_available_controls(batch):

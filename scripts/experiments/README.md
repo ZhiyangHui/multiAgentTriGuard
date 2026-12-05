@@ -173,6 +173,15 @@ workspace, preview and launch check them against that exact saved revision.
 On another installation, the comparison labels them as file-supplied. An older
 input without a source reference still launches a case without a comparison.
 
+New examples include the original tool image ID when the source run has a
+measured configuration. ZIP replay checks the ID against the archived startup
+event. An imported digest is descriptive. A researcher can request the exact
+image on the source installation when the host can independently identify it
+from its saved startup event under the configured tool reference. The worker
+stops before model work if the required image is missing. The default rerun
+uses the host's current image. Older linked inputs can use the local evidence
+even when the file itself predates image IDs.
+
 ### Identify a downloaded batch
 
 Open **Export** on a batch results page. Both downloads cover the whole frozen

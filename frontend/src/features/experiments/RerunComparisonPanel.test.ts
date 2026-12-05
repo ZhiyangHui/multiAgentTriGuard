@@ -69,6 +69,49 @@ describe('original-run comparison', () => {
     expect(html).not.toContain('Newly determined')
   })
 
+  it('links each image to the startup record in its own run', async () => {
+    const comparison = fixture()
+    comparison.tool_environment = {
+      status: 'different',
+      original: { image_id: 'sha256:' + 'a'.repeat(64), event: 7 },
+      current: { image_id: 'sha256:' + 'b'.repeat(64), event: 9 },
+    }
+
+    const html = await render(comparison)
+    expect(html).toContain('The runs used different tool images')
+    expect(html).toContain('/experiments/batch/batch-id/records/source-id?event=7')
+    expect(html).toContain('/experiments/single/rerun-id/records/rerun-id?event=9')
+    expect(html).toContain(comparison.tool_environment.current!.image_id)
+  })
+
+  it('describes an archive-only comparison and leaves the original version unlinked', async () => {
+    const comparison = fixture()
+    comparison.original.events = null
+    const image = 'sha256:' + 'a'.repeat(64)
+    comparison.tool_environment = {
+      status: 'same',
+      original: { image_id: image, event: null },
+      current: { image_id: image, event: 9 },
+    }
+
+    const html = await render(comparison)
+    expect(html).toContain('This tool image matches the imported version')
+    expect(html).toContain('Image version from the imported example')
+    expect(html).not.toContain('/records/source-id')
+  })
+
+  it.each([
+    ['unknown', 'Tool image comparison unavailable'],
+    ['pending', 'Waiting for the tool environment to start'],
+  ] as const)('distinguishes %s startup evidence', async (status, label) => {
+    const comparison = fixture()
+    comparison.tool_environment = { status, original: null, current: null }
+
+    const html = await render(comparison)
+    expect(html).toContain(label)
+    expect(html).not.toContain('View rerun startup record')
+  })
+
   it('keeps a pending review separate from a saved negative finding', async () => {
     const html = await render({ ...fixture(), current: null })
     expect(html).toContain('This run has no saved review yet.')

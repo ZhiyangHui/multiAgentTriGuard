@@ -304,7 +304,11 @@ const groups = computed<ComparisonGroup[]>(() => {
     </template>
 
     <template v-if="dossier?.rerun_comparison" #comparison>
-      <RerunComparisonPanel :comparison="dossier.rerun_comparison" :run-id="task.id" />
+      <RerunComparisonPanel
+        :comparison="dossier.rerun_comparison"
+        :run-id="task.id"
+        :requires-original-image="Boolean(dossier.binding?.required_image_id)"
+      />
     </template>
 
     <template #evaluation>

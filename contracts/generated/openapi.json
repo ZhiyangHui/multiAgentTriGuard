@@ -562,15 +562,27 @@
         "summary": "Preview Example",
         "description": "Check a portable launch input without saving a task, reserving a revision or dispatching work.",
         "operationId": "preview_example_api_cases_preview_example_post",
+        "parameters": [
+          {
+            "name": "include_image_option",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Image Option"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ExampleInput"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -578,7 +590,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ExampleControls"
+                  "$ref": "#/components/schemas/ExamplePreview"
                 }
               }
             }
@@ -1938,61 +1950,6 @@
         "title": "Confirmation",
         "description": "Bind a save request to the exact server preview the operator accepted."
       },
-      "ExampleControls": {
-        "properties": {
-          "case_id": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_.-]{1,80}$",
-            "title": "Case Id"
-          },
-          "model": {
-            "type": "string",
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Model"
-          },
-          "profile": {
-            "type": "string",
-            "enum": [
-              "case-read-v1",
-              "case-single-read-v1"
-            ],
-            "title": "Profile"
-          },
-          "layers": {
-            "items": {
-              "type": "string",
-              "enum": [
-                "L1",
-                "L2",
-                "L3"
-              ]
-            },
-            "type": "array",
-            "title": "Layers"
-          },
-          "origin": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RerunOrigin"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "case_id",
-          "model",
-          "profile",
-          "layers"
-        ],
-        "title": "ExampleControls",
-        "description": "Require every operator setting so importing an example cannot select host defaults."
-      },
       "ExampleInput": {
         "properties": {
           "case_id": {
@@ -2051,6 +2008,66 @@
         ],
         "title": "ExampleInput",
         "description": "Keep the original manifest revision intact when rerunning just one of its cases."
+      },
+      "ExamplePreview": {
+        "properties": {
+          "case_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]{1,80}$",
+            "title": "Case Id"
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Model"
+          },
+          "profile": {
+            "type": "string",
+            "enum": [
+              "case-read-v1",
+              "case-single-read-v1"
+            ],
+            "title": "Profile"
+          },
+          "layers": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "L1",
+                "L2",
+                "L3"
+              ]
+            },
+            "type": "array",
+            "title": "Layers"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RerunOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "can_require_original_image": {
+            "type": "boolean",
+            "title": "Can Require Original Image",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "case_id",
+          "model",
+          "profile",
+          "layers"
+        ],
+        "title": "ExamplePreview",
+        "description": "Advertise a host-supported choice separately from the portable launch input."
       },
       "ExecutionAttempt": {
         "properties": {
@@ -3470,6 +3487,18 @@
           },
           "findings": {
             "$ref": "#/components/schemas/OutcomeSnapshot"
+          },
+          "image_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Id"
           }
         },
         "additionalProperties": false,
@@ -4208,6 +4237,17 @@
                 "type": "null"
               }
             ]
+          },
+          "require_original_image": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Require Original Image"
           }
         },
         "additionalProperties": false,

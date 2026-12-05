@@ -45,8 +45,8 @@ class DockerSession:
         self.evidence = {}
         self.probe_boundaries = True
         self.on_failure = None
-        # Batch runs supply a host-owned selector. Standalone runs resolve their configured tag.
-        self.select_batch_image = None
+        # Batches and exact-image reruns supply a host-owned selection. Other runs use the tag.
+        self.select_image = None
 
     def command(self, args, data=None, *, max_output=40000):
         """Run bounded Docker commands without a shell."""
@@ -198,10 +198,10 @@ class DockerSession:
         """Admit Agent operations only after every required startup check has finished."""
         try:
             with self._startup_step("image_lookup"):
-                if self.select_batch_image is None:
+                if self.select_image is None:
                     image_id = self.lookup_image(self.image)
                 else:
-                    image_id = self.select_batch_image(self.lookup_image)
+                    image_id = self.select_image(self.lookup_image)
 
             with self._startup_step("container_start"):
                 self._launch(image_id)

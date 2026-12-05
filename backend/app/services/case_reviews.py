@@ -12,7 +12,7 @@ from backend.app.evaluation.source_trace import source_trace
 from backend.app.persistence.models.task import Event, Task, now
 from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.services.completion_assessments import STATES, assessment_status
-from backend.app.services.rerun_comparison import review_outcomes
+from backend.app.services.rerun_comparison import compare_tool_images, review_outcomes
 
 logger = logging.getLogger(__name__)
 
@@ -31,9 +31,9 @@ def dossier(db, task):
     evidence = observations(task, events, Case(**bound["case"])) if bound else []
 
     # A cancelled run may have no terminal snapshot. Its committed readiness event still counts.
-    effective = next(
+    ready = next(
         (
-            event.payload["details"]["effective_config"]
+            event
             for event in events
             if event.kind == "monitor.record"
             and event.payload.get("kind") == "controls_ready"
@@ -41,6 +41,8 @@ def dossier(db, task):
         ),
         None,
     )
+    effective = ready.payload["details"]["effective_config"] if ready else None
+
     receipt = None
     terminal = next(
         (event for event in reversed(events) if event.kind == f"task.{task.status}"), None
@@ -75,6 +77,9 @@ def dossier(db, task):
         result["rerun_comparison"] = {
             "original": origin,
             "current": review_outcomes(review_events[-1]) if review_events else None,
+            "tool_environment": compare_tool_images(
+                db, task.owner, origin, ready, running=task.status not in TERMINAL,
+            ),
         }
     return result
 

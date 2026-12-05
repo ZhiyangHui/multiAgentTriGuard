@@ -22,6 +22,11 @@ directly and launch with pulling disabled. The daemon's container inspection
 confirms the image actually used. An unavailable reserved ID stops the slot
 before any model call. The API does not need access to the Docker daemon.
 
+A standalone example rerun can explicitly require its original image. Admission
+derives the ID from a startup event owned by this workspace under the current
+tool reference. The worker verifies that exact ID locally before creating the
+container. A missing image produces a startup diagnostic with zero model calls.
+
 Startup failures identify the step that stopped the run: image lookup, container
 launch, settings verification, input preparation, or the boundary self-test.
 The worker records the step and its generated container name without storing

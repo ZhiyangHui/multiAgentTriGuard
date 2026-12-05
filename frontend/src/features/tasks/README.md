@@ -18,7 +18,10 @@ The built-in preview loads the normal and risk pair for comparison.
 In **Multiple tasks**, importing a reproduction bundle's `examples/normal.json`
 or `examples/blocked.json` selects one case and previews its original model,
 read policy and requested layers. The host checks that these settings are available.
-Only **Run this example** starts a new execution.
+Only **Run this example** starts a new execution. For a locally verified source
+using the host's configured tool image reference, **Use the original tool image**
+can be selected before launch. This freezes the observed version even if the tag
+moves. A different import resets the choice to the current host image.
 
 The model selector shows the host catalog and marks missing credentials. The chosen model applies to single tasks and every slot in a batch. All three protections start enabled.
 Single tasks, selected manifest cases and batches share the layer selection. File reading rules are collapsed by default. The standard policy allows rereading
