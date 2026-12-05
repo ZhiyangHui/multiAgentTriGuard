@@ -7,6 +7,8 @@ from pathlib import Path
 from pydantic import TypeAdapter
 
 from backend.app.evaluation.batch_report import BatchReport, replay_metrics
+from backend.app.evaluation.case_revisions import canonical_digest
+from backend.app.evaluation.export_record import verify_export_record
 from backend.app.evaluation.metrics import JudgedRun, summarize
 
 
@@ -21,8 +23,18 @@ def main():
     raw = args.input.read_bytes()
     if raw.lstrip().startswith(b"{"):
         # The archived rates are descriptive. Always recompute them from the selected judgments.
+        document = json.loads(raw)
+        issued = "export_metadata" in document
+        if issued:
+            metadata = document.pop("export_metadata")
+            verify_export_record(document, metadata)
+            raw = json.dumps(document)
+
+        # Historical JSON reports predate export records and keep their original replay path.
         archive = BatchReport.model_validate_json(raw)
         report = replay_metrics(archive)
+        if issued and canonical_digest(report) != canonical_digest(archive.metrics):
+            raise ValueError("Recomputed metrics differ from the issued batch report")
     else:
         runs = TypeAdapter(list[JudgedRun]).validate_json(raw)
 

@@ -318,3 +318,13 @@ A second test simulates a restarted worker that lacks the saved image. The
 worker looks up only the saved ID, spends zero model calls on that slot and
 preserves the original reservation for the next slot. Historical plans retain
 their original per-run observations.
+
+## Batch export records
+
+The download integration test reads both formats at the same report revision.
+After one of eight planned runs has a saved review, both downloads record 1/8
+coverage and identify the same run and review version. A changed version in the
+JSON fails replay. Changing the ZIP coverage to 8/8 and updating its file hash
+also fails verification. The partial-review fixture separately checks that a
+new human review can leave all three outcomes unknown and still count as one
+saved review. Old report JSON continues to replay without an export record.

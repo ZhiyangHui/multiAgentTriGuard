@@ -50,8 +50,9 @@ inspect unresolved findings or download the displayed report. The worker saves
 the first review and recovers missing case reviews from stored evidence at startup. Refresh loads the latest saved
 review for each task. Opening the page does not score or dispatch work.
 
-The reproduction download pins the ZIP to the displayed report using its ETag.
-If the results have changed, refresh before downloading the new evidence.
+In **Export**, the JSON report and reproduction ZIP both cover the entire frozen
+batch, including cases outside the selected comparison. Both downloads check the
+displayed revision. If a review has changed, refresh the results before exporting.
 
 The setup page shows the four most recently active experiments. The history at
 `/experiments` pages through the same list. Each standalone task and each batch

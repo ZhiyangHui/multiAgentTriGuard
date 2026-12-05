@@ -487,7 +487,8 @@ def verify_attempts(archive, slot, evidence, plan_id, binding, prior_files):
 def verify(archive, calculate):
     """Check all file hashes, then recompute the entire metrics object and evidence joins."""
     from calculations import verify_review_owner
-    from case_revisions import canonical_digest, expected_bindings
+    from evaluation.case_revisions import canonical_digest, expected_bindings
+    from evaluation.export_record import verify_export_record
     from image_evidence import verify_image_selection
 
     names = archive.namelist()
@@ -691,6 +692,9 @@ def verify(archive, calculate):
 
     if reviewed != set(judgments):
         raise ValueError("Archived judgments do not match reviewed slots")
+
+    # Verify the export index after its underlying reviews have been matched to original run files.
+    verify_export_record(report, json.loads(archive.read("export.json")))
     return metrics
 
 

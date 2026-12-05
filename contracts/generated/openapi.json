@@ -312,6 +312,66 @@
         }
       }
     },
+    "/api/batches/{plan_id}/report/download": {
+      "get": {
+        "tags": [
+          "batch plans"
+        ],
+        "summary": "Download Batch Report",
+        "description": "Download a readable batch report with its issuance time and exact review selection.",
+        "operationId": "download_batch_report_api_batches__plan_id__report_download_get",
+        "parameters": [
+          {
+            "name": "plan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Plan Id"
+            }
+          },
+          {
+            "name": "if-match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportedBatchReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/batches/{plan_id}/reproduction": {
       "get": {
         "tags": [
@@ -1955,6 +2015,210 @@
         ],
         "title": "ExperimentTask",
         "description": "Accept experiment choices separately from the stored task input."
+      },
+      "ExportCoverage": {
+        "properties": {
+          "planned": {
+            "type": "integer",
+            "title": "Planned"
+          },
+          "reviewed": {
+            "type": "integer",
+            "title": "Reviewed"
+          },
+          "unreviewed": {
+            "type": "integer",
+            "title": "Unreviewed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "planned",
+          "reviewed",
+          "unreviewed"
+        ],
+        "title": "ExportCoverage",
+        "description": "Count saved reviews, including reviews with an unresolved question."
+      },
+      "ExportMetadata": {
+        "properties": {
+          "format": {
+            "type": "string",
+            "const": "batch-export/v1",
+            "title": "Format"
+          },
+          "generated_at": {
+            "type": "string",
+            "title": "Generated At"
+          },
+          "batch_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Batch Id"
+          },
+          "report_format": {
+            "type": "string",
+            "title": "Report Format"
+          },
+          "snapshot_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Snapshot Sha256"
+          },
+          "scope": {
+            "type": "string",
+            "const": "entire_batch",
+            "title": "Scope"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/ExportCoverage"
+          },
+          "selected_reviews": {
+            "items": {
+              "$ref": "#/components/schemas/ExportReview"
+            },
+            "type": "array",
+            "title": "Selected Reviews"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "format",
+          "generated_at",
+          "batch_id",
+          "report_format",
+          "snapshot_sha256",
+          "scope",
+          "coverage",
+          "selected_reviews"
+        ],
+        "title": "ExportMetadata",
+        "description": "Describe when the complete batch was exported and which reviews it contained."
+      },
+      "ExportReview": {
+        "properties": {
+          "slot": {
+            "type": "integer",
+            "title": "Slot"
+          },
+          "run_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Run Id"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "slot",
+          "run_id",
+          "version"
+        ],
+        "title": "ExportReview",
+        "description": "Identify the saved revision included for a numbered slot."
+      },
+      "ExportedBatchReport": {
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "batch-report/v1",
+              "batch-report/v2",
+              "batch-report/v3",
+              "batch-report/v4",
+              "batch-report/v5",
+              "batch-report/v6",
+              "batch-report/v7",
+              "batch-report/v8",
+              "batch-report/v9",
+              "batch-report/v10"
+            ],
+            "title": "Format",
+            "default": "batch-report/v1"
+          },
+          "plan_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Plan Id"
+          },
+          "fingerprint": {
+            "type": "string",
+            "title": "Fingerprint"
+          },
+          "manifest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Manifest-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plan": {
+            "$ref": "#/components/schemas/Preview"
+          },
+          "image_pin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BatchImagePin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "effective_configs": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Effective Configs"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/SlotReview"
+            },
+            "type": "array",
+            "title": "Slots"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/JudgedRun"
+            },
+            "type": "array",
+            "title": "Runs"
+          },
+          "metrics": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metrics"
+          },
+          "export_metadata": {
+            "$ref": "#/components/schemas/ExportMetadata"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "plan_id",
+          "fingerprint",
+          "plan",
+          "effective_configs",
+          "slots",
+          "runs",
+          "metrics",
+          "export_metadata"
+        ],
+        "title": "ExportedBatchReport",
+        "description": "Keep the live report fields readable by name in the downloaded JSON."
       },
       "FieldIssue": {
         "properties": {

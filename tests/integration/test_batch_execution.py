@@ -691,6 +691,9 @@ def test_batch_report_replays_selected_revisions(batch, tmp_path):
     empty = client.get(endpoint).json()
     assert not empty["runs"] and not queue
     assert [slot["exclusion"] for slot in empty["slots"]] == ["not_started"] * 8
+    initial = client.get(endpoint + "/download").json()["export_metadata"]
+    assert initial["coverage"] == {"planned": 8, "reviewed": 0, "unreviewed": 8}
+    assert initial["selected_reviews"] == []
 
     client.post(path + "/resume").raise_for_status()
     tasks.execute.run(queue.popleft())
@@ -725,6 +728,11 @@ def test_batch_report_replays_selected_revisions(batch, tmp_path):
     current = client.get(endpoint).json()
     assert client.put(task_path + "/initial-review").json()["reviews"][-1]["method"] == "human"
     assert current["slots"][0]["review_version"] == 2 and len(current["runs"]) == 1
+    revised_record = client.get(endpoint + "/download").json()["export_metadata"]
+    assert revised_record["coverage"] == {"planned": 8, "reviewed": 1, "unreviewed": 7}
+    assert revised_record["selected_reviews"] == [
+        {"slot": current["slots"][0]["number"], "run_id": first["judged"]["run_id"], "version": 2}
+    ]
     group = next(iter(current["metrics"]["configurations"].values()))
     assert group["normal_completion"] == {
         "numerator": 0,
@@ -1763,6 +1771,91 @@ def test_fixed_request_rate_and_offline_report(batch, monkeypatch, tmp_path):
         [sys.executable, "-m", "scripts.experiments.summarize", archive, output], check=True
     )
     assert json.loads(output.read_text()) == archived["metrics"]
+
+
+def test_batch_downloads_identify_the_same_frozen_reviews(batch, tmp_path):
+    """Check both real download paths and reject a changed index even with refreshed file hashes."""
+    from hashlib import sha256
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    from backend.app.evaluation.batch_report import ExportedBatchReport
+
+    client, _, queue, save = batch
+    path = save(32)
+    report_path = path + "/report"
+    json_path = report_path + "/download"
+    old_tag = client.get(report_path).headers["etag"]
+
+    client.post(path + "/resume").raise_for_status()
+    tasks.execute.run(queue.popleft())
+    assert client.get(json_path, headers={"If-Match": old_tag}).status_code == 412
+
+    visible = client.get(report_path)
+    headers = {"If-Match": visible.headers["etag"]}
+    reply = client.get(json_path, headers=headers)
+    reply.raise_for_status()
+    ExportedBatchReport.model_validate_json(reply.content)
+
+    document = reply.json()
+    record = document.pop("export_metadata")
+    assert document == visible.json()
+    assert record["scope"] == "entire_batch"
+    assert record["snapshot_sha256"] == headers["If-Match"].strip('"')
+    assert record["coverage"] == {"planned": 8, "reviewed": 1, "unreviewed": 7}
+
+    # A new download has its own issuance time but still identifies the same reviews.
+    second = client.get(json_path, headers=headers)
+    newer = second.json()["export_metadata"]
+    assert newer["snapshot_sha256"] == record["snapshot_sha256"]
+    assert newer["generated_at"] > record["generated_at"]
+    assert second.headers["content-disposition"] != reply.headers["content-disposition"]
+
+    bundle = client.get(path + "/reproduction", headers=headers)
+    bundle.raise_for_status()
+    with ZipFile(BytesIO(bundle.content)) as archive:
+        files = {name: archive.read(name) for name in archive.namelist()}
+
+    bundled = json.loads(files["export.json"])
+    assert {**bundled, "generated_at": record["generated_at"]} == record
+    assert json.loads(files["batch-report.json"]) == document
+    review, = record["selected_reviews"]
+    archived_run = json.loads(files[f"runs/{review['run_id']}.json"])
+    assert review["slot"] == archived_run["slot"]
+    assert review["version"] == archived_run["review"]["version"] == 1
+
+    # Recalculate from the downloaded JSON, just as a researcher can after the server stops.
+    report_file = tmp_path / "report.json"
+    output = tmp_path / "metrics.json"
+    report_file.write_bytes(reply.content)
+    command = [sys.executable, "-m", "scripts.experiments.summarize", report_file, output]
+    subprocess.run(command, check=True)
+    assert json.loads(output.read_text()) == document["metrics"]
+
+    # A changed review number must fail before the standalone evaluator creates any output.
+    record["selected_reviews"][0]["version"] = 2
+    report_file.write_text(json.dumps({**document, "export_metadata": record}))
+    invalid_output = tmp_path / "invalid-metrics.json"
+    rejected = subprocess.run([*command[:-1], invalid_output], capture_output=True, text=True)
+    assert rejected.returncode and "selected_reviews" in rejected.stderr
+    assert not invalid_output.exists()
+
+    # Updating the ZIP inventory cannot make a false coverage count agree with its run files.
+    bundled["coverage"]["reviewed"] = 8
+    files["export.json"] = json.dumps(bundled).encode()
+    hashes = json.loads(files["checksums.json"])
+    hashes["export.json"] = sha256(files["export.json"]).hexdigest()
+    files["checksums.json"] = json.dumps(hashes).encode()
+
+    edited = tmp_path / "changed-coverage.zip"
+    with ZipFile(edited, "w") as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+    rejected = subprocess.run([sys.executable, "-I", "-S", edited], capture_output=True, text=True)
+    assert rejected.returncode and "Export record differs from the batch report: coverage" in rejected.stderr
+
+    client.app.dependency_overrides[owner] = lambda: "different-workspace"
+    assert client.get(json_path).status_code == 404
 
 
 def test_reproduction_bundle_is_pinned_and_runs_without_dependencies(batch, tmp_path):

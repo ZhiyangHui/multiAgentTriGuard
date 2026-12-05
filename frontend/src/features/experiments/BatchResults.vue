@@ -128,7 +128,7 @@ function selectSection(section: BatchSection) {
 
 const error = ref('')
 const loading = ref(false)
-const packaging = ref(false)
+const downloading = ref<'report' | 'bundle' | null>(null)
 const packageError = ref('')
 const reportTag = ref<string | null>(null)
 const lifetime = new AbortController()
@@ -204,14 +204,6 @@ async function refresh() {
   }
 }
 
-// Snapshot the data already shown; a new review saved elsewhere cannot change this download.
-function download() {
-  if (!report.value) return
-
-  const bytes = JSON.stringify(report.value, null, 2) + '\n'
-  saveDownload(new Blob([bytes], { type: 'application/json' }), 'batch-' + props.planId + '.json')
-}
-
 // Release the temporary browser URL after the download has started.
 function saveDownload(file: Blob, filename: string) {
   const url = URL.createObjectURL(file)
@@ -222,15 +214,16 @@ function saveDownload(file: Blob, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-// Pin the evidence bundle to the visible revision even if another reviewer saves concurrently.
-async function downloadBundle() {
+// Both downloads cover the entire batch and must match the results currently on screen.
+async function download(kind: 'report' | 'bundle') {
   const selectedTag = reportTag.value
-  if (!selectedTag || packaging.value) return
+  if (!selectedTag || downloading.value) return
 
-  packaging.value = true
+  const endpoint = kind === 'report' ? '/report/download' : '/reproduction'
+  downloading.value = kind
   packageError.value = ''
   try {
-    const response = await fetch('/api/batches/' + props.planId + '/reproduction', {
+    const response = await fetch('/api/batches/' + props.planId + endpoint, {
       headers: { 'If-Match': selectedTag },
       signal: lifetime.signal,
     })
@@ -246,12 +239,15 @@ async function downloadBundle() {
           : t('Request failed ({0})', response.status)
       return
     }
-    saveDownload(await response.blob(), 'batch-' + props.planId + '-reproduction.zip')
+    // Preserve the server's timestamped filename when saving successive revisions.
+    const disposition = response.headers.get('Content-Disposition') ?? ''
+    const filename = disposition.match(/filename="(batch-[\w.-]+)"/)?.[1]
+    const suffix = kind === 'report' ? '.json' : '-reproduction.zip'
+    saveDownload(await response.blob(), filename ?? 'batch-' + props.planId + suffix)
   } catch {
-    if (!lifetime.signal.aborted)
-      packageError.value = t('Could not download the reproduction bundle.')
+    if (!lifetime.signal.aborted) packageError.value = t('Download failed. Try again.')
   } finally {
-    packaging.value = false
+    downloading.value = null
   }
 }
 
@@ -551,23 +547,26 @@ onBeforeUnmount(() => {
         </div>
       </template>
       <template #export>
+        <p v-if="report" class="export-scope">
+          {{ t('Both files cover the entire batch, including runs that have not started.') }}
+        </p>
         <button
-          v-if="report"
+          v-if="reportTag"
           type="button"
           class="report-button"
-          :disabled="loading"
-          @click="download"
+          :disabled="loading || !!downloading"
+          @click="download('report')"
         >
-          {{ t('Download batch report') }}
+          {{ t(downloading === 'report' ? 'Preparing report…' : 'Download batch report') }}
         </button>
         <button
           v-if="reportTag"
           type="button"
           class="report-button bundle"
-          :disabled="loading || packaging"
-          @click="downloadBundle"
+          :disabled="loading || !!downloading"
+          @click="download('bundle')"
         >
-          {{ t(packaging ? 'Preparing bundle…' : 'Download reproduction bundle') }}
+          {{ t(downloading === 'bundle' ? 'Preparing bundle…' : 'Download reproduction bundle') }}
         </button>
       </template>
 
@@ -792,6 +791,13 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 12px;
 }
+.export-scope {
+  flex-basis: 100%;
+  margin: 0 0 2px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .review-count {
   margin-top: 4px;
   color: var(--secondary);

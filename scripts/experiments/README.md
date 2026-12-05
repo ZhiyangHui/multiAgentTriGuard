@@ -153,6 +153,22 @@ events. This checks the reported layer, reason, matched text and decision ID,
 including decisions recorded before cancellation. The absence of a final trace
 leaves coverage incomplete.
 
+### Identify a downloaded batch
+
+Open **Export** on a batch results page. Both downloads cover the whole frozen
+schedule, including slots without a review. The highlighted case and repeat
+only affect what the page shows. The JSON report includes `export_metadata`;
+the reproduction ZIP stores the same fields in `export.json`. The UTC time
+identifies when that file was issued. Matching `snapshot_sha256` values identify
+the same report contents across downloads.
+
+`coverage.reviewed` counts slots with a saved review. A review can still leave
+one or more questions unresolved, so each metric retains its own denominator.
+`selected_reviews` identifies each such slot, run and review version. The JSON
+replay checks this index against the report. The ZIP also checks the selected
+reviews against the original run files. Earlier JSON reports remain readable
+with the same offline command, and existing ZIPs retain their bundled verifier.
+
 ### Confirmed protections in a paired run
 
 In a new reproduction ZIP, **Protections by run** in RESULTS.md lists the

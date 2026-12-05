@@ -283,7 +283,12 @@ export const messages: Record<string, Translation> = {
     '有一条判定和执行记录对不上，暂时无法统计这批实验的结果。',
     '有一條判定和執行記錄對不上，暫時無法統計這批實驗的結果。',
   ],
-  'Could not download the reproduction bundle.': ['复现包下载失败，请重试。', '重現包下載失敗，請重試。'],
+  'Download failed. Try again.': ['下载失败，请重试。', '下載失敗，請重試。'],
+  'Preparing report…': ['正在生成报告…', '正在產生報告…'],
+  'Both files cover the entire batch, including runs that have not started.': [
+    '导出整个批次，包括尚未运行的任务。',
+    '匯出整個批次，包括尚未執行的任務。',
+  ],
   'Workspace navigation': ['工作区导航', '工作區導覽'],
   'Experiment history': ['实验历史', '實驗歷史'],
   'View execution records': ['查看执行记录', '查看執行記錄'],

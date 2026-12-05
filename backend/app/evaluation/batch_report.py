@@ -167,6 +167,41 @@ class BatchReport(Contract):
         return self
 
 
+class ExportReview(Contract):
+    """Identify the saved revision included for a numbered slot."""
+
+    slot: int
+    run_id: UUID
+    version: int
+
+
+class ExportCoverage(Contract):
+    """Count saved reviews, including reviews with an unresolved question."""
+
+    planned: int
+    reviewed: int
+    unreviewed: int
+
+
+class ExportMetadata(Contract):
+    """Describe when the complete batch was exported and which reviews it contained."""
+
+    format: Literal["batch-export/v1"]
+    generated_at: str
+    batch_id: UUID
+    report_format: str
+    snapshot_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    scope: Literal["entire_batch"]
+    coverage: ExportCoverage
+    selected_reviews: list[ExportReview]
+
+
+class ExportedBatchReport(BatchReport):
+    """Keep the live report fields readable by name in the downloaded JSON."""
+
+    export_metadata: ExportMetadata
+
+
 def replay_metrics(report: BatchReport):
     """Normalize legacy archive defaults before calling the portable calculation code."""
     return calculations.replay_metrics(report.model_dump(mode="json", exclude={"metrics"}))

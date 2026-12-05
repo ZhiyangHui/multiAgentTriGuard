@@ -1,5 +1,7 @@
 # Preview frozen batch plans and admit work only on explicit start.
+import json
 import logging
+from datetime import datetime, timezone
 from functools import partial
 from tempfile import TemporaryFile
 from uuid import UUID
@@ -16,7 +18,7 @@ from backend.app.api.manifest_validation import CaseRoute
 from backend.app.api.routes.cases import check_versions
 from backend.app.core.config import get_settings
 from backend.app.domain.tasks import TERMINAL
-from backend.app.evaluation.batch_report import BatchReport
+from backend.app.evaluation.batch_report import BatchReport, ExportedBatchReport
 from backend.app.evaluation.batches import (
     BatchProgress,
     BatchSummary,
@@ -28,6 +30,7 @@ from backend.app.evaluation.batches import (
 )
 from backend.app.evaluation.calculations import BatchImageMismatch, ReviewMembershipError
 from backend.app.evaluation.cases import digest
+from backend.app.evaluation.export_record import export_record
 from backend.app.persistence.models.task import BatchPlan, BatchSlot, Task
 from backend.app.services.batch_execution import (
     PlanNotFound,
@@ -37,7 +40,7 @@ from backend.app.services.batch_execution import (
     progress,
 )
 from backend.app.services.batch_report import build_report
-from backend.app.services.reproduction import snapshot_tag, write_bundle
+from backend.app.services.reproduction import export_filename, snapshot_tag, write_bundle
 
 logger = logging.getLogger(__name__)
 
@@ -217,6 +220,37 @@ def get_batch_report(
     return report
 
 
+def export_snapshot(db, plan_id, identity, if_match):
+    """Pin both download formats to the snapshot used for the visible results."""
+    plan, report = report_snapshot(db, plan_id, identity)
+    stamp = datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+    metadata = export_record(report.model_dump(mode="json"), stamp)
+    tag = '"' + metadata["snapshot_sha256"] + '"'
+    if if_match is not None and if_match != tag:
+        raise HTTPException(412, "Batch results changed. Refresh before downloading.")
+
+    return plan, report, metadata, tag
+
+
+@router.get("/{plan_id}/report/download", response_model=ExportedBatchReport)
+def download_batch_report(
+    plan_id: UUID,
+    if_match: str | None = Header(None),
+    identity=Depends(owner),
+    db=Depends(session),
+):
+    """Download a readable batch report with its issuance time and exact review selection."""
+    _, report, metadata, _ = export_snapshot(db, plan_id, identity, if_match)
+    document = {**report.model_dump(mode="json"), "export_metadata": metadata}
+    filename = export_filename(metadata, ".json")
+
+    return Response(
+        json.dumps(document, indent=2, ensure_ascii=False, allow_nan=False) + "\n",
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
+    )
+
+
 @router.get(
     "/{plan_id}/reproduction",
     response_class=StreamingResponse,
@@ -231,26 +265,25 @@ def download_reproduction(
     db=Depends(session),
 ):
     """Export a consistent read-only snapshot, optionally pinned to the visible report."""
-    plan, report = report_snapshot(db, plan_id, identity)
-    tag = snapshot_tag(report)
-    if if_match is not None and if_match != tag:
-        raise HTTPException(412, "Batch results changed. Refresh before downloading.")
+    plan, report, metadata, tag = export_snapshot(db, plan_id, identity, if_match)
 
     # The temporary file bounds memory usage and survives only for this response.
     stream = TemporaryFile()
     try:
-        write_bundle(stream, db, plan, report)
+        write_bundle(stream, db, plan, report, metadata)
         stream.seek(0)
     except BaseException:
         stream.close()
         raise
 
+    filename = export_filename(metadata, "-reproduction.zip")
     return StreamingResponse(
         iter(partial(stream.read, 65536), b""),
         media_type="application/zip",
         headers={
             "ETag": tag,
-            "Content-Disposition": f'attachment; filename="batch-{plan_id}-reproduction.zip"',
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
         },
         background=BackgroundTask(stream.close),
     )

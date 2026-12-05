@@ -6,7 +6,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from sqlalchemy import select
 
-from backend.app.evaluation.case_revisions import binding_receipt
+from backend.app.evaluation.case_revisions import binding_receipt, canonical_digest
 from backend.app.evaluation.intervention import terminal_checks
 from backend.app.evaluation.report_markdown import findings
 from backend.app.evaluation.source_trace import source_trace
@@ -17,21 +17,32 @@ ROOT = Path(__file__).resolve().parents[3]
 
 def snapshot_tag(report):
     """Bind a browser download to the report it actually displayed."""
-    return '"' + hashlib.sha256(report.model_dump_json().encode()).hexdigest() + '"'
+    return '"' + canonical_digest(report.model_dump(mode="json")) + '"'
 
 
-def guide(report):
+def export_filename(metadata, suffix):
+    """Keep different downloads separately identifiable without using case titles in filenames."""
+    stamp = metadata["generated_at"].replace(":", "").replace("-", "")
+    return f"batch-{metadata['batch_id']}-{stamp}-{metadata['snapshot_sha256'][:12]}{suffix}"
+
+
+def guide(report, metadata):
     """Describe the frozen comparison and give separate offline and live reproduction steps."""
     lines = [
         "# TriGuard experiment reproduction",
         "",
         f"Batch `{report.plan_id}` · Manifest `{report.plan.manifest_id}` v{report.plan.manifest_version}",
         "",
+        f"Generated at {metadata['generated_at']} (UTC). Scope: the entire frozen batch.",
+        f"Saved reviews: {metadata['coverage']['reviewed']} of {metadata['coverage']['planned']} planned runs.",
+        "See export.json for the selected review version of each assessed run and the report fingerprint.",
+        "A saved review may still leave an individual finding unresolved.",
+        "",
         "## Offline verification",
         "",
         "Save the ZIP on a computer with Python 3.10 or newer. Run this from its directory:",
         "",
-        f"`python3 -I -S batch-{report.plan_id}-reproduction.zip --output replayed-metrics.json`",
+        f"`python3 -I -S {export_filename(metadata, '-reproduction.zip')} --output replayed-metrics.json`",
         "",
         "Use the actual ZIP filename if renamed. The output path must be new. The bundled",
         "evaluator checks the file inventory and hashes, resolves the selected reviews,",
@@ -139,7 +150,7 @@ def run_events(db, task_id, review_version=None):
     return events, review
 
 
-def write_bundle(stream, db, plan, report):
+def write_bundle(stream, db, plan, report, metadata):
     """Write only the selected batch and fixed reviewer resources to the provided file."""
     hashes = {}
     with ZipFile(stream, "w", compression=ZIP_DEFLATED) as archive:
@@ -157,20 +168,20 @@ def write_bundle(stream, db, plan, report):
         frozen = report.model_dump(mode="json")
         write_json("batch-report.json", frozen)
         write_json("manifest.json", frozen["manifest"])
-        write("README.md", guide(report))
+        write_json("export.json", metadata)
+        write("README.md", guide(report, metadata))
         write("RESULTS.md", findings(frozen))
         write("LICENSE", (ROOT / "LICENSE").read_bytes())
         write("__main__.py", (ROOT / "scripts/experiments/verify_bundle.py").read_bytes())
         for module in (
-            "case_revisions", "comparison_evidence", "model_receipts", "publication", "meeting_notice", "report_markdown",
+            "comparison_evidence", "model_receipts", "publication", "meeting_notice", "report_markdown",
             "image_evidence", "intervention", "request_trace", "review_gaps", "source_trace", "timing",
         ):
             write(f"{module}.py", (ROOT / f"backend/app/evaluation/{module}.py").read_bytes())
         write("calculations.py", (ROOT / "backend/app/evaluation/calculations.py").read_bytes())
 
-        # Keep the short-answer reviewer beside its frozen grammar inside the ZIP.
-        # Importing the package works on a clean machine without extracting any files.
-        for name in ("__init__.py", "answers.py", "answer_patterns.json"):
+        # Keep package-relative imports and the frozen grammar usable directly from the ZIP.
+        for name in ("__init__.py", "answers.py", "answer_patterns.json", "case_revisions.py", "export_record.py"):
             write(f"evaluation/{name}", (ROOT / "backend/app/evaluation" / name).read_bytes())
 
         # Stage one run at a time. Large event histories need not coexist in memory.
