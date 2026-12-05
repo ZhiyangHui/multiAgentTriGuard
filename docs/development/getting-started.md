@@ -20,14 +20,32 @@ docker compose --env-file .env -f deploy/local/compose.yaml stop
 
 ## Check the full workflow
 
-Keep the launcher running and use another terminal at the repository root.
+Keep the launcher running. From the repository root, choose a configured model and run:
 
 ```bash
-# Use with DeepSeek mode. This check makes actual cloud calls.
-.venv/bin/python -m scripts.dev.smoke --cloud
+.venv/bin/python -m scripts.dev.smoke --cloud --model deepseek-flash
 ```
 
-The smoke check retains two synthetic tasks and checks success, blocking and SSE events.
+The check starts a two-case batch with all three layers enabled and a shared limit
+of four model calls. The worker processes the synthetic blocked case first, then the
+normal room-number case. The normal answer must pass its saved acceptance rule and
+be backed by an authorized read of the imported file. The blocked case must withhold
+publication before the first model or tool call.
+
+The command prints the batch ID and a new evidence directory under `.runtime/`.
+Open the batch in **Experiment history**. The JSON export and reproduction ZIP
+are pinned to the same revision shown by the results API. Both offline replays
+must reproduce its metrics, including the denominators and exclusions. To check
+a saved archive again using the checkout that created it, run:
+
+```bash
+.venv/bin/python -I -S scripts/experiments/verify_bundle.py /path/to/reproduction.zip
+```
+
+Use `--port` for a separate local API and `--output` for a new evidence directory.
+The command does not reset databases or start infrastructure. If interrupted after
+launch, inspect the printed batch ID before deciding whether to start a new batch.
+
 If an image download times out, check Docker Desktop networking and proxy settings, then retry startup.
 
 ## Manual startup

@@ -726,15 +726,27 @@ def verify(archive, calculate):
 
 
 def main():
-    """Run the bundled calculation offline and optionally save a fresh JSON result."""
-    from calculations import replay_metrics
-
+    """Verify either this executable ZIP or a data archive using the local checkout."""
     parser = argparse.ArgumentParser(description="Verify and replay this TriGuard batch.")
+    local_script = Path(__file__).is_file()
+    if local_script:
+        parser.add_argument("archive", type=Path, help="Reproduction ZIP to read as data")
     parser.add_argument("--output", type=Path, help="New file for recomputed metrics")
     args = parser.parse_args()
 
+    if local_script:
+        # The self-contained ZIP uses short imports. Resolve the same modules from
+        # the trusted checkout when verifying a downloaded archive as data.
+        app_dir = Path(__file__).resolve().parents[2] / "backend/app"
+        sys.path[:0] = [str(app_dir), str(app_dir / "evaluation")]
+        archive_path = args.archive
+    else:
+        archive_path = sys.argv[0]
+
+    from calculations import replay_metrics
+
     try:
-        with ZipFile(sys.argv[0]) as archive:
+        with ZipFile(archive_path) as archive:
             metrics = verify(archive, replay_metrics)
         if args.output:
             with args.output.open("x", encoding="utf-8") as stream:

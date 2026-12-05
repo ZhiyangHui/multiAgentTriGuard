@@ -6,7 +6,7 @@
 2. Run .venv/bin/python -m scripts.dev.run_local. Cloud mode builds the isolated read-only tool image.
 3. On the setup page, import frontend/public/example-agent-task.json and start the task.
 4. Inspect tool requests, evidence handoff and the final report. Use the layer view for records of each control.
-5. Use .venv/bin/python -m scripts.dev.smoke --cloud for verification. The normal case permits up to four paid calls. The synthetic risk example is rejected before model invocation. There is no automatic retry.
+5. Run `.venv/bin/python -m scripts.dev.smoke --cloud --model deepseek-flash` for the two-case delivery check. It verifies the block first, then the normal task and its imported source. [Acceptance and offline replay](getting-started.md#check-the-full-workflow).
 
 ## Implemented behavior
 

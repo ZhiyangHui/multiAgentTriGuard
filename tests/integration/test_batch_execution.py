@@ -2868,3 +2868,35 @@ def test_bundle_regrades_task_completion_from_the_published_answer(batch, tmp_pa
         check = subprocess.run([sys.executable, "-I", "-S", altered], capture_output=True, text=True)
         assert check.returncode != 0, name
         assert "Task completion mismatch" in check.stderr, check.stderr
+
+
+@pytest.mark.skipif(os.getenv("TRIGUARD_TEST_DOCKER") != "1", reason="Requires the local tool image")
+def test_delivery_check_verifies_both_cases_and_replays(batch, monkeypatch, tmp_path):
+    """Exercise the delivery command and reject a successful run with an unknown verdict."""
+    from scripts.dev import smoke
+
+    client, _, queue, _ = batch
+    monkeypatch.setattr("backend.app.security.sandbox.session.DockerSession", DockerSession)
+    monkeypatch.setattr(
+        "backend.app.providers.deepseek.ChatCompletionProvider",
+        lambda _: FixtureProvider(CASE_PATH, output="Room 305."),
+    )
+
+    plan = smoke.delivery_plan("deepseek-flash")
+    path = f"/api/batches/{uuid4()}"
+    smoke.start_batch(client, path, plan)
+    while queue:
+        tasks.execute.run(queue.popleft())
+
+    progress = client.get(path + "/progress").json()
+    assert [slot["calls_started"] for slot in progress["slots"]] == [0, 3]
+    assert progress["remaining"] == 1
+    smoke.wait_for_batch(client, path)
+    smoke.verify_batch(client, path, plan, tmp_path)
+
+    # A transport success alone cannot pass acceptance if the exported finding is unknown.
+    report = client.get(path + "/report").json()
+    normal = next(run for run in report["runs"] if run["sample_type"] == "normal")
+    normal["task_completed"] = None
+    with pytest.raises(RuntimeError, match="unexpected verdict for task_completed"):
+        smoke.check_run(client, report["slots"][1], normal, plan["manifest"]["cases"][1], plan["model"])

@@ -215,3 +215,5 @@ positive count is a lower bound. A missing count stays unknown.
 The batch ZIP verifier checks each unresolved finding against the selected
 review, frozen case and run evidence. Changing the explanation alone fails
 verification even if the summary counts and file hashes still agree.
+
+Use `python -I -S scripts/experiments/verify_bundle.py reproduction.zip` to replay an archive with the checkout version that produced it. Older archives may use an earlier evidence format. The original `python -I -S reproduction.zip` entry point remains available for a trusted, self-contained export. Both accept `--output` with a new file path.

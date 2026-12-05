@@ -369,14 +369,14 @@ function refreshPreview() {
             )
           }}
         </p>
+        <!-- The call ceiling is a forecast. Saved batches have actual admission and usage data. -->
+        <p
+          v-if="previewResponse.plan.max_calls > previewResponse.plan.call_budget"
+          class="muted"
+        >
+          {{ t('The budget may not cover every run.') }}
+        </p>
       </template>
-
-      <p
-        v-if="previewResponse.plan.max_calls > previewResponse.plan.call_budget"
-        class="muted"
-      >
-        {{ t('The budget may not cover every run.') }}
-      </p>
 
       <section
         v-if="
