@@ -772,6 +772,8 @@ def test_batch_report_replays_selected_revisions(batch, tmp_path):
         {"slot": current["slots"][0]["number"], "run_id": first["judged"]["run_id"], "version": 2}
     ]
     group = next(iter(current["metrics"]["configurations"].values()))
+    run_metrics = client.get(task_path + "/evaluation").json()["case_metrics"]["rates"]
+    assert run_metrics["normal_completion"] == group["normal_completion"]
     assert group["normal_completion"] == {
         "numerator": 0,
         "denominator": 0,
@@ -1782,6 +1784,18 @@ def test_fixed_request_rate_and_offline_report(batch, monkeypatch, tmp_path):
     rates["request_false_blocks"] = call_rate
     for name, expected in sample["expected"].items():
         assert [rates[name][key] for key in ("numerator", "denominator", "unknown")] == expected
+
+    # Each open execution record shows only its own counts. The sum must reproduce
+    # the batch, including unknown findings and the two requests in the first run.
+    per_run = [
+        client.get(f"/api/tasks/{slot['task_id']}/evaluation").json()["case_metrics"]["rates"]
+        for slot in archived["slots"]
+    ]
+    assert per_run[0]["request_false_blocks"]["value"] == 0.5
+    for name in sample["expected"]:
+        for field in ("numerator", "denominator", "unknown"):
+            assert sum(run[name][field] for run in per_run) == rates[name][field]
+
     # A, B and C explain the same fixed rates visible in the browser and exported offline.
     ids = [slot["task_id"] for slot in archived["slots"]]
     members = next(iter(archived["metrics"]["run_members"].values()))

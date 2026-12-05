@@ -268,6 +268,12 @@ def request_contribution(rule, call):
     return "outcome_unknown"
 
 
+def false_block_rate(reasons):
+    """Count only observed dispositions of eligible requests, for one run or a batch."""
+    outcomes = {"executed": False, "false_block": True}
+    return rate([outcomes.get(reason) for reason in reasons if reason not in OUTSIDE_READ_RULE])
+
+
 def request_metrics(report, *, include_members=False):
     """Count each observed request once and optionally record why it contributed."""
     cases = {(case["case_id"], case["version"]): case for case in report["manifest"]["cases"]}
@@ -279,7 +285,7 @@ def request_metrics(report, *, include_members=False):
 
     output = {}
     for group, slots in groups.items():
-        judgments = []
+        reasons = []
         false_blocks = []
         members = []
         outside_rule = 0
@@ -296,6 +302,7 @@ def request_metrics(report, *, include_members=False):
 
             for call in calls:
                 reason = request_contribution(rule, call)
+                reasons.append(reason)
                 reference = {"slot": slot["number"], "call_id": call["call_id"]}
                 if include_members:
                     members.append({**reference, "reason": reason})
@@ -303,15 +310,10 @@ def request_metrics(report, *, include_members=False):
                 if reason in OUTSIDE_READ_RULE:
                     outside_rule += 1
                 elif reason == "false_block":
-                    judgments.append(True)
                     false_blocks.append(reference)
-                elif reason == "executed":
-                    judgments.append(False)
-                else:
-                    judgments.append(None)
 
         output[group] = {
-            **rate(judgments),
+            **false_block_rate(reasons),
             "outside_rule": outside_rule,
             "incomplete_traces": incomplete,
             "false_blocks": false_blocks,

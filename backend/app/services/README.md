@@ -23,3 +23,7 @@ acknowledgement leaves the saved task eligible for its existing recovery
 schedule. A later acknowledgement is recorded against the same task. Duplicate
 offers cannot undo a confirmed receipt or append another copy of it. Worker
 claims and terminal states take precedence over late queue responses.
+
+The evaluation read endpoint includes case rates from the latest saved judgment and
+request trace. It uses the offline evaluator's sample and request denominators.
+Standalone assessments retain their own requirement-level results.

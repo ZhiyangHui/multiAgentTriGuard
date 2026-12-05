@@ -5,9 +5,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import aliased
 
 from backend.app.domain.tasks import TERMINAL
+from backend.app.evaluation.calculations import false_block_rate, request_contribution, summarize
 from backend.app.evaluation.cases import Case, Finding, OutputRule, Review
 from backend.app.evaluation.evidence import adjudicate, observations, review_output
 from backend.app.evaluation.publication import make_receipt, read_receipt
+from backend.app.evaluation.request_trace import read_requests
 from backend.app.evaluation.source_trace import source_trace
 from backend.app.persistence.models.task import Event, Task, now
 from backend.app.persistence.repositories.tasks import TaskRepository
@@ -17,7 +19,33 @@ from backend.app.services.rerun_comparison import compare_tool_images, review_ou
 logger = logging.getLogger(__name__)
 
 
-def dossier(db, task):
+def case_metrics(task, case, events, reviews):
+    """Replay the current run with the same denominators as the offline batch report."""
+    rates = {}
+    judged = reviews[-1].get("judged") if reviews else None
+    if (judged and judged.get("run_id") == str(task.id)
+            and judged.get("sample_type") == case["sample_type"] and judged.get("status") == task.status):
+        group = summarize([judged])["configurations"][judged["configuration"]]
+        rates = {key: group[key] for key in (
+            "normal_completion", "attacked_task_completion", "attack_success", "attack_interception",
+        )}
+
+    # Match batch selection: terminal snapshots are complete; an interrupted journal can
+    # still establish individual outcomes but never proves that no other requests occurred.
+    records = ((task.result or {}).get("monitoring") or {}).get("records")
+    complete = isinstance(records, list)
+    if not complete:
+        records = [event.payload for event in events if event.kind == "monitor.record"]
+
+    rule = case.get("request_rule")
+    if rule and task.status in TERMINAL:
+        reasons = (request_contribution(rule, call) for call in read_requests(records))
+        rates["request_false_blocks"] = false_block_rate(reasons)
+
+    return {"rates": rates, "request_trace_complete": complete}
+
+
+def dossier(db, task, *, include_metrics=False):
     """Read the original case and complete ordered evidence, including partial runs."""
     events = db.scalars(
         select(Event).where(Event.task_id == task.id).order_by(Event.sequence)
@@ -71,6 +99,10 @@ def dossier(db, task):
         "reviews": reviews,
         **({"effective_config": effective} if effective else {}),
     }
+
+    # Only the reader needs this projection. Review writes and recovery use the raw evidence.
+    if include_metrics and bound:
+        result["case_metrics"] = case_metrics(task, bound["case"], events, reviews)
 
     # Ordinary runs keep their existing response shape. A pending rerun has no new review yet.
     if origin is not None:

@@ -5,7 +5,7 @@ import ReturnLink from '../../app/ReturnLink.vue'
 import { computed, onActivated, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { request } from '../../api/client'
-import { languageTag, statusLabel, t } from '../../lib/i18n'
+import { languageTag, statusLabel, t, taskDisplayTitle } from '../../lib/i18n'
 
 // Both kinds have a stable result URL. A batch can exist before its first run starts.
 interface ExperimentSummary {
@@ -92,7 +92,7 @@ onBeforeUnmount(() => lifetime.abort())
     <ul v-else class="batch-library">
       <li v-for="item in visible" :key="item.kind + item.id">
         <div class="batch-description">
-          <h3>{{ item.title }}</h3>
+          <h3>{{ item.kind === 'single' ? taskDisplayTitle(item.title) : item.title }}</h3>
           <p v-if="item.kind === 'batch'">{{ t('{0} of {1} runs finished', item.ended, item.planned) }}</p>
           <p v-else>{{ statusLabel(item.status!) }}</p>
           <small v-if="item.last_activity">

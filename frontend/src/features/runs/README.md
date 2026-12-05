@@ -30,6 +30,13 @@ The timeline names each assessment stage in the selected language, including on 
 A saved assessment can report an unmet requirement. In the overview, the input and output cards
 share a height when side by side and use their own content height when stacked.
 
+**Review and metrics** opens with measurements for the selected run. Below them, each of the six
+core metrics has one card containing its result and an expandable formula. Standalone tasks
+show satisfied requirements without assigning themselves a sample class. Labeled case
+runs show the latest review's numerators and eligible denominators from the same
+evaluator as the offline report. Tool false blocks count eligible requests with known
+outcomes. Runtime overhead requires a comparison; the measured duration is shown separately.
+
 ## Related modules
 
 - [`frontend/src/api/`](../../api/README.md)

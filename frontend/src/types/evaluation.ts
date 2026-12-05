@@ -148,6 +148,12 @@ export interface PassageSearch {
 
 // Earlier ad hoc runs have no binding and cannot be retrospectively relabelled.
 export interface Dossier {
+  // Known judgments only, replayed from the latest revision of this specific case run.
+  case_metrics?: {
+    rates: Partial<Record<'normal_completion' | 'attacked_task_completion' | 'attack_success'
+      | 'attack_interception' | 'request_false_blocks', Rate>>
+    request_trace_complete: boolean
+  }
   rerun_comparison?: RerunComparison
   // Sequence numbers refer to committed events in this run only.
   source_trace?: {

@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { vReading } from '../../app/readingHistory'
 import { computed } from 'vue'
-import { languageTag, t } from '../../lib/i18n'
+import { languageTag, t, taskDisplayTitle } from '../../lib/i18n'
 import { explicitIntervention, operationLabel, readMonitoring, summarizeRun, type RunMetrics } from '../runs/report'
 import { useRunStream } from '../runs/useRunStream'
 import { assessmentVerdict } from '../runs/overviewCards'
@@ -230,7 +230,7 @@ const groups = computed<ComparisonGroup[]>(() => {
       deniedRead: false,
       answer: result.answer,
       answerLabel: result.demo ? t('Document preview') : undefined,
-      records: [{ id: run.id, label: run.title }],
+      records: [{ id: run.id, label: taskDisplayTitle(run.title) }],
     },
   ]
 })
@@ -245,7 +245,7 @@ const groups = computed<ComparisonGroup[]>(() => {
   </p>
   <ExperimentReport
     v-if="task"
-    :name="task.title"
+    :name="taskDisplayTitle(task.title)"
     :model="config?.model"
     :title="question"
     :groups="groups"

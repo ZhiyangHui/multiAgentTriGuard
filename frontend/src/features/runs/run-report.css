@@ -728,18 +728,10 @@
   overflow-wrap: anywhere;
 }
 
-.configuration-details,
-.metric-guide > summary {
+.configuration-details {
   font-size: 14px;
   color: var(--secondary);
-}
-
-.configuration-details {
   margin-block-start: 16px;
-}
-
-.metric-guide[open] > summary {
-  margin-bottom: 20px;
 }
 
 :global(.run-summary-dialog) {
@@ -823,38 +815,10 @@
   white-space: nowrap;
 }
 
-.indicator-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-}
-.indicator {
-  padding: 22px;
-  background: #fff;
-  border: 1px solid #e0e7ee;
-  border-radius: 13px;
-  transition:
-    transform 0.2s,
-    box-shadow 0.2s;
-}
-.indicator:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 20px #213e5710;
-}
-.indicator-top {
-  display: flex;
-  justify-content: space-between;
-  font-size: 11px;
-  color: #8392a3;
-}
 .index {
   font-weight: 700;
   letter-spacing: 1px;
   color: #43758e;
-}
-.indicator h3 {
-  font-size: 15px;
-  margin: 18px 0 10px;
 }
 .metric-value {
   font-size: 34px;
@@ -872,14 +836,6 @@
   font-size: 12px;
   color: #8b99a8;
 }
-.indicator details {
-  border-top: 1px solid #edf1f5;
-  padding-top: 12px;
-  font-size: 11px;
-  line-height: 1.8;
-  color: #708196;
-}
-.indicator summary,
 summary {
   cursor: pointer;
 }
@@ -1053,9 +1009,6 @@ summary:focus-visible {
 }
 
 @media (max-width: 900px) {
-  .indicator-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .hero-status {
     padding-left: 14px;
   }
@@ -1069,7 +1022,6 @@ summary:focus-visible {
   .report-hero {
     padding: 24px;
   }
-  .indicator-grid,
   .layer-grid {
     grid-template-columns: 1fr;
   }

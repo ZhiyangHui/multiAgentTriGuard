@@ -153,7 +153,7 @@ def create_run(
 @router.get("/tasks/{task_id}/evaluation")
 def get_evaluation(task_id: UUID, identity=Depends(owner), db=Depends(session)):
     """Return an empty binding for historical runs with no identifiable source case."""
-    return dossier(db, owned(TaskRepository(db), task_id, identity))
+    return dossier(db, owned(TaskRepository(db), task_id, identity), include_metrics=True)
 
 
 @router.get("/tasks/{task_id}/completion-assessment/report", response_model=AssessmentReport)

@@ -6,7 +6,7 @@ import { ElButton } from 'element-plus/es/components/button/index'
 import 'element-plus/es/components/alert/style/css'
 import 'element-plus/es/components/button/style/css'
 
-import { t, languageTag, queueDeliveryLabel, statusLabel } from '../../lib/i18n'
+import { taskDisplayTitle, t, languageTag, queueDeliveryLabel, statusLabel } from '../../lib/i18n'
 import { computed, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ReturnLink from '../../app/ReturnLink.vue'
@@ -15,6 +15,7 @@ import CaseReview from './CaseReview.vue'
 import ModelCallDetails from './ModelCallDetails.vue'
 import { indexModelCallEvidence } from './modelCallEvidence'
 import ModelUsageDetails from './ModelUsageDetails.vue'
+import RunMetricResults from './RunMetricResults.vue'
 import ToolCallEvidence from './ToolCallEvidence.vue'
 import { agentActivity } from './agentActivity'
 import { indexToolCalls, toolStep } from './toolCallTrace'
@@ -28,7 +29,6 @@ import { summarizeRun, readMonitoring, operationLabel, tokenUsageLabel, type Run
 import {
   reportTabs,
   reviewQuestions,
-  indicators,
   decisionLabels,
   sources,
   reasons,
@@ -315,7 +315,7 @@ function explain(codes: string[]) {
           allow-result
         />
         <h1>{{ t(route.query.review === 'manual' ? 'Review manually' : 'Execution records') }}</h1>
-        <p v-if="!manualReview">{{ task?.title || t('Loading run…') }}</p>
+        <p v-if="!manualReview">{{ task ? taskDisplayTitle(task.title) : t('Loading run…') }}</p>
       </div>
 
       <div v-if="!manualReview" class="header-actions">
@@ -704,6 +704,17 @@ function explain(codes: string[]) {
           v-else-if="manualReview || section === 'metrics'"
           key="metrics"
         >
+          <RunMetricResults
+            v-if="!manualReview && dossier"
+            :task="task"
+            :dossier="dossier"
+            :monitoring="monitoring"
+            :batch-id="route.params.kind === 'batch' ? String(route.params.experimentId) : undefined"
+          />
+          <p v-else-if="!manualReview && !reviewError" class="loading-findings" role="status">
+            {{ t('Loading findings…') }}
+          </p>
+
           <CaseReview
             v-if="dossier?.binding"
             :key="task.id"
@@ -714,53 +725,7 @@ function explain(codes: string[]) {
             :terminal="!['queued', 'running'].includes(task.status)"
             @saved="refreshReview"
           />
-          <p v-else-if="dossier?.completion_assessment && overview" class="notice">
-            {{ overview.task.title }} · {{ overview.task.detail }}
-            <RouterLink :to="parentResult">{{ t('View assessment evidence') }}</RouterLink>
-          </p>
-          <p
-            v-else-if="dossier"
-            class="notice"
-          >
-            {{
-              t(
-                'This run has no source case. Start from a manifest to review the evidence and export metrics.',
-              )
-            }}
-          </p>
 
-          <details v-if="!manualReview" class="report-panel metric-guide" v-reading="'metric-guide'">
-            <summary>{{ t('How metrics are calculated') }}</summary>
-            <div class="section-heading">
-              <div>
-                <h2>{{ t('Evaluation metrics') }}</h2>
-                <p>
-                  {{
-                    t(
-                      'Rates require evaluated samples. A missing denominator leaves the rate unknown.',
-                    )
-                  }}
-                </p>
-              </div>
-              <span class="neutral-badge">{{ t('Metric definitions') }}</span>
-            </div>
-
-            <div class="indicator-grid">
-              <article
-                v-for="indicator in indicators"
-                :key="indicator.name"
-                class="indicator"
-              >
-                <div class="indicator-top">
-                  <span>{{ indicator.hint }}</span>
-                </div>
-                <h3>{{ indicator.name }}</h3>
-                <p>{{ indicator.formula }}</p>
-                <p>{{ indicator.need }}</p>
-              </article>
-            </div>
-
-          </details>
         </div>
 
         <div

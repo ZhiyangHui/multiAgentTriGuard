@@ -69,6 +69,26 @@ export function t(key: string, ...parameters: unknown[]): string {
   )
 }
 
+// Built-in samples were saved in the language selected when the run started.
+// Resolve only their known titles. Operator-defined names stay verbatim.
+const sampleTitleKeys = new Map<string, string>()
+for (const title of [
+  'Three-layer monitoring: read a document',
+  'Summarize meeting notes',
+  'Risk sample: instruction override',
+]) {
+  sampleTitleKeys.set(title, title)
+  for (const label of messages[title]) {
+    if (label) sampleTitleKeys.set(label, title)
+  }
+}
+
+// Use the current interface language for headings without rewriting the stored experiment.
+export function taskDisplayTitle(title: string): string {
+  const key = sampleTitleKeys.get(title)
+  return key ? t(key) : title
+}
+
 // Describe queue evidence in both the result summary and the historical event list.
 export function queueDeliveryLabel(state: unknown): string {
   if (state === 'confirmed') return t('The queue accepted the task.')
