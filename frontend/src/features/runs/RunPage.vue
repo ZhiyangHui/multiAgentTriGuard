@@ -12,8 +12,11 @@ import { useRoute, useRouter } from 'vue-router'
 import ReturnLink from '../../app/ReturnLink.vue'
 import { hasReadingValue, useReadingValue, vReading } from '../../app/readingHistory'
 import CaseReview from './CaseReview.vue'
+import ModelCallDetails from './ModelCallDetails.vue'
+import { indexModelCallEvidence } from './modelCallEvidence'
 import ModelUsageDetails from './ModelUsageDetails.vue'
 import ToolCallEvidence from './ToolCallEvidence.vue'
+import { agentActivity } from './agentActivity'
 import { indexToolCalls, toolStep } from './toolCallTrace'
 import type { Question } from '../../types/evaluation'
 import type { TaskEvent } from '../../types/tasks'
@@ -30,13 +33,6 @@ import {
   sources,
   reasons,
 } from './reportLabels'
-
-// Saved model calls keep their actual role across old and planned retrieval runs.
-const agentRoles: Record<string, string> = {
-  executor: 'Executor agent',
-  reporter: 'Reporting agent',
-  planner: 'Search planner',
-}
 
 const route = useRoute()
 const router = useRouter()
@@ -160,11 +156,13 @@ const overview = computed(() => task.value && dossier.value && !dossier.value.bi
 const records = computed(() => monitoring.value?.records || [])
 const toolCalls = computed(() => indexToolCalls(records.value, events.value))
 
-// Reveal the original host payload only for the numbered tool event the reader has opened.
-const selectedToolEvent = computed(() => {
+const modelCalls = computed(() => indexModelCallEvidence(records.value, events.value))
+
+// Open the original host payload only for a tool or model event selected by the reader.
+const selectedCallEvent = computed(() => {
   const event = selectedEvent.value
   if (event?.kind !== 'monitor.record' || typeof event.payload.id !== 'string') return
-  if (toolCalls.value.has(event.payload.id)) return event
+  if (toolCalls.value.has(event.payload.id) || modelCalls.value.has(event.payload.id)) return event
 })
 
 // Quote only a denied L1 observation from the blocked run, never an inferred match.
@@ -188,7 +186,12 @@ const activeRecords = computed(() =>
 )
 
 // Keep model-role events apart from the host checks attached to the same tool call.
-const agentRecords = computed(() => records.value.filter((record) => record.layer === 'agent'))
+const agentRecords = computed(() =>
+  agentActivity(records.value, task.value?.model_usage, inProgress.value).map(row => ({
+    ...row,
+    modelEvidence: modelCalls.value.get(row.record.id),
+  })),
+)
 const summary = computed(() => summarizeRun(task.value, monitoring.value))
 // Present peer layers; counts cannot prove configuration or isolation.
 const layers = computed(() =>
@@ -566,17 +569,17 @@ function explain(codes: string[]) {
             <h2>{{ t('Agent activity') }}</h2>
             <div class="agent-records">
               <article
-                v-for="record in agentRecords"
+                v-for="{ record, title, detail, tokens, modelEvidence } in agentRecords"
                 :key="record.id"
               >
                 <div>
                   <strong>
-                    {{ t(agentRoles[record.agent ?? ''] ?? 'Agent') }}
+                    {{ title }}
                   </strong>
                   <span>{{ new Date(record.at).toLocaleTimeString(languageTag) }}</span>
                 </div>
-                <p>
-                  {{ t(record.summary) }}
+                <p v-if="detail || record.details.tool">
+                  {{ detail }}
                   <template v-if="record.details.tool">· {{ record.details.tool }}</template>
                 </p>
                 <template v-if="record.kind === 'tool_request'">
@@ -597,9 +600,16 @@ function explain(codes: string[]) {
                 >
                   {{ record.details.text }}
                 </p>
-                <small v-if="record.details.usage">
-                  {{ t('Token usage') }} · {{ record.details.usage.total_tokens ?? t('Not provided') }}
-                </small>
+                <small v-if="tokens">{{ tokens }}</small>
+
+                <ModelCallDetails
+                  v-if="modelEvidence"
+                  :record-id="record.id"
+                  :evidence="modelEvidence"
+                  :confirmed-tokens="task.model_usage?.calls.find(call => call.call_id === record.call_id)?.tokens"
+                  :live="inProgress"
+                  :event-location="eventLocation"
+                />
               </article>
             </div>
           </section>
@@ -1140,13 +1150,13 @@ function explain(codes: string[]) {
                 </small>
               </span>
               <span v-else>
-              {{
-                event.payload.summary
-                  ? t(String(event.payload.summary))
-                  : event.payload.status
-                    ? statusLabel(String(event.payload.status))
-                    : event.kind
-              }}
+                {{
+                  event.payload.summary
+                    ? t(String(event.payload.summary))
+                    : event.payload.status
+                      ? statusLabel(String(event.payload.status))
+                      : t(event.kind)
+                }}
               </span>
               · {{ new Date(event.created_at).toLocaleTimeString(languageTag) }}
               <dl v-if="event === selectedEvent && selectedRevision" class="review-snapshot">
@@ -1155,7 +1165,7 @@ function explain(codes: string[]) {
                   <dd>{{ t(selectedRevision[field]?.value == null ? 'Unknown' : selectedRevision[field].value ? 'Yes' : 'No') }}</dd>
                 </div>
               </dl>
-              <details v-if="event === selectedToolEvent" v-reading="'raw-tool-event:' + event.sequence">
+              <details v-if="event === selectedCallEvent" v-reading="'raw-tool-event:' + event.sequence">
                 <summary>{{ t('View raw record') }}</summary>
                 <pre class="original-tool-event">{{ JSON.stringify(event.payload, null, 2) }}</pre>
               </details>

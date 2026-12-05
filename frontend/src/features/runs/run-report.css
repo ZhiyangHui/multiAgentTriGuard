@@ -210,7 +210,8 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 20px;
-  align-items: start;
+  /* Match the two card edges on a shared row. Stacked cards size to their own content. */
+  align-items: stretch;
 }
 .input-output-grid > section {
   min-width: 0;

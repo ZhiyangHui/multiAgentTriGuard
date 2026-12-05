@@ -31,6 +31,21 @@ describe('language switching', () => {
     expect(t('A user-supplied label')).toBe('A user-supplied label')
   })
 
+  it('translates each assessment stage without implying a passing verdict', () => {
+    const stages = ['assessment.queued', 'assessment.started', 'task.completion_assessed', 'assessment.failed']
+    const labels = computed(() => stages.map(stage => t(stage)))
+
+    for (const language of Object.keys(languages) as Locale[]) {
+      locale.value = language
+      expect(new Set(labels.value).size).toBe(stages.length)
+      expect(labels.value.every(label => !stages.includes(label))).toBe(true)
+      expect(labels.value).toEqual(stages.map(stage => messages[stage][languages[language].column]))
+    }
+
+    locale.value = 'English'
+    expect(labels.value[2]).toBe('Task assessment result saved')
+  })
+
   it('preserves every interpolation slot in all three display languages', () => {
     for (const language of Object.keys(languages) as Locale[]) {
       locale.value = language

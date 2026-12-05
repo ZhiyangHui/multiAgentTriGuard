@@ -26,6 +26,10 @@ and links to the layer evidence. Review editing stays collapsed while reading.
 
 The layer selector sits beside the event list on desktop and above it on mobile. Routine events expand on demand. Failed, denied and directly linked events open with their evidence visible.
 
+The timeline names each assessment stage in the selected language, including on historical runs.
+A saved assessment can report an unmet requirement. In the overview, the input and output cards
+share a height when side by side and use their own content height when stacked.
+
 ## Related modules
 
 - [`frontend/src/api/`](../../api/README.md)
@@ -60,6 +64,12 @@ from one run by the host-assigned call ID. Each numbered link opens the original
 event. A partial snapshot can establish permission or dispatch while leaving
 execution unknown. A check that withholds returned content leaves a recorded
 successful execution intact.
+
+Under **Agent activity → View model call details**, each timestamp is accompanied
+by a description of the request or reply. The request describes the agent's role,
+and the reply shows how many tools the model proposed when the receipt includes
+that count. The next action has its own event link. The frontend rendering tests
+exercise these descriptions in all three interface languages.
 
 Following a false-block calculation opens the matching protection decision.
 Links to an Agent proposal or a runtime decision focus its original event
