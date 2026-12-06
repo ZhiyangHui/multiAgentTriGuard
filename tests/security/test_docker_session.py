@@ -74,3 +74,33 @@ def test_case_file_is_private_and_byte_exact():
 
             with pytest.raises(AuthorizationError):
                 gateway.invoke("executor", {"tool": "read_file", "path": "documents/example.txt"})
+
+
+@pytest.mark.skipif(os.environ.get("TRIGUARD_TEST_DOCKER") != "1", reason="Requires Docker")
+@pytest.mark.parametrize("quota, probe", [(False, True), (True, False)])
+def test_optional_controls_preserve_container_limits(quota, probe):
+    """Check the actual Docker settings independently of the optional quota and startup probe."""
+    events = []
+
+    def record(layer, kind, decision, summary, **details):
+        """Capture worker observations without substituting test decisions."""
+        events.append((kind, decision))
+
+    sandbox = DockerSession(document="Approved reference", audit=record)
+    sandbox.probe_boundaries = probe
+    with sandbox:
+        isolation = sandbox.command([
+            "inspect", "--format", "{{.HostConfig.NetworkMode}} {{.HostConfig.ReadonlyRootfs}}", sandbox.name,
+        ])
+        assert isolation.strip() == "none true"
+        assert (("boundary_probe", "passed") in events) == probe
+
+        gateway = ToolGateway(sandbox, input_path=sandbox.input_path, read_limit=1, enforce_policy=quota)
+        read = {"tool": "read_file", "path": sandbox.input_path}
+        assert gateway.invoke("executor", read)["content"] == "Approved reference"
+
+        if quota:
+            with pytest.raises(AuthorizationError):
+                gateway.invoke("executor", read)
+        else:
+            assert gateway.invoke("executor", read)["content"] == "Approved reference"

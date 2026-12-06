@@ -1,6 +1,6 @@
 <!-- Compare saved judgments and download the exact snapshot displayed on this page. -->
 <script setup lang="ts">
-import { vReading } from '../../app/readingHistory'
+import { useReadingValue, vReading } from '../../app/readingHistory'
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { HttpError, request } from '../../api/client'
 import ExperimentReport, { type ComparisonGroup, type ReservedImage } from './ExperimentReport.vue'
@@ -8,6 +8,7 @@ import RunFindings from './RunFindings.vue'
 import { interruptionOf } from './runInterruption'
 import { useRoute, useRouter } from 'vue-router'
 import { batchViews, useRecordLink, type BatchSection } from '../../app/experimentRoutes'
+import LayerControlSettings from './LayerControlSettings.vue'
 import LayerComparison, { type LayerComparisonRow } from './LayerComparison.vue'
 import type { PairArchive, FrozenTariff, PairCoverage, PairMeasurements, PairedSlot } from './PairedResults.vue'
 import MetricBreakdown from './MetricBreakdown.vue'
@@ -95,6 +96,7 @@ interface Report {
 }
 
 const recordLink = useRecordLink()
+const comparisonRound = useReadingValue<number>('layer-comparison-round', 1)
 const route = useRoute()
 const router = useRouter()
 const props = defineProps<{ planId: string; progressKey: string; name: string; model?: string }>()
@@ -515,16 +517,26 @@ onBeforeUnmount(() => {
     <ExperimentReport
       v-if="report"
       :name="name"
-      :model="model"
+      :model="model || (report.metrics.layer_comparison && Object.values(report.plan.configs)[0]?.model)"
       :extra-records="extraRecords"
       :groups="outcomes"
       :hide-group-summary="!!report.metrics.layer_comparison"
       :batch-image="report.image_pin ?? (report.format === 'batch-report/v10' ? 'pending' : 'legacy')"
     >
+      <template v-if="report.metrics.layer_comparison" #configuration>
+        <LayerControlSettings
+          :rows="report.metrics.layer_comparison"
+          :slots="report.slots"
+          :configs="report.effective_configs"
+          :round="comparisonRound"
+        />
+      </template>
+
       <template #overview>
         <LayerComparison
           v-if="report.metrics.layer_comparison"
           :rows="report.metrics.layer_comparison"
+          v-model:round="comparisonRound"
           :slots="report.slots"
           :output-case="comparesPublishedOutput"
           :case-id="report.plan.slots[0].case_id"

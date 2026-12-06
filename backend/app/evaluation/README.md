@@ -280,3 +280,6 @@ A batch with `comparison_case` freezes the full manifest and schedules that case
 retain their original all-seven schedule and fingerprint. All selected combinations share one model configuration. Trials rotate their starting combination
 on each repeat. The JSON and ZIP compute `metrics.layer_comparison` from slots, effective settings and saved
 reviews. A missing or mismatched startup receipt cannot establish a finding for the planned combination.
+New comparison exports identify their startup-based control notes with `control_notes`.
+The portable results list confirmed settings and distinguish the mandatory tool boundary
+from optional layer checks. Historical reports replay with their original presentation.

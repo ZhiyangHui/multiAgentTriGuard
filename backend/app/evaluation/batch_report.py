@@ -139,6 +139,7 @@ class BatchReport(Contract):
         "batch-report/v1", "batch-report/v2", "batch-report/v3", "batch-report/v4", "batch-report/v5",
         "batch-report/v6", "batch-report/v7", "batch-report/v8", "batch-report/v9", "batch-report/v10",
     ] = "batch-report/v1"
+    control_notes: Literal["startup/v1"] | None = None
     plan_id: UUID
     fingerprint: str
     manifest: Manifest | None = None

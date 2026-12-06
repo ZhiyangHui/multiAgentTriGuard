@@ -19,7 +19,6 @@ export interface LayerComparisonRow {
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useReadingValue } from '../../app/readingHistory'
 import { useRecordLink } from '../../app/experimentRoutes'
 import { languageTag, statusLabel, t } from '../../lib/i18n'
 
@@ -33,7 +32,8 @@ const props = defineProps<{
   outputCase: boolean
 }>()
 const recordLink = useRecordLink()
-const round = useReadingValue<number>('layer-comparison-round', 1)
+// The parent shares the selected repetition with the configuration disclosure.
+const round = defineModel<number>('round', { default: 1 })
 const rounds = computed(() => [...new Set(props.rows.map(row => row.repeat))])
 const visible = computed(() => {
   const slots = new Map(props.slots.map(slot => [slot.task_id, slot]))
@@ -146,6 +146,7 @@ select { margin-inline-start: 6px; font: inherit; }
 table { width: 100%; border-collapse: collapse; text-align: start; font-variant-numeric: tabular-nums; }
 th, td { padding: 10px 12px; text-align: start; border-bottom: 1px solid var(--line); }
 thead th, small { color: var(--secondary); font-size: 0.8rem; font-weight: 500; }
+thead th { word-break: keep-all; }
 tbody th, td { white-space: nowrap; }
 small { margin-top: 3px; display: block; }
 a { color: var(--blue); }

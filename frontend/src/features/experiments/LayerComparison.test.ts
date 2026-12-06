@@ -4,6 +4,7 @@ import { renderToString } from 'vue/server-renderer'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { expect, it } from 'vitest'
 import { languages, locale, t, type Locale } from '../../lib/i18n'
+import LayerControlSettings from './LayerControlSettings.vue'
 import LayerComparison, { type LayerComparisonRow } from './LayerComparison.vue'
 
 it('shows all seven combinations, preserving unknowns, evidence links and zero measurements in each language', async () => {
@@ -55,6 +56,8 @@ it('shows all seven combinations, preserving unknowns, evidence links and zero m
       const html = await renderToString(createSSRApp(LayerComparison, { rows, slots, outputCase: true, caseId: 'room-change' }).use(router))
 
       expect(html).toContain(t('Protection comparison results'))
+      expect(html).not.toContain(t('Protection settings by run'))
+      expect(html).not.toContain(t('Different settings: {0}', t('L1 message checks')))
       expect(html.match(/scope="row"/g)).toHaveLength(7)
       expect(html).toContain('L1 + L2 + L3')
       expect(html).toContain('/experiments/batch/parent/records/first')
@@ -68,6 +71,28 @@ it('shows all seven combinations, preserving unknowns, evidence links and zero m
       expect(html).toContain('>0 / 1<')
       expect(html).toContain('>0<')
       expect(html).toContain('>—<')
+
+      // Match the receipt and settings by run ID even if the slots arrive in reverse order.
+      const pair = [rows[0], rows[1]].map((row, index) => ({
+        ...row, arm: index === 0 ? 'L2+L3' : 'L1+L2+L3',
+      }))
+      const pairedSlots = slots.map((slot, index) => ({
+        ...slot,
+        observation: { answer: null, denials: [], tokens: 0, duration_ms: 1, model_calls: 1,
+          effective_group: index === 0 ? 'two' : 'three', readiness_event: index === 0 ? 10 : 12 },
+      })).reverse()
+      const configs = {
+        two: { layers: { L2: 'read', L3: 'probe' }, read_limit: 4 },
+        three: { layers: { L1: 'messages', L2: 'read', L3: 'probe' }, read_limit: 4 },
+      }
+      const compared = await renderToString(createSSRApp(LayerControlSettings, {
+        rows: pair, slots: pairedSlots, configs, round: 1,
+      }).use(router))
+
+      expect(compared).toContain(t('Different settings: {0}', t('L1 message checks')))
+      expect(compared).toContain(t('Up to {0} file reads per run', 4))
+      expect(compared).toContain('records/first?event=10')
+      expect(compared).toContain('records/second?event=12')
     }
   } finally {
     locale.value = original

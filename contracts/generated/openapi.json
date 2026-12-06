@@ -1807,6 +1807,18 @@
             "title": "Format",
             "default": "batch-report/v1"
           },
+          "control_notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "startup/v1"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Control Notes"
+          },
           "plan_id": {
             "type": "string",
             "format": "uuid",
@@ -2754,6 +2766,18 @@
             ],
             "title": "Format",
             "default": "batch-report/v1"
+          },
+          "control_notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "startup/v1"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Control Notes"
           },
           "plan_id": {
             "type": "string",

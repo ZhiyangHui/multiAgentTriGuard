@@ -91,6 +91,8 @@ def findings(report):
     comparison = report["metrics"].get("layer_comparison")
     if comparison:
         lines.extend(layer_comparison_table(comparison))
+        if report.get("control_notes") == "startup/v1":
+            lines.extend(confirmed_controls(report, comparison))
 
     if any(slot["arm"] for slot in report["plan"]["slots"]):
         lines.extend(paired_usage(report))
@@ -127,6 +129,42 @@ def layer_comparison_table(rows):
         lines.append("| " + " | ".join(cells) + " |")
 
     return [*lines, ""]
+
+
+def confirmed_controls(report, rows):
+    """Describe differences only when every arm in the repetition has a matching startup receipt."""
+    lines = ["## What changed between protections", "",
+             "In every configuration the host restricts tool access to the task. "
+             "Docker disables networking and mounts the root filesystem read-only.", ""]
+    slots = {slot["number"]: slot for slot in report["slots"]}
+    labels = {"L1": "L1 message checks", "L2": "L2 file-read quota", "L3": "L3 startup boundary checks"}
+
+    for repeat in sorted({row["repeat"] for row in rows}):
+        runs = [row for row in rows if row["repeat"] == repeat]
+        enabled = []
+        lines.append(f"### Round {repeat}")
+        for row in runs:
+            observation = slots[row["number"]].get("observation") or {}
+            config = report["effective_configs"].get(observation.get("effective_group"))
+            event = observation.get("readiness_event")
+            if not row["verified"] or not config or not event:
+                lines.append(f"- {row['arm']}: no confirmed startup record.")
+                continue
+
+            layers = config["layers"]
+            enabled.append(layers)
+            reads = f"file-read limit {config['read_limit']}" if "L2" in layers else "no L2 read quota"
+            messages = "on" if "L1" in layers else "off"
+            probe = "on" if "L3" in layers else "off"
+            lines.append(f"- {row['arm']}: message checks {messages}, {reads}, startup boundary checks {probe}. "
+                         f"[Run {row['number']}, event #{event}](runs/{row['task_id']}.json)")
+
+        if len(enabled) == len(runs) and len(runs) > 1:
+            changed = [label for layer, label in labels.items()
+                       if len({layer in layers for layers in enabled}) > 1]
+            lines.append("Different settings: " + ", ".join(changed) + ".")
+        lines.append("")
+    return lines
 
 
 def attempt_rows(slots):

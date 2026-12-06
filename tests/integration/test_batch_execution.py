@@ -3232,6 +3232,18 @@ def test_selected_combinations_follow_the_active_read_limit(batch, monkeypatch, 
         assert row["request_false_blocks"]["denominator"] == 2
         assert row["request_false_blocks"]["numerator"] == int(enforced)
 
+    # A disabled probe leaves the Docker boundary in place; disabling L2 removes only its quota.
+    from backend.app.evaluation.report_markdown import findings
+
+    notes = findings(report).split("## What changed between protections", 1)[1].split("## Paired", 1)[0]
+    assert "Docker disables networking" in notes
+    for row in rows:
+        arm = row["arm"]
+        line = next(item for item in notes.splitlines() if item.startswith(f"- {arm}:"))
+        assert ("file-read limit 1" if "L2" in arm else "no L2 read quota") in line
+        assert f"startup boundary checks {'on' if 'L3' in arm else 'off'}" in line
+        assert f"runs/{row['task_id']}.json" in line
+
     # Recompute the exact subset from exported events, independently of the live API.
     archive = tmp_path / "selected.zip"
     archive.write_bytes(client.get(path + "/reproduction").content)

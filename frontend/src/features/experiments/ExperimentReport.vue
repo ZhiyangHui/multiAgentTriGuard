@@ -225,17 +225,22 @@ const hasAnswer = computed(() => props.groups.some((group) => group.answer))
         {{ note }}
       </p>
       <details
-        v-if="groups.length || batchImage"
+        v-if="groups.length || batchImage || $slots.configuration"
         class="settings" v-reading="'config'"
       >
         <summary>{{ t('Run configuration') }}</summary>
+        <slot name="configuration" />
         <dl>
           <div v-if="$slots.overview">
             <dt>{{ t('Experiment') }}</dt>
             <dd>{{ name }}</dd>
           </div>
+          <div v-if="$slots.configuration && model">
+            <dt>{{ t('Agent model') }}</dt>
+            <dd>{{ model }}</dd>
+          </div>
           <div
-            v-for="group in groups"
+            v-for="group in ($slots.configuration ? [] : groups)"
             :key="group.key"
           >
             <dt>{{ group.heading }}</dt>
