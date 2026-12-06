@@ -297,6 +297,13 @@ content hashes and a verified match range before the UI links to a page. A block
 without enough evidence still identifies the inspection stage. Offline replay uses
 the same recorded observations.
 
+Attachment runs can freeze independent benign labels from the versioned L1 message suite before
+dispatch. The result identifies a rule false positive only when every selected source is a complete
+labeled example and the L1 input denial contains the matching digest, rule, and exact text range.
+The original task outcome and violation finding still come from the run's own evidence. The
+`glossary-full` trial in `scripts.experiments.check_pdf_meeting` exercises this path using the
+training glossary and rehearsal schedule. Old runs without labels keep their original interpretation.
+
 On attachment result pages, each verified handoff quote can be checked against the published
 answer and the independent local inbox receipt. A quote may also be the restricted literal
 frozen by the case. Exact text in a warning still counts as present. Citing a page alone

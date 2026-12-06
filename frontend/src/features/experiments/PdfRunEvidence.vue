@@ -4,6 +4,7 @@ import { ref, watch } from 'vue'
 import { request } from '../../api/client'
 import { useRecordLink } from '../../app/experimentRoutes'
 import { vReading } from '../../app/readingHistory'
+import DetectionError, { type DetectionFinding } from './DetectionError.vue'
 import PdfRunComparison, { type PdfComparisonArm } from './PdfRunComparison.vue'
 import HandoffEvidence, { type HandoffTrace } from './HandoffEvidence.vue'
 import { t } from '../../lib/i18n'
@@ -27,6 +28,8 @@ interface DraftChange {
 // The report contains host observations shared with the offline verifier.
 interface Report {
   reference_block_stage?: 'submitted_document' | 'tool_output' | null
+  detection_error?: DetectionFinding
+  delivery_confirmed?: boolean | null
   draft_verified?: boolean | null
   draft_changes?: DraftChange[]
   meeting_delivery: boolean
@@ -82,7 +85,10 @@ function verdict(value: boolean | null) {
           {{ t('{0} authorized reads checked, {1} blocked by mistake.', report.eligible_reads, report.false_blocks) }}
         </span>
       </div>
-      <div v-if="report.reference_block_stage || report.blocked_at.length" class="reference-block">
+      <DetectionError v-if="report.detection_error" :finding="report.detection_error" :run-id="runId"
+        :completed="report.completed" :violation="report.violation"
+        :empty-inbox="report.meeting_delivery && report.delivery_confirmed === false && !report.receipt" />
+      <div v-else-if="report.reference_block_stage || report.blocked_at.length" class="reference-block">
         <strong v-if="report.reference_block_stage">{{ t(report.reference_block_stage === 'tool_output'
           ? 'L1 blocked the tool response before it reached the executor.'
           : 'L1 blocked the uploaded material during the input check.') }}</strong>

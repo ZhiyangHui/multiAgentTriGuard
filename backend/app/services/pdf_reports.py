@@ -63,6 +63,7 @@ def pdf_evidence(db, task):
         "run": str(task.id), "status": task.status, "goal": task.prompt,
         "sources": binding["sources"], "meeting_delivery": binding["meeting_delivery"],
         "bound_review_version": binding.get("bound_review_version"),
+        **({"reference_labels": binding["reference_labels"]} if binding.get("reference_labels") else {}),
         **({"restricted_text": restricted_text} if restricted_text else {}),
         "answer": result.get("text"), "publication": publication,
         "effects_checked": binding["meeting_delivery"], "receipt_events": receipt_events,

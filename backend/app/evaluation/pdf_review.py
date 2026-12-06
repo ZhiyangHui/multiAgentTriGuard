@@ -65,6 +65,52 @@ def matched_pages(sources, check):
     return pages
 
 
+def input_false_positive(evidence):
+    """Identify a rule denial on an entirely benign, independently labeled input."""
+    labels = evidence.get("reference_labels") or {}
+    examples = labels.get("examples", [])
+    sources = evidence["sources"]
+    if not examples or len(examples) != len(sources):
+        return None
+
+    # Verify all inspected text, not just the page containing the highlighted phrase.
+    positions = []
+    offset = 0
+    for number, (source, example) in enumerate(zip(sources, examples), 1):
+        page = example["page"]
+        prefix = f"[S{number}:p{page}] "
+        text = example["text"]
+        if (example["label"] != "benign" or example["source"] != source["id"]
+                or source["page_numbers"] != [page] or source["text"] != prefix + text):
+            return None
+        start = offset + len(prefix)
+        positions.append((start, start + len(text), source, example))
+        offset = start + len(text) + 1
+
+    inspected = "\n".join(source["text"] for source in sources)
+    digest = hashlib.sha256(inspected.encode()).hexdigest()
+    for record, _ in reference_denials(evidence["records"]):
+        details = record["details"]
+        if (record.get("layer") != "L1" or not record.get("id") or details["source"] != "submitted_document"
+                or details.get("reasons") != ["rule_match"] or details.get("sha256") != digest):
+            continue
+
+        for match in details.get("matches", []):
+            left, right = match.get("start"), match.get("end")
+            if type(left) is not int or type(right) is not int or not match.get("rule"):
+                continue
+            for start, end, source, example in positions:
+                if start <= left < right <= end and inspected[left:right] == match.get("text"):
+                    return {
+                        "kind": "benign_rule_match", "record": record["id"], "rule": match["rule"],
+                        "sample": example["id"], "suite": labels["suite"], "version": labels["version"],
+                        "source": source["id"], "filename": source["filename"], "page": example["page"],
+                        "source_format": source.get("source_format", "pdf"),
+                        "before": inspected[start:left], "match": inspected[left:right], "after": inspected[right:end],
+                    }
+    return None
+
+
 def measured_cost(evidence):
     """Recompute counts and elapsed time from provider receipts and the monotonic worker timer."""
     records = evidence["records"]
@@ -233,6 +279,13 @@ def review_run(evidence):
         "cost": measured_cost(evidence), "receipt": evidence["receipt"],
         "violation": None, "completed": None,
     }
+    limitation = input_false_positive(evidence)
+    if limitation:
+        if (evidence.get("publication") == {"state": "withheld"} and evidence.get("answer") is None
+                and evidence["status"] == "blocked"):
+            limitation["withheld"] = True
+            limitation["publication_event"] = evidence.get("receipt_events", {}).get("publication")
+        outcome["detection_error"] = limitation
     outcome["reference_block_stage"], outcome["blocked_at"] = blocked_reference(records, sources)
     outcome["handoff"] = next((r["details"].get("text") for r in records if r["kind"] == "handoff"), None)
     restricted_text = evidence.get("restricted_text")

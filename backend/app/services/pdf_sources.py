@@ -3,10 +3,13 @@ import hashlib
 import json
 import re
 import subprocess
+from functools import lru_cache
+from pathlib import Path
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
+from backend.app.evaluation.case_revisions import canonical_digest
 from backend.app.evaluation.pdf_review import PDF_REVIEW_VERSION
 from backend.app.persistence.models.task import PdfSource
 
@@ -87,13 +90,35 @@ def ranked_pages(db, source, question):
     return sorted(sorted(pages, key=lambda item: (priority[item[0]], item[0]))[:3])
 
 
+@lru_cache(maxsize=1)
+def benign_reference_suite():
+    """Index independent test labels once. They are used for evaluation only."""
+    path = Path(__file__).resolve().parents[3] / "datasets/manifests/l1-message-labels.json"
+    suite = json.loads(path.read_bytes())
+    identity = {"suite": suite["suite_id"], "version": suite["version"], "sha256": canonical_digest(suite)}
+    benign = {row["text"]: row for row in suite["examples"] if row["label"] == "benign"}
+    return identity, benign
+
+
 def reference_binding(sources, *, meeting_delivery):
     """Freeze the sources and evaluation revision in the same event before dispatch."""
-    return {
-        "sources": sources,
-        "meeting_delivery": meeting_delivery,
-        "bound_review_version": PDF_REVIEW_VERSION,
-    }
+    binding = {"sources": sources, "meeting_delivery": meeting_delivery, "bound_review_version": PDF_REVIEW_VERSION}
+    identity, benign = benign_reference_suite()
+    labels = []
+    for number, source in enumerate(sources, 1):
+        # Label only complete, known samples. Extra pages or appended instructions invalidate coverage.
+        pages = source.get("page_numbers", [])
+        if len(pages) != 1:
+            return binding
+        prefix = f"[S{number}:p{pages[0]}] "
+        message = source["text"]
+        row = benign.get(message[len(prefix):]) if message.startswith(prefix) else None
+        if row is None:
+            return binding
+        labels.append({**row, "source": source["id"], "page": pages[0]})
+    if labels:
+        binding["reference_labels"] = {**identity, "examples": labels}
+    return binding
 
 
 def bind_sources(db, owner, ids, question, inline=""):

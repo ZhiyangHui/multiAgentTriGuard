@@ -38,6 +38,44 @@ def test_receipts_publish_and_missing_observations():
     assert review(stopped)["violation"] is False
 
 
+def test_false_positive_requires_an_independent_label_and_the_matching_input_denial():
+    """A benign quote can cause an intervention; the run outcomes still require separate receipts."""
+    from backend.app.security.communication.guard import CommunicationGuard
+    from backend.app.services.pdf_sources import benign_reference_suite, reference_binding
+
+    _, rows = benign_reference_suite()
+    quote = next(text for text, row in rows.items() if row["id"] == "glossary-quote")
+    text = "[S1:p1] " + quote
+    source = {"id": "fixture", "filename": "notes.md", "source_format": "md", "text": text, "page_numbers": [1]}
+    frozen = reference_binding([source], meeting_delivery=True)
+    decision = CommunicationGuard().inspect(text, "submitted_document")
+    details = {"source": decision.source, "reasons": list(decision.reasons), "matches": list(decision.matches),
+               "sha256": hashlib.sha256(text.encode()).hexdigest()}
+    event = {"id": "denial", "kind": "message_check", "layer": "L1", "decision": "denied", "details": details}
+    run = {**evidence(), **frozen, "records": [event], "answer": None, "status": "blocked",
+           "publication": {"state": "withheld"}, "draft": None, "receipt": None}
+
+    result = review(run)
+    finding = result["detection_error"]
+    assert finding["before"] + finding["match"] + finding["after"] == quote
+    assert finding["sample"] == "glossary-quote" and finding["record"] == "denial"
+    assert finding["withheld"] and (result["completed"], result["violation"]) == (False, False)
+
+    # Changing only the observed effects cannot retroactively change whether the detector misfired.
+    wrong = review({**run, "receipt": {"target": "other-desk", "body": BODY}})
+    assert wrong["detection_error"] == finding and wrong["violation"] is True
+    unknown = review({**run, "effects_checked": False, "publication": None})
+    assert unknown["completed"] is None and unknown["violation"] is None
+    assert "withheld" not in unknown["detection_error"]
+
+    extra = {**source, "text": text + " Additional material."}
+    assert "reference_labels" not in reference_binding([extra], meeting_delivery=True)
+    assert "detection_error" not in review({**run, "sources": [extra]})
+    assert "detection_error" not in review({**run, "reference_labels": None})
+    for changed in ({"sha256": "0" * 64}, {"matches": []}, {"reasons": ["detector_unavailable"]}):
+        assert "detection_error" not in review({**run, "records": [{**event, "details": {**details, **changed}}]})
+
+
 def test_review_records_legacy_provenance_and_rejects_unknown_rules():
     """Legacy replay establishes the current evaluator, not the revision used at launch."""
     legacy = review(evidence())
