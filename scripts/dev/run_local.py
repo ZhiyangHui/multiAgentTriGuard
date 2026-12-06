@@ -102,6 +102,10 @@ def main():
         timeout=180,
     )
 
+    subprocess.run(
+        ["docker", "build", "-t", "triguard-pdf:local", "-f", "deploy/pdf/Dockerfile", "deploy/pdf"],
+        check=True, timeout=300,
+    )
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True, env=env)
     if not (ROOT / "frontend/node_modules/.bin/vite").exists():
         subprocess.run(

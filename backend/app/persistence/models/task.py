@@ -8,6 +8,7 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -25,6 +26,20 @@ class Base(DeclarativeBase):
     """Collect SQLAlchemy model metadata for persistence and migrations."""
 
     pass
+
+
+class PdfSource(Base):
+    """Immutable source bytes and page text for a workspace upload."""
+
+    __tablename__ = "pdf_sources"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    owner: Mapped[str] = mapped_column(String(80))
+    filename: Mapped[str] = mapped_column(String(180))
+    sha256: Mapped[str] = mapped_column(String(64))
+    body: Mapped[bytes] = mapped_column(LargeBinary)
+    pages: Mapped[list] = mapped_column(JSON)
+    source_format: Mapped[str] = mapped_column(String(4), default="pdf", server_default="pdf")
 
 
 class Task(Base):

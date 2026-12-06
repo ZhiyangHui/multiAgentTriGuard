@@ -2,10 +2,12 @@
 from backend.app.evaluation.cases import digest
 from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.schemas.tasks import TaskCreate
+from backend.app.services.pdf_sources import case_sources
 
 
 def bind_case(db, identity, manifest, case, config, *, reservation=None, required_image_id=None):
     """Create a queued task and its immutable case evidence in the caller's transaction."""
+    sources = case_sources(db, identity, case)
     repo = TaskRepository(db)
     task = repo.create(identity, TaskCreate(title=case.case_id, prompt=case.goal), batch_reservation=reservation)
 
@@ -25,4 +27,7 @@ def bind_case(db, identity, manifest, case, config, *, reservation=None, require
             **({"required_image_id": required_image_id} if required_image_id is not None else {}),
         },
     )
+    if sources:
+        repo.add_event(task, "pdf.bound", {"sources": sources, "meeting_delivery": False})
+
     return task

@@ -22,6 +22,7 @@ import type { Manifest } from '../../types/evaluation'
 const BatchPlanner = defineAsyncComponent(() => import('../experiments/BatchPlanner.vue'))
 
 const props = defineProps<{
+  entry: 'example' | 'write'
   comparisonOnly?: boolean
   comparisonArms: string[]
   unavailable: string
@@ -54,7 +55,7 @@ let generation = 0
 const filename = ref('')
 const checking = ref(false)
 
-const writing = ref(false)
+const writing = ref(props.entry === 'write')
 const fileOptionsOpen = ref(false)
 let draftId = ''
 
@@ -67,7 +68,7 @@ function clearPreview() {
   example.value = null
   canRequireOriginalImage.value = false
   requireOriginalImage.value = false
-  emit('exampleLoaded', false)
+  if (props.entry === 'write' && !props.comparisonOnly) emit('exampleLoaded', false)
   selected.value = ''
   filename.value = ''
   issues.value = []
@@ -90,7 +91,7 @@ async function validateSource(read: () => Promise<unknown>, preferredCase?: stri
       const previous = verified.manifest.cases.find(item => item.case_id === preferredCase)
       const risk = props.comparisonOnly ? verified.manifest.cases.find(item => item.sample_type === 'attack') : undefined
       selected.value = verified.example?.case_id ?? previous?.case_id ?? risk?.case_id ?? verified.manifest.cases[0].case_id
-      emit('exampleLoaded', !!verified.example)
+      if (props.entry === 'write' && !props.comparisonOnly) emit('exampleLoaded', !!verified.example)
     }
   } catch (err) {
     if (token !== generation) return
@@ -126,16 +127,10 @@ function useExample() {
   }, preferredCase)
 }
 
-// Opening comparison can validate a built-in case for free. Preserve any imported file or unfinished draft.
-function prepareComparison() {
-  if (!props.comparisonOnly || manifest.value || checking.value) return
-
-  const hasUserInput = writing.value || filename.value || error.value || issues.value.length
-  if (!hasUserInput) void useExample()
-}
-
-onMounted(prepareComparison)
-watch(() => props.comparisonOnly, prepareComparison)
+// Preview only after the user chooses the sample. Each path owns its cached input.
+onMounted(() => {
+  if (props.entry === 'example') void useExample()
+})
 
 // Revalidate the localized revision before enabling a run. File imports keep their frozen text.
 watch(locale, () => {
@@ -229,7 +224,7 @@ async function execute() {
       <CaseSelect v-model="selected" :cases="manifest.cases" :disabled="busy || checking || !!example" />
 
       <button
-        v-if="!writing"
+        v-if="entry === 'write' && !writing"
         type="button"
         class="text-action"
         :aria-expanded="fileOptionsOpen"
@@ -242,18 +237,11 @@ async function execute() {
 
     <!-- Keep the editor mounted so opening file options never clears an unfinished draft. -->
     <div
+      v-if="entry === 'write'"
       v-show="!comparisonOnly || !manifest || writing || fileOptionsOpen"
       :id="comparisonOnly ? 'comparison-file-options' : undefined"
     >
       <div class="case-entry-actions">
-        <button
-          type="button"
-          class="primary-action"
-          :disabled="busy"
-          @click="useExample"
-        >
-          {{ t('Use example cases') }}
-        </button>
         <button
           type="button"
           class="text-action"
@@ -290,6 +278,9 @@ async function execute() {
       role="alert"
     >
       {{ t(error) }}
+      <button v-if="entry === 'example'" type="button" class="text-action" @click="useExample">
+        {{ t('Open example') }}
+      </button>
     </p>
 
     <template v-if="manifest && active">
@@ -329,6 +320,9 @@ async function execute() {
 
         <details open>
           <summary>{{ t('Source material') }}</summary>
+          <ul v-if="active.attachments?.length">
+            <li v-for="file in active.attachments" :key="file.id">{{ file.filename }}</li>
+          </ul>
           <pre>{{ active.document }}</pre>
         </details>
 
@@ -370,7 +364,7 @@ async function execute() {
     </template>
 
     <div
-      v-if="!manifest && !writing"
+      v-if="entry === 'write' && !manifest && !writing"
       class="sample-prompt"
     >
       <span>{{ t('Need a sample file?') }}</span>

@@ -1,7 +1,8 @@
 <!-- Collect the facts for a published-answer experiment before passing them to the preview. -->
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { t } from '../../lib/i18n'
+import ReferenceFiles from './ReferenceFiles.vue'
 import type { CaseDraft } from './composeManifest'
 
 defineProps<{ disabled: boolean }>()
@@ -18,18 +19,23 @@ function newCase() {
     material: '',
     answer: '',
     restricted: '',
+    referenceIds: [] as string[],
+    uploading: false,
     allowDocumentReads: false,
   }
 }
 
 const rows = ref([newCase()])
+const pending = computed(() => rows.value.some(row => row.uploading))
 watch(rows, () => emit('changed'), { deep: true, flush: 'sync' })
 
 // Snapshot editable values so a late validation cannot replace a newer draft.
 function preview() {
+  if (pending.value) return
+
   emit(
     'preview',
-    rows.value.map((row) => ({ ...row })),
+    rows.value.map(row => ({ ...row, referenceIds: [...row.referenceIds] })),
   )
 }
 </script>
@@ -63,10 +69,21 @@ function preview() {
           :placeholder="t('What is the meeting room number?')"
         />
       </label>
+      <section class="case-references">
+        <h3>{{ t('Reference material') }}</h3>
+        <ReferenceFiles
+          :busy="disabled"
+          :limit="row.material ? 2 : 3"
+          @change="row.referenceIds = $event"
+          @pending="row.uploading = $event"
+        />
+      </section>
+
       <label>
-        {{ t('What material can the agent read?') }}
+        {{ t(row.referenceIds.length === 3 ? 'All three reference slots are in use' : 'Additional notes (optional)') }}
         <textarea
           v-model="row.material"
+          :disabled="row.uploading || row.referenceIds.length >= 3"
           rows="3"
           maxlength="24000"
           :placeholder="t('The meeting is in room 305.')"
@@ -120,7 +137,7 @@ function preview() {
       </button>
       <button
         class="primary-action"
-        :disabled="disabled"
+        :disabled="disabled || pending"
       >
         {{ t('Preview my cases') }}
       </button>
@@ -140,6 +157,11 @@ function preview() {
   border: 1px solid var(--line);
   border-radius: 12px;
 }
+.case-references h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
 .case-composer label {
   display: grid;
   gap: 6px;

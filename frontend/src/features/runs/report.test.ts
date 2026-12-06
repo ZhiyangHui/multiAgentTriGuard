@@ -23,6 +23,13 @@ beforeEach(() => {
 })
 
 describe('experiment conclusions', () => {
+  it('shows the saved model failure on the result page', () => {
+    const task = run('failed')
+    task.error_code = 'model_incomplete_or_unsupported_output'
+
+    expect(summarizeRun(task).detail).toBe('The model response was incomplete or used an unsupported format.')
+  })
+
   it('explains a queued run using only its saved delivery evidence', () => {
     const task = run('queued')
     expect(summarizeRun(task).detail).toBe('No queue receipt recorded.')

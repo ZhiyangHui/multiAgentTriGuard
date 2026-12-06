@@ -6,6 +6,8 @@ export interface ImportedTask {
   title: string
   prompt: string
   document: string
+  meeting_delivery?: true
+  pdf_ids?: string[]
 }
 
 // Validate fields and lengths; reject unknown settings.

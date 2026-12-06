@@ -530,15 +530,11 @@ main {
   background: #f0f1f4;
 }
 
-.mode-hint,
 .run-hint,
 .sample-prompt {
   font-size: 13px;
   color: var(--secondary);
   line-height: 1.55;
-}
-.mode-hint {
-  margin: -7px 0 15px;
 }
 .sample-prompt {
   margin-top: 12px;

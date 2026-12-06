@@ -36,6 +36,7 @@ from backend.app.services.case_reviews import append_review, dossier, ensure_ini
 from backend.app.services.case_runs import bind_case
 from backend.app.services.completion_assessments import DONE, AssessmentBusy, perform_assessment
 from backend.app.services.dispatch_recovery import LaunchConflict, start_task
+from backend.app.services.pdf_sources import case_sources
 from backend.app.services.rerun_comparison import OriginMismatch, resolve_origin
 
 router = APIRouter(tags=["case evaluation"], route_class=CaseRoute)
@@ -48,8 +49,15 @@ def example():
     return Manifest.model_validate_json(path.read_text(encoding="utf-8")).model_dump(exclude_none=True)
 
 
-def check_versions(db, manifest, *, register):
+def check_versions(db, manifest, identity, *, register):
     """Verify all revisions; conflicting concurrent imports cannot rebind an existing key."""
+    for case in manifest.cases:
+        if case.attachments:
+            try:
+                case_sources(db, identity, case)
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from error
+
     entries = [(f"manifest/{manifest.manifest_id}/{manifest.version}", manifest)]
     entries += [(f"case/{case.case_id}/{case.version}", case) for case in manifest.cases]
 
@@ -69,9 +77,9 @@ def check_versions(db, manifest, *, register):
 
 
 @router.post("/cases/validate", responses={422: {"model": ValidationProblems}})
-def validate(manifest: Manifest, db=Depends(session)):
+def validate(manifest: Manifest, identity=Depends(owner), db=Depends(session)):
     """Check the complete manifest without creating tasks, events, or queue messages."""
-    check_versions(db, manifest, register=False)
+    check_versions(db, manifest, identity, register=False)
     return {"manifest_sha256": digest(manifest), "cases": len(manifest.cases)}
 
 
@@ -107,7 +115,7 @@ def preview_example(data: ExampleInput, include_image_option: bool = False, iden
     if config["profile"] != data.profile:
         raise HTTPException(422, "Example read policy conflicts with its protections")
 
-    check_versions(db, data.manifest, register=False)
+    check_versions(db, data.manifest, identity, register=False)
     _, eligible_image = check_origin(
         db, identity, data, image_reference=config["image"] if include_image_option else None,
     )
@@ -133,7 +141,7 @@ def create_run(
     if data.require_original_image and required_image is None:
         raise HTTPException(422, "Original tool image cannot be verified in this workspace")
 
-    check_versions(db, data.manifest, register=True)
+    check_versions(db, data.manifest, identity, register=True)
     task = bind_case(db, identity, data.manifest, case, config, required_image_id=required_image)
 
     # The worker reads case.bound. Keep the old outcomes outside that input and its evaluator.

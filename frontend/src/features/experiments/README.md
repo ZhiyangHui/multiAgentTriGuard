@@ -17,6 +17,8 @@ as dashes. The JSON report and the portable ZIP use the same rows and evidence.
 
 Show sample sizes and unresolved outcomes. UI settings cannot disable the outer isolation boundary.
 
+For document runs, the overview leads with the published answer and links each verified citation to its original page or paragraph. A blocked run leads with its block and the matching passage. Automatic assessment is reported independently of publication. Detailed diagnostics and downloads are available on demand.
+
 The shared results table keeps the experiment name, model and execution record control in its header across screen sizes.
 
 The single-run intervention cell displays the selected review, including an
@@ -154,3 +156,5 @@ While a task is waiting, its results show the saved queue receipt. The batch
 view follows the currently queued slot and explains when recovery is automatic.
 A worker claim replaces the queue message; older runs without a receipt retain
 an unknown delivery outcome.
+
+Published answers render emphasis, lists and pipe tables as escaped Vue content. The result centers on the original conclusion and comparison. Later calculations and the verified page index can be expanded independently.

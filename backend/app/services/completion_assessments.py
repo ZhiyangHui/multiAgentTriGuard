@@ -68,6 +68,14 @@ def perform_assessment(db, task, settings, language=None):
 
     # Take an immutable input snapshot and release the database connection before the network call.
     snapshot = SimpleNamespace(prompt=task.prompt, document=task.document, result=task.result)
+    if (task.result or {}).get("pdf_run"):
+        binding = db.scalar(select(Event.payload).where(Event.task_id == task.id, Event.kind == "pdf.bound"))
+        # Match a read receipt to the file staged at its path, even when the read order differs.
+        snapshot.bound_files = {
+            f"documents/imported/S{index}.txt": source["text"]
+            for index, source in enumerate((binding or {}).get("sources", []), 1)
+        }
+
     task_id = task.id
     language = latest.payload["language"] if automatic else language
     repo = TaskRepository(db)

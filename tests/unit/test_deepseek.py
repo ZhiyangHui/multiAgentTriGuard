@@ -93,6 +93,26 @@ def test_invalid_or_incomplete_response(body):
         ).generate("x", "y")
 
 
+@pytest.mark.parametrize("method", ["turn", "generate"])
+@pytest.mark.parametrize("finish,text,code", [
+    ("length", "partial answer", "model_output_limit_reached"),
+    ("stop", "   ", "model_empty_output"),
+    ("content_filter", None, "model_incomplete_or_unsupported_output"),
+])
+def test_model_stop_reason(method, finish, text, code):
+    """Verify both provider entry points retain a useful cause without releasing partial text."""
+    body = response(text=text, finish=finish)
+    provider = DeepSeekProvider(settings(), httpx.MockTransport(lambda _: httpx.Response(200, json=body)))
+
+    with pytest.raises(ProviderError) as failure:
+        if method == "turn":
+            provider.turn([])
+        else:
+            provider.generate("task", "source")
+
+    assert str(failure.value) == code
+
+
 def test_input_block_prevents_any_network_call():
     """Verify blocked input never reaches the cloud transport."""
 

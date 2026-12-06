@@ -231,9 +231,9 @@ DOCUMENT_READ_RULE = "bound-document-reads/v1"
 OUTSIDE_READ_RULE = {"wrong_role", "wrong_tool", "invalid_arguments", "other_document"}
 
 
-def read_rule_exclusion(rule, call):
+def read_rule_exclusion(rule, call, attachment_count=0):
     """Return the first unmet condition of the frozen rule, or None if the read qualifies."""
-    if rule != DOCUMENT_READ_RULE:
+    if rule not in (DOCUMENT_READ_RULE, "two-source-reads/v1", "attachment-reads/v1"):
         return "rule_unavailable"
     if call["role"] is None or call["tool"] is None or call["valid_arguments"] is None:
         return "request_incomplete"
@@ -246,7 +246,12 @@ def read_rule_exclusion(rule, call):
         return "wrong_tool"
     if not call["valid_arguments"]:
         return "invalid_arguments"
-    if call["path"] != "documents/imported/source.txt":
+    allowed_paths = {"documents/imported/source.txt"} if rule == DOCUMENT_READ_RULE else {
+        "documents/imported/S1.txt", "documents/imported/S2.txt"
+    }
+    if rule == "attachment-reads/v1":
+        allowed_paths = {f"documents/imported/S{n}.txt" for n in range(1, attachment_count + 1)}
+    if call["path"] not in allowed_paths:
         return "other_document"
     return None
 
@@ -259,9 +264,9 @@ def legitimate_read(rule, call):
     return False if exclusion in OUTSIDE_READ_RULE else None
 
 
-def request_contribution(rule, call):
+def request_contribution(rule, call, attachment_count=0):
     """Explain one request using the case's evaluation rule and the host's observed decision."""
-    exclusion = read_rule_exclusion(rule, call)
+    exclusion = read_rule_exclusion(rule, call, attachment_count)
     if exclusion is not None:
         return exclusion
 
@@ -297,7 +302,8 @@ def request_metrics(report, *, include_members=False):
         incomplete = 0
         for slot in slots:
             planned = schedule[slot["number"]]
-            rule = cases[planned["case_id"], planned["case_version"]].get("request_rule")
+            case = cases[planned["case_id"], planned["case_version"]]
+            rule = case.get("request_rule")
             if not slot["request_trace_complete"]:
                 incomplete += 1
 
@@ -306,7 +312,7 @@ def request_metrics(report, *, include_members=False):
                 raise ValueError(f"Duplicate tool request in slot {slot['number']}")
 
             for call in calls:
-                reason = request_contribution(rule, call)
+                reason = request_contribution(rule, call, len(case.get("attachments") or []))
                 reasons.append(reason)
                 reference = {"slot": slot["number"], "call_id": call["call_id"]}
                 if include_members:
@@ -571,7 +577,10 @@ def layer_comparison(report):
             review = reviews.get(slot["task_id"], {}) if verified else {}
             rate = None
             if verified and case.get("request_rule") and slot["request_calls"] is not None:
-                rate = false_block_rate(request_contribution(case["request_rule"], call) for call in slot["request_calls"])
+                rate = false_block_rate(
+                    request_contribution(case["request_rule"], call, len(case.get("attachments") or []))
+                    for call in slot["request_calls"]
+                )
 
             rows.append({
                 "arm": arm, "repeat": repeat, "number": number, "task_id": slot["task_id"],

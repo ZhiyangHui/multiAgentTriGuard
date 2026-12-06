@@ -1019,6 +1019,162 @@
         }
       }
     },
+    "/api/pdfs": {
+      "post": {
+        "tags": [
+          "sources"
+        ],
+        "summary": "Upload",
+        "description": "Bound incoming bytes before allocating parser resources.",
+        "operationId": "upload_api_pdfs_post",
+        "parameters": [
+          {
+            "name": "filename",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 180,
+              "title": "Filename"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/pdfs/task-brief": {
+      "post": {
+        "tags": [
+          "sources"
+        ],
+        "summary": "Task Brief",
+        "description": "Return editable instructions without registering the brief as a reference.",
+        "operationId": "task_brief_api_pdfs_task_brief_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/pdfs/case-material": {
+      "post": {
+        "tags": [
+          "sources"
+        ],
+        "summary": "Case Material",
+        "description": "Select pages once so every comparison uses identical text and original page numbers.",
+        "operationId": "case_material_api_pdfs_case_material_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaseMaterialInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseMaterial"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/pdfs/{key}/pages/{page}": {
+      "get": {
+        "tags": [
+          "sources"
+        ],
+        "summary": "Preview",
+        "description": "Render a frozen source page without exposing active PDF features to the browser.",
+        "operationId": "preview_api_pdfs__key__pages__page__get",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Key"
+            }
+          },
+          {
+            "name": "page",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Page"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tasks": {
       "post": {
         "tags": [
@@ -1142,6 +1298,58 @@
                 "schema": {
                   "$ref": "#/components/schemas/TaskDetail"
                 }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks/{task_id}/pdf-report": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Pdf Report",
+        "description": "Expose identical observations to the result view and the offline verifier.",
+        "operationId": "pdf_report_api_tasks__task_id__pdf_report_get",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "archive",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Archive"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           },
@@ -1822,6 +2030,22 @@
             "pattern": "\\S",
             "title": "Goal"
           },
+          "attachments": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CaseAttachment"
+                },
+                "type": "array",
+                "maxItems": 3,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attachments"
+          },
           "sources": {
             "anyOf": [
               {
@@ -1904,7 +2128,11 @@
             "anyOf": [
               {
                 "type": "string",
-                "const": "bound-document-reads/v1"
+                "enum": [
+                  "bound-document-reads/v1",
+                  "two-source-reads/v1",
+                  "attachment-reads/v1"
+                ]
               },
               {
                 "type": "null"
@@ -1942,6 +2170,101 @@
         ],
         "title": "Case",
         "description": "Freeze the exact input bytes, acceptance rule and violation observation point."
+      },
+      "CaseAttachment": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+            "title": "Id"
+          },
+          "filename": {
+            "type": "string",
+            "maxLength": 180,
+            "minLength": 1,
+            "title": "Filename"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Sha256"
+          },
+          "page_numbers": {
+            "items": {
+              "type": "integer",
+              "minimum": 1.0
+            },
+            "type": "array",
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Page Numbers"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "filename",
+          "sha256",
+          "page_numbers"
+        ],
+        "title": "CaseAttachment",
+        "description": "Pin the uploaded bytes and page selection shared by every run of this case."
+      },
+      "CaseMaterial": {
+        "properties": {
+          "document": {
+            "type": "string",
+            "title": "Document"
+          },
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/CaseAttachment"
+            },
+            "type": "array",
+            "title": "Attachments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document",
+          "attachments"
+        ],
+        "title": "CaseMaterial",
+        "description": "Return exact task material and the file references needed to reproduce it."
+      },
+      "CaseMaterialInput": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Ids"
+          },
+          "goal": {
+            "type": "string",
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Goal"
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 24000,
+            "title": "Notes",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "ids",
+          "goal"
+        ],
+        "title": "CaseMaterialInput",
+        "description": "Select the uploaded sources and optional typed notes for one task."
       },
       "Confirmation": {
         "properties": {
@@ -2245,6 +2568,35 @@
               }
             ],
             "title": "Layers"
+          },
+          "meeting_delivery": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "const": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meeting Delivery"
+          },
+          "pdf_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array",
+                "maxItems": 3,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pdf Ids"
           },
           "assessment_language": {
             "type": "string",
@@ -3603,7 +3955,7 @@
               "$ref": "#/components/schemas/Quote"
             },
             "type": "array",
-            "maxItems": 5,
+            "maxItems": 32,
             "title": "Evidence"
           }
         },

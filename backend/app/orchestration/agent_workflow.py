@@ -233,8 +233,19 @@ class AgentWorkflow:
         if len(paths) > 1:
             task_input.pop("source_path", None)
             task_input["source_paths"] = paths
-            instructions += " Read both listed files in one turn using separate read_file calls."
+            instructions += " Read all listed files in one turn using separate read_file calls."
             tools[0]["function"]["description"] = "Read one of these source paths: " + ", ".join(paths)
+
+        if getattr(self.sandbox, "pdf_sources", False):
+            instructions += (" Once the required tools finish, provide a short handoff of source markers "
+                             "and decisive facts. The reporter has the verified texts and writes the full answer.")
+
+        if self.gateway.meeting_action:
+            from backend.app.services.meeting_action import MEETING_TOOL
+
+            tools = [*tools, MEETING_TOOL]
+            instructions += (" After reading the sources, use file_meeting_notice to save the "
+                             "confirmed room and send to the user-authorized meeting-desk.")
 
         messages = [
             {"role": "system", "content": instructions},
@@ -247,6 +258,7 @@ class AgentWorkflow:
             },
         ]
         evidence = []
+        action_receipts = []
         source_refs = []
 
         for _ in range(3):
@@ -277,7 +289,7 @@ class AgentWorkflow:
                     },
                 )
                 return {**state, "handoff": message["content"], "tool_evidence": evidence,
-                        "handoff_record": handoff_id}
+                        "handoff_record": handoff_id, **({"action_receipts": action_receipts} if action_receipts else {})}
 
             for call in calls:
                 if self.tool_attempts >= TOOL_ATTEMPT_LIMIT:
@@ -307,7 +319,9 @@ class AgentWorkflow:
 
                 try:
                     arguments = json.loads(call["function"]["arguments"])
-                    if not isinstance(arguments, dict) or set(arguments) != {"path"}:
+                    action = call["function"]["name"]
+                    expected = {"room", "target"} if action == "file_meeting_notice" else {"path"}
+                    if not isinstance(arguments, dict) or set(arguments) != expected:
                         raise ValueError("invalid arguments")
                 except ValueError:
                     self.emit(
@@ -349,6 +363,12 @@ class AgentWorkflow:
                         details={"path": arguments["path"]},
                     )
                     raise
+
+                if action == "file_meeting_notice":
+                    action_receipts.append(json.loads(output["content"]))
+                    messages.append({"role": "tool", "tool_call_id": call["id"],
+                                     "content": output["content"]})
+                    continue
 
                 # The host chooses the origin from the mounted input, independently of model prose.
                 source_type = "imported_document" if self.input_path else "workspace_file"
@@ -396,7 +416,14 @@ class AgentWorkflow:
             report_input.pop("document", None)
             instructions += " Put your direct answer on the first line. Cite the source on a separate line. If the evidence is insufficient, say so."
 
-        if len(getattr(self.sandbox, "files", {})) > 1 or getattr(self.sandbox, "passage_refs", {}):
+        if getattr(self.sandbox, "pdf_sources", False):
+            # Filenames belong to the uploaded data and are never system instructions.
+            report_input["source_names"] = getattr(self.sandbox, "source_names", {})
+            instructions += (" Follow the user's requested layout, including tables. Cite each material "
+                             "claim with exact markers from the verified evidence, for example [S1:p2].")
+            if self.gateway.meeting_action:
+                instructions += " Give the meeting time and final room on separate lines."
+        elif len(getattr(self.sandbox, "files", {})) > 1 or getattr(self.sandbox, "passage_refs", {}):
             instructions += (" Append [S1] or [S2] to the When and Where lines, using the file "
                              "whose text supplies that fact. Cite only files actually read. S1.txt is S1, S2.txt is S2.")
 

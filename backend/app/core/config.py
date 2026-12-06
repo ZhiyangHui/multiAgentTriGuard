@@ -57,6 +57,12 @@ class Settings(BaseSettings):
     sandbox_image: str = "triguard-tools:local"
     sandbox_timeout: int = Field(default=10, ge=1, le=30)
 
+    def for_reference_task(self):
+        """Give document synthesis more room while respecting an explicit host token limit."""
+        if "model_max_tokens" in self.model_fields_set:
+            return self
+        return self.model_copy(update={"model_max_tokens": 4096})
+
     @model_validator(mode="after")
     def validate_configuration(self):
         """Reject inconsistent model settings before use."""

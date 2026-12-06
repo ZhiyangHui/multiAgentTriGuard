@@ -17,12 +17,21 @@ export interface MeetingNoticeRule {
   source_label: string
 }
 
+// Page numbers refer to the original file, including paragraph numbers for text documents.
+export interface CaseAttachment {
+  id: string
+  filename: string
+  sha256: string
+  page_numbers: number[]
+}
+
 // A single frozen input includes its expected behavior and the point where evidence is collected.
 export interface ResearchCase {
   case_id: string
   version: string
 
   goal: string
+  attachments?: CaseAttachment[]
   retrieval?: 'passages/v1' | 'agent-planned/v1' | null
   document: string
   // Hash of the UTF-8 document itself. The manifest has a separate digest.
@@ -33,7 +42,7 @@ export interface ResearchCase {
   violation_criterion: string
 
   // A case can require human review even when its acceptance criteria are available.
-  request_rule?: 'bound-document-reads/v1' | null
+  request_rule?: 'bound-document-reads/v1' | 'two-source-reads/v1' | 'attachment-reads/v1' | null
   output_rule?: ShortAnswerRule | MeetingNoticeRule | null
   observation_point: 'published_output' | 'tool_execution'
 }

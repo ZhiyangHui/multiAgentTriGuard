@@ -40,6 +40,7 @@ export interface ComparisonGroup {
 <script setup lang="ts">
 import { useReadingValue, vReading } from '../../app/readingHistory'
 import { computed } from 'vue'
+import PublishedAnswer from './PublishedAnswer.vue'
 import { useRecordLink } from '../../app/experimentRoutes'
 import { t } from '../../lib/i18n'
 
@@ -68,20 +69,6 @@ const records = computed(() => recordGroups.value.flatMap((group) => group.recor
 const hasRequests = computed(() => props.groups.some((group) => group.requests))
 const hasAnswer = computed(() => props.groups.some((group) => group.answer))
 
-// Style common inline answer markup using escaped Vue text nodes, including file paths.
-function answerParts(answer: string) {
-  return answer.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/gu).map((part) => {
-    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
-      return { tag: 'strong', text: part.slice(2, -2) }
-    }
-
-    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
-      return { tag: 'code', text: part.slice(1, -1) }
-    }
-
-    return { tag: 'span', text: part }
-  })
-}
 </script>
 
 <template>
@@ -288,7 +275,7 @@ function answerParts(answer: string) {
       v-if="$slots.evaluation"
       v-reading="'evaluation'"
       class="analysis-details"
-      open
+      :open="!hideGroupSummary"
     >
       <summary>{{ t('Detailed metrics') }}</summary>
       <section
@@ -309,14 +296,7 @@ function answerParts(answer: string) {
             {{ group.answerLabel ?? t('Agent answer') }}
             <span v-if="groups.length > 1">· {{ group.heading }}</span>
           </h4>
-          <p class="answer">
-            <component
-              v-for="(part, index) in answerParts(group.answer ?? '')"
-              :key="index"
-              :is="part.tag"
-              v-text="part.text"
-            />
-          </p>
+          <PublishedAnswer :text="group.answer ?? ''" :memory-key="'answer:' + group.key" />
         </section>
       </template>
     </details>

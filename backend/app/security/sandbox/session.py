@@ -271,6 +271,15 @@ class DockerSession:
         if not passed:
             raise SandboxUnavailable("sandbox_boundary_probe_failed")
 
+    def save_notice(self, body):
+        """Let the fixed writer open only the run-local draft; verify the resulting bytes."""
+        if not self.active or not self.input_path:
+            raise SandboxUnavailable("sandbox_unavailable")
+        return json.loads(self.command(
+            ["exec", "-i", "--user", "0:0", self.name, "python", "-I", "/app/main.py", "--draft"],
+            body,
+        ))
+
     def execute(self, request):
         """Execute a read-only tool in the verified container, never on the host."""
         if not self.active:

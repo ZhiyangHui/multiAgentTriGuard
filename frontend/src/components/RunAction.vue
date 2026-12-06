@@ -12,6 +12,7 @@ const props = defineProps<{
   checking: boolean
   busy: boolean
   unavailable: string
+  emptyHint?: string
   invalid: boolean
 }>()
 const emit = defineEmits<{ run: [] }>()
@@ -28,7 +29,7 @@ const hint = computed(() => {
   if (!props.ready) {
     return props.invalid
       ? t('Check the message above, then choose the file again.')
-      : t('Choose a file to enable this button.')
+      : props.emptyHint ?? t('Choose a file to enable this button.')
   }
   if (props.unavailable) return props.unavailable
 

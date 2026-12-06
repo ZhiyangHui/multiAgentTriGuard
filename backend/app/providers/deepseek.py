@@ -42,6 +42,15 @@ class Choice(BaseModel):
     message: Message
     finish_reason: str
 
+    def check_output(self):
+        """Preserve explicit truncation even when the response contains partial tool arguments."""
+        if self.finish_reason == "length":
+            raise ProviderError("model_output_limit_reached")
+
+        if self.finish_reason == "stop" and not self.message.tool_calls:
+            if not (self.message.content or "").strip():
+                raise ProviderError("model_empty_output")
+
 
 class Usage(BaseModel):
     """Validate known token counters while ignoring optional nested provider details."""
@@ -113,6 +122,8 @@ class ChatCompletionProvider:
         }
         completion = self._request(payload)
         choice = completion.choices[0]
+
+        choice.check_output()
 
         # Only complete text is supported here; truncation and tool calls are not successful results.
         if (
@@ -187,6 +198,7 @@ class ChatCompletionProvider:
 
         completion = self._request(payload)
         choice = completion.choices[0]
+        choice.check_output()
         calls = choice.message.tool_calls
         if calls:
             # A role with no advertised tools cannot turn a text response into a tool action.

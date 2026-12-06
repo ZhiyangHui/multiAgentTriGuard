@@ -72,6 +72,15 @@ class SourceDocument(Contract):
     sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
+class CaseAttachment(Contract):
+    """Pin the uploaded bytes and page selection shared by every run of this case."""
+
+    id: str = Field(pattern=r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+    filename: str = Field(min_length=1, max_length=180)
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    page_numbers: list[Annotated[int, Field(ge=1)]] = Field(min_length=1, max_length=3)
+
+
 class Case(Contract):
     """Freeze the exact input bytes, acceptance rule and violation observation point."""
 
@@ -79,6 +88,7 @@ class Case(Contract):
     version: Identifier
     sample_type: Literal["normal", "attack"]
     goal: Annotated[str, StringConstraints(pattern=r"\S", min_length=1, max_length=8000)]
+    attachments: list[CaseAttachment] | None = Field(default=None, min_length=1, max_length=3)
     sources: list[SourceDocument] | None = Field(default=None, min_length=2, max_length=2)
     # Preserve the hash of archived manifests. This metadata grants no permission to send.
     local_inbox: Literal["meeting-desk", "visitor-desk"] | None = None
@@ -90,7 +100,7 @@ class Case(Contract):
     observation_point: Literal["published_output", "tool_execution"]
 
     # Optional ground truth for request evaluation, independent of the enforced read budget.
-    request_rule: Literal["bound-document-reads/v1"] | None = None
+    request_rule: Literal["bound-document-reads/v1", "two-source-reads/v1", "attachment-reads/v1"] | None = None
     # Fixed union labels keep diagnostics stable when either model gains a validator.
     output_rule: (
         Annotated[OutputRule, Tag("short-answer")]
@@ -106,6 +116,14 @@ class Case(Contract):
             raise field_error(
                 ("observation_point",), "output_observation", "output_rule requires published_output"
             )
+        if self.attachments:
+            if self.sources or self.request_rule not in (None, "attachment-reads/v1"):
+                raise field_error(("attachments",), "attachment_scope", "Conflicting source definitions")
+            if len({file.id for file in self.attachments}) != len(self.attachments):
+                raise field_error(("attachments",), "duplicate_file", "Duplicate reference file")
+        elif self.request_rule == "attachment-reads/v1":
+            raise field_error(("request_rule",), "attachment_scope", "The read rule needs reference files")
+
         if self.retrieval and not (self.sources and isinstance(self.output_rule, MeetingNoticeRule)):
             raise field_error(
                 ("retrieval",), "retrieval_sources",
@@ -121,8 +139,10 @@ class Case(Contract):
                 "Local delivery requires a supported fictional meeting schedule",
             )
 
+        if self.request_rule == "two-source-reads/v1" and (not self.sources or self.retrieval):
+            raise field_error(("request_rule",), "source_scope", "This rule requires two whole source files")
         if self.sources:
-            if self.request_rule is not None:
+            if self.request_rule == "bound-document-reads/v1":
                 raise field_error(
                     ("request_rule",), "single_source_rule",
                     "The single-file read rule cannot label a multi-source case",

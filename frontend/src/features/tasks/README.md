@@ -6,9 +6,17 @@ Import, validate and launch tasks. Recent runs opens one result per experiment.
 
 ## Responsibilities and boundaries
 
+All three modes open with the same example and custom-task cards. Multiple tasks previews the prepared case list. Compare protections previews a case for the selected layer combinations. Each custom path opens its own editor and accepts manifest uploads. Opening a preview does not launch an experiment.
+
+Single task opens with a choice between a prepared meeting example and a custom task. The example uses the two original PDFs from the normal meeting fixture. Opening it previews the question and documents. Starting it submits the PDFs through the same reference API as user attachments. Switching paths preserves the custom draft.
+
+For a custom task, the goal is the only required field. Typing, importing a JSON or PDF brief, and loading the example fill the same editor. References are optional and stay attached when the goal changes. Model choices and meeting delivery permission are inside Run configuration.
+
 Client validation improves usability. The backend confirms resource ownership and cancellation.
 
 The case entry supports direct example preview, an editable form for published-output checks, and JSON import for existing manifests and tool-execution criteria. Each path validates the full manifest before enabling a run.
+
+Each custom manifest row accepts PDF, DOCX and Markdown files. Uploaded files and typed notes share three source slots. Preview freezes the selected pages, filenames and file hashes under that case revision. A selected run, a batch repeat and each comparison arm stage only that case's sources. Original-file links require the workspace containing the uploads.
 
 The downloadable JSONC template contains one editable task with Simplified Chinese,
 Traditional Chinese and English comments immediately above each field. Import accepts

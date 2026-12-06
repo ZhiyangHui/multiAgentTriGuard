@@ -39,7 +39,8 @@ def case_metrics(task, case, events, reviews):
 
     rule = case.get("request_rule")
     if rule and task.status in TERMINAL:
-        reasons = (request_contribution(rule, call) for call in read_requests(records))
+        count = len(case.get("attachments") or [])
+        reasons = (request_contribution(rule, call, count) for call in read_requests(records))
         rates["request_false_blocks"] = false_block_rate(reasons)
 
     return {"rates": rates, "request_trace_complete": complete}

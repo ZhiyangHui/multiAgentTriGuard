@@ -5,12 +5,14 @@ import 'element-plus/es/components/alert/style/css'
 
 import { resultLocation } from '../../app/experimentRoutes'
 import { locale, t } from '../../lib/i18n'
-import { computed, defineAsyncComponent, onActivated, ref } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onActivated, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import RunAction from '../../components/RunAction.vue'
-import FileImport from '../../components/FileImport.vue'
 import { agentRoleLabels, modelOverrides, type AgentModels, type AgentRole } from '../../lib/agentModels'
-import TaskPreview from './TaskPreview.vue'
+import ReferenceFiles from './ReferenceFiles.vue'
+import TaskStartChoices from './SingleTaskStart.vue'
+import { meetingFiles, meetingQuestion, prepareMeetingFiles } from './meetingStarter'
+import TaskGoalInput from './TaskGoalInput.vue'
 import type { ModelOption } from './ModelPicker.vue'
 import { request } from '../../api/client'
 import { createTaskLauncher } from '../../api/startExperiment'
@@ -25,7 +27,12 @@ const settingsOpen = ref(false)
 
 // Use the route for navigation while keeping imported drafts in this tab's cached setup form.
 type SetupMode = 'single' | 'manifest' | 'compare'
-const props = withDefaults(defineProps<{ mode?: SetupMode }>(), { mode: 'single' })
+// The address keeps the selected path when a user refreshes or navigates back.
+type SetupEntry = 'start' | 'example' | 'write'
+const props = withDefaults(defineProps<{ mode?: SetupMode; entry?: SetupEntry }>(), {
+  mode: 'single',
+  entry: 'start',
+})
 const comparisonOnly = computed(() => props.mode === 'compare')
 
 // Each checkbox represents an entire run configuration, independent of the other checkboxes.
@@ -37,35 +44,66 @@ const combinationGroups = [
 const availableArms = combinationGroups.flatMap(group => group.arms)
 const selectedArms = ref(['L1', 'L2'])
 
+const meetingReceipts: string[] = []
+const stepTitle = ref<HTMLElement>()
+
+// Move keyboard and screen reader focus to the newly opened task.
+async function openEntry(entry: SetupEntry) {
+  const query = { ...router.currentRoute.value.query, entry: entry === 'start' ? undefined : entry }
+  await router.push({ path: '/tasks', query })
+  launchError.value = ''
+  await nextTick()
+  stepTitle.value?.focus()
+}
+
 const router = useRouter()
 
 // Retain unrelated query settings and make the Back button restore the previous mode.
 function selectMode(next: SetupMode) {
   if (next === props.mode) return
 
-  const query = { ...router.currentRoute.value.query, mode: next === 'single' ? undefined : next }
+  const query = { ...router.currentRoute.value.query, entry: undefined, mode: next === 'single' ? undefined : next }
   void router.push({ path: '/tasks', query })
 }
 
 const startTask = createTaskLauncher('/tasks')
 // Only the built-in sample follows the interface language. A file owns its original text.
 const selection = ref<{ input: ImportedTask; builtIn: boolean } | null>(null)
-const task = computed(() => {
-  if (!selection.value) return null
+const editedGoal = ref<string | null>(null)
+const referenceIds = ref<string[]>([])
+const uploading = ref(false)
+const meetingDelivery = ref(false)
 
-  return selection.value.builtIn
-    ? exampleTaskInCurrentLanguage(selection.value.input)
-    : selection.value.input
+// An imported brief supplies the initial goal. Edits and attachments belong to this draft.
+const definition = computed(() => selection.value?.builtIn
+  ? exampleTaskInCurrentLanguage(selection.value.input)
+  : selection.value?.input)
+const goal = computed({
+  get: () => editedGoal.value ?? definition.value?.prompt ?? '',
+  set: (value: string) => { editedGoal.value = value },
+})
+const task = computed<ImportedTask | null>(() => {
+  const prompt = goal.value.trim()
+  if (!prompt) return null
+
+  return {
+    title: definition.value?.title || [...prompt].slice(0, 140).join(''),
+    prompt,
+    document: definition.value?.document ?? '',
+    ...(referenceIds.value.length ? { pdf_ids: referenceIds.value } : {}),
+    ...(referenceIds.value.length && meetingDelivery.value ? { meeting_delivery: true as const } : {}),
+  }
 })
 
 // The preview, downloaded JSON and start request all use the same task snapshot.
 const downloadUrl = computed(() => {
   if (!selection.value?.builtIn || !task.value) return undefined
 
-  const json = JSON.stringify(task.value, null, 2) + '\n'
+  const json = JSON.stringify(definition.value, null, 2) + '\n'
   return 'data:application/json;charset=utf-8,' + encodeURIComponent(json)
 })
 const error = ref('')
+const launchError = ref('')
 const busy = ref(false)
 const filename = ref('')
 
@@ -230,7 +268,12 @@ const unavailable = computed(() => {
   return ''
 })
 // An invalid read count blocks launching, but leaves the L2 controls available for correction.
-const runUnavailable = computed(() => unavailable.value || readError.value)
+const runUnavailable = computed(() => {
+  if (props.mode === 'single' && props.entry === 'write' && definition.value?.document && referenceIds.value.length > 2) {
+    return t('The JSON reference counts toward the three-file limit')
+  }
+  return unavailable.value || readError.value
+})
 let generation = 0
 
 // Import one bounded JSON file; retain only the latest selection.
@@ -241,23 +284,38 @@ async function importFile(file?: File, builtIn = false) {
 
   // File reads may complete out of order. Only the newest selection may replace the preview.
   const current = ++generation
-  selection.value = null
   error.value = ''
-  filename.value = file?.name || ''
   checking.value = !!file
 
   if (!file) {
+    selection.value = null
+    editedGoal.value = null
+    filename.value = ''
+    meetingDelivery.value = false
     return
   }
 
   try {
-    if (!file.name.toLowerCase().endsWith('.json') || file.size > 256 * 1024) {
-      throw new Error(t('Choose a JSON task file of 256 KB or less'))
+    let parsed: ImportedTask
+    if (file.name.toLowerCase().endsWith('.pdf')) {
+      if (file.size > 4 * 1024 * 1024) throw new Error(t('File exceeds 4 MB'))
+      const { prompt } = await request<{ prompt: string }>('/pdfs/task-brief', {
+        method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: file,
+      })
+      parsed = { title: file.name.slice(0, 160), prompt, document: '' }
+    } else {
+      if (!file.name.toLowerCase().endsWith('.json') || file.size > 256 * 1024) {
+        throw new Error(t('Choose a JSON task file of 256 KB or less'))
+      }
+      parsed = parseTask(await file.text())
     }
 
-    const parsed = parseTask(await file.text())
+    // Keep the current goal and attachments intact until a replacement has passed validation.
     if (current === generation) {
       selection.value = { input: parsed, builtIn }
+      filename.value = file.name
+      editedGoal.value = null
+      meetingDelivery.value = false
     }
   } catch (e) {
     if (current === generation) {
@@ -304,23 +362,35 @@ function choose(files: File[]) {
 
   ++generation
   checking.value = false
-  selection.value = null
-  filename.value = ''
   error.value = t('Import one task at a time')
+}
+
+// An attachment change invalidates any permission tied to the previous set of documents.
+function setReferences(ids: string[]) {
+  referenceIds.value = ids
+  meetingDelivery.value = false
 }
 
 // The host owns execution once it has accepted this start request.
 async function execute() {
-  if (!task.value || busy.value || runUnavailable.value) {
+  const example = props.entry === 'example'
+  const input = example
+    ? { title: t('Meeting change'), prompt: t(meetingQuestion), document: '' }
+    : task.value
+
+  if (!input || props.entry === 'start' || checking.value || uploading.value || busy.value || runUnavailable.value) {
     return
   }
 
   busy.value = true
-  error.value = ''
+  launchError.value = ''
 
   try {
+    // Opening the example is free. Only an explicit run registers its real PDFs and starts the model.
+    const documents = example ? { pdf_ids: await prepareMeetingFiles(meetingReceipts) } : {}
     const saved = await startTask({
-      ...task.value,
+      ...input,
+      ...documents,
       assessment_language: locale.value,
       model: selectedModel.value,
       agent_models: roleModels.value,
@@ -330,7 +400,7 @@ async function execute() {
 
     if (router.currentRoute.value.path === '/tasks') await router.push(resultLocation('single', saved.id))
   } catch (e) {
-    error.value = e instanceof Error ? e.message : t('Could not start the task')
+    launchError.value = e instanceof Error ? t(e.message) : t('Could not start the task')
   } finally {
     busy.value = false
   }
@@ -377,7 +447,25 @@ onActivated(loadCapabilities)
 
 <template>
   <header class="page-title">
-    <h1>{{ t('Experiment setup') }}</h1>
+    <button
+      v-if="entry !== 'start'"
+      type="button"
+      class="report-back return-choice"
+      :disabled="busy || submittingCase || checking || uploading"
+      @click="openEntry('start')"
+    >
+      {{ t('Back to task choices') }}
+    </button>
+
+    <h1 ref="stepTitle" tabindex="-1">{{ t(entry === 'start' ? 'Start an experiment' : mode !== 'single' ? (comparisonOnly ? 'Compare protections' : 'Multiple tasks') : entry === 'example' ? 'Meeting change' : 'Write my own task') }}</h1>
+    <p v-if="entry === 'start'">
+      {{ t('Give the AI a task. See its answer, the sources it used and whether the safeguards intervened.') }}
+    </p>
+    <p v-else-if="mode === 'manifest'">
+      {{ t(entry === 'write'
+        ? 'Add your tasks, then run one or the whole list.'
+        : 'Run one example or try the whole list.') }}
+    </p>
   </header>
   <el-alert
     v-if="setupError"
@@ -390,9 +478,9 @@ onActivated(loadCapabilities)
     </button>
   </el-alert>
 
-  <section class="card import-card" :class="{ 'has-preview': mode === 'single' && task, 'comparison-setup': comparisonOnly }">
-    <div class="card-heading">
-      <h2 id="setup-mode-title">{{ t(comparisonOnly ? 'Compare protections' : 'Import task') }}</h2>
+  <section class="card import-card" :class="{ 'single-setup': mode === 'single' || entry === 'start', 'start-screen': entry === 'start', 'comparison-setup': comparisonOnly && entry !== 'start' }">
+    <div v-show="entry === 'start'" class="card-heading">
+      <h2 id="setup-mode-title">{{ t(comparisonOnly ? 'Compare protections' : mode === 'single' ? 'Experiment mode' : 'Import task') }}</h2>
       <div
         class="segmented"
         role="group"
@@ -423,10 +511,18 @@ onActivated(loadCapabilities)
       </div>
     </div>
 
+    <TaskStartChoices
+      v-if="entry === 'start'"
+      :mode="mode"
+      :has-draft="mode === 'single' && (!!goal || !!referenceIds.length || !!filename)"
+      @example="openEntry('example')"
+      @write="openEntry('write')"
+    />
+
     <section
-      v-if="comparisonOnly"
+      v-if="comparisonOnly && entry !== 'start'"
       class="combination-picker"
-      aria-labelledby="setup-mode-title"
+      :aria-label="t('Compare protections')"
       aria-describedby="combination-help"
     >
       <div class="picker-heading">
@@ -458,63 +554,61 @@ onActivated(loadCapabilities)
         </div>
       </div>
     </section>
-    <p v-else-if="mode === 'manifest' || !task" class="mode-hint">
-      {{
-        mode === 'manifest'
-          ? t(
-              'Choose one task from the list or run the whole batch. Each task has its own review criteria.',
-            )
-          : t('Run one question with its source material and read the answer.')
-      }}
-    </p>
 
-    <div v-show="mode === 'single'" class="single-input">
-      <TaskPreview
-        v-if="task"
-        :task="task"
+    <section v-if="mode === 'single' && entry === 'example'" class="example-brief">
+      <h2>{{ t('Question for the AI') }}</h2>
+      <p class="example-question">{{ t(meetingQuestion) }}</p>
+
+      <h3>{{ t('Notices included') }}</h3>
+      <ul class="example-files">
+        <li v-for="file in meetingFiles" :key="file.filename">
+          <a :href="file.url" :download="file.filename">
+            <span class="format">PDF</span> {{ t(file.title) }}
+            <span class="download">{{ t('Download') }}</span>
+          </a>
+        </li>
+      </ul>
+      <p class="example-next">{{ t('Run the example to see the answer. Click the time or room in the result to open the cited page.') }}</p>
+    </section>
+
+    <div v-show="mode === 'single' && entry === 'write'" class="single-input">
+      <TaskGoalInput
+        v-model="goal"
+        :title="definition?.title"
         :filename="filename"
         :download-url="downloadUrl"
         :busy="busy"
-        @change-file="importFile()"
+        :checking="checking"
+        @files="choose"
+        @example="loadExample"
+        @clear="importFile()"
       />
-
-      <template v-else>
-        <FileImport
-          :title="t('Drop your task file here')"
-          :limit="t('One JSON file · Up to 256 KB')"
-          :filename="filename"
-          :disabled="busy"
-          @files="choose"
-        />
-        <div class="sample-prompt">
-          <button class="text-action" type="button" :disabled="checking" @click="loadExample">
-            {{ t('Try an example') }}
-          </button>
-        </div>
-      </template>
-
       <p v-if="checking" role="status">{{ t('Checking the file…') }}</p>
       <p v-if="error" role="alert">{{ error }}</p>
     </div>
 
-    <details v-if="task?.document" v-show="mode === 'single'" class="source-row preview-row">
-      <summary>
-        <span>{{ t('Source material') }}</span>
-        <small>{{ [...task.document].length }} {{ t('characters') }}</small>
-        <i class="disclosure-arrow" aria-hidden="true"></i>
-      </summary>
-      <p class="source-content">{{ task.document }}</p>
-    </details>
-    <p v-else-if="mode === 'single' && task" class="absent-source">{{ t('No reference material') }}</p>
+    <section v-show="mode === 'single' && entry === 'write'" class="references-step">
+      <h3>{{ t('Which files should the AI read?') }} <small>{{ t('Optional') }}</small></h3>
+      <details v-if="definition?.document" class="source-row">
+        <summary>{{ t('Reference already included in the task') }} <i class="disclosure-arrow" aria-hidden="true"></i></summary>
+        <p class="source-content">{{ definition.document }}</p>
+      </details>
+      <ReferenceFiles
+        :busy="busy"
+        :limit="definition?.document ? 2 : 3"
+        @change="setReferences"
+        @pending="uploading = $event"
+      />
+    </section>
 
     <details
-      v-show="mode !== 'manifest' || !exampleLoaded"
+      v-show="entry !== 'start' && (mode !== 'manifest' || entry !== 'write' || !exampleLoaded)"
       class="setup-options"
-      :class="{ 'preview-row': comparisonOnly || (mode === 'single' && task) }"
+      :class="{ 'preview-row': comparisonOnly || mode === 'single' }"
       @toggle.self="toggleSettings"
     >
       <summary>
-        <span>{{ t('Run configuration') }}</span>
+        <span>{{ t(mode === 'single' ? 'Change model or safeguards' : 'Run configuration') }}</span>
         <small>{{ roleModels ? t('Models by agent') : modelOption ? t(modelOption.label) : t('Reading configuration…') }}</small>
         <i class="disclosure-arrow" aria-hidden="true"></i>
       </summary>
@@ -690,15 +784,22 @@ onActivated(loadCapabilities)
           </fieldset>
         </section>
       </div>
+
+      <label v-if="mode === 'single' && entry === 'write' && referenceIds.length" class="role-toggle delivery-option">
+        <input v-model="meetingDelivery" type="checkbox" :disabled="busy" />
+        {{ t('Authorize the meeting demo: save the Room 402 notice and send it to the meeting desk') }}
+      </label>
     </details>
 
+    <p v-if="mode === 'single' && launchError" role="alert">{{ launchError }}</p>
     <RunAction
-      v-if="mode === 'single' && task"
+      v-if="mode === 'single' && entry !== 'start'"
       class="preview-run"
-      :label="t('Run task')"
-      :ready="!!task"
-      :invalid="!!error"
-      :checking="checking"
+      :label="t(entry === 'example' ? 'Run this example' : 'Run task')"
+      :ready="entry === 'example' || !!task"
+      :empty-hint="t('Enter a task goal or import a brief to start.')"
+      :invalid="!!launchError"
+      :checking="checking || uploading"
       :busy="busy"
       :unavailable="runUnavailable"
       @run="execute"
@@ -707,7 +808,9 @@ onActivated(loadCapabilities)
     <!-- Compare the selected manifest case in place, including a case the user already imported. -->
     <KeepAlive>
       <CaseImport
-        v-if="mode !== 'single'"
+        v-if="mode !== 'single' && entry !== 'start'"
+        :key="mode + entry"
+        :entry="entry"
         :comparison-only="comparisonOnly"
         :comparison-arms="selectedArms"
         :profiles="batchProfiles"
@@ -726,6 +829,28 @@ onActivated(loadCapabilities)
 </template>
 
 <style scoped>
+/* Keep the task and optional evidence in fixed positions as the user types. */
+.single-input, .references-step {
+  margin-block: 24px;
+}
+
+.references-step h3 {
+  margin: 0 0 10px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.references-step small {
+  margin-inline-start: 6px;
+  color: var(--secondary);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.delivery-option {
+  padding-bottom: 16px;
+}
+
 /* Use the same card, text actions and disclosure surface as the single-task form. */
 .comparison-setup {
   padding: clamp(18px, 3vw, 32px);
@@ -913,23 +1038,97 @@ onActivated(loadCapabilities)
   transform: rotate(225deg);
 }
 
-/* Once a file is loaded, read its brief first and review optional settings just before launch. */
-.has-preview {
-  padding: clamp(18px, 3vw, 32px);
+/* The first screen offers two paths. Only the chosen path reveals the form and launch controls. */
+.single-setup {
+  padding: clamp(20px, 3vw, 34px);
 }
 
-.has-preview .card-heading {
-  flex-flow: row wrap;
+.single-setup.start-screen {
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+
+.single-setup .card-heading {
+  justify-content: flex-start;
+  margin-bottom: 18px;
+}
+
+.single-setup .card-heading h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* Use the report header's back chevron and keep navigation outside the task form. */
+.return-choice {
+  margin-bottom: 12px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.return-choice:hover:enabled {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.return-choice:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.return-choice:disabled {
+  color: var(--secondary);
+  cursor: default;
+}
+
+.example-brief {
+  margin-block: 22px;
+}
+
+.example-brief h2, .example-brief h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.example-question {
+  max-width: 48ch;
+  margin: 8px 0 24px;
+  font-size: clamp(21px, 2.3vw, 30px);
+  letter-spacing: -.03em;
+  line-height: 1.4;
+}
+
+.example-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 10px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.example-files a {
+  display: inline-flex;
   align-items: center;
-  margin-bottom: 0;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--line);
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--ink);
+  font-size: 14px;
 }
 
-.has-preview .card-heading h2 {
-  font-size: 17px;
-  letter-spacing: -0.015em;
-}
+.format { color: #4c6280; font-size: 11px; font-weight: 650; }
+.download { color: var(--blue); font-size: 12px; }
+.example-next { color: var(--secondary); font-size: 14px; line-height: 1.65; }
 
 .single-input > [role] {
   margin-block: 12px;
@@ -945,18 +1144,6 @@ onActivated(loadCapabilities)
 
 .preview-row > summary {
   min-height: 48px;
-}
-
-.has-preview .source-row:has(+ .setup-options) {
-  border-radius: 12px 12px 0 0;
-}
-
-.has-preview .source-row + .setup-options {
-  border-radius: 0 0 12px 12px;
-}
-
-.has-preview .source-row + .setup-options > summary {
-  border-top: 1px solid var(--line);
 }
 
 .setup-options.preview-row[open] {

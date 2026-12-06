@@ -69,9 +69,9 @@ def waiting_delivery(db, plan_id):
     return latest_delivery(db, waiting_task)
 
 
-def validate_preview(plan: PlanInput, db) -> PreviewResponse:
+def validate_preview(plan: PlanInput, db, identity) -> PreviewResponse:
     """Validate every case and resolve approved configurations without reserving revisions."""
-    check_versions(db, plan.manifest, register=False)
+    check_versions(db, plan.manifest, identity, register=False)
 
     try:
         snapshot = preview(plan, get_settings())
@@ -119,9 +119,9 @@ def list_batches(identity=Depends(owner), db=Depends(session)):
 
 
 @router.post("/preview", response_model=PreviewResponse)
-def preview_batch(plan: PlanInput, db=Depends(session)):
+def preview_batch(plan: PlanInput, identity=Depends(owner), db=Depends(session)):
     """Return the resolved schedule and its confirmation token."""
-    return validate_preview(plan, db)
+    return validate_preview(plan, db, identity)
 
 
 @router.get("/{plan_id}", response_model=SavedPlan)
@@ -141,12 +141,12 @@ def freeze_plan(
 
     # A retry reads the saved settings even if the host has changed since the first save.
     if existing is None:
-        candidate = validate_preview(body.plan, db)
+        candidate = validate_preview(body.plan, db, identity)
         if candidate.fingerprint != body.fingerprint:
             raise HTTPException(409, "Batch preview changed")
 
         # Bind revisions and insert the plan in the same transaction. A conflict rolls both back.
-        check_versions(db, body.plan.manifest, register=True)
+        check_versions(db, body.plan.manifest, identity, register=True)
         insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else pg_insert
         db.execute(
             insert(BatchPlan)

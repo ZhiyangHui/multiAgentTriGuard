@@ -41,8 +41,17 @@ describe('comparison navigation', () => {
     expect(modes).toContain(t('Compare protections'))
   })
 
-  it('opens the comparison directly and shows the shared read limit without individual layer switches', async () => {
-    const html = await renderToString(createSSRApp(TasksPage, { mode: 'compare' }))
+  it.each(['single', 'manifest', 'compare'] as const)('opens %s at the two entry cards', async mode => {
+    const html = await renderToString(createSSRApp(TasksPage, { mode }))
+
+    expect(html).toContain(t('Try the meeting example'))
+    expect(html).toContain(t('Write my own task'))
+    expect(html).not.toContain('class="combination-picker"')
+    expect(html).not.toContain('class="case-composer"')
+  })
+
+  it('opens the comparison example and shows the shared read limit without individual layer switches', async () => {
+    const html = await renderToString(createSSRApp(TasksPage, { mode: 'compare', entry: 'example' }))
 
     const selected = html.match(/<button[^>]*aria-pressed="true"[^>]*>([^<]+)<\/button>/)?.[1]
     expect(selected?.trim()).toBe(t('Compare protections'))
@@ -63,4 +72,16 @@ describe('comparison navigation', () => {
     expect(html).not.toContain('role="switch"')
     expect(html).not.toContain(t('Run selected case'))
   })
+})
+
+// A new single task exposes one required goal and keeps the model controls collapsed.
+it('offers one editable goal and separates optional references from task import', async () => {
+  const html = await renderToString(createSSRApp(TasksPage))
+
+  expect(html.match(/<textarea\b/g)).toHaveLength(1)
+  expect(html).toMatch(/<textarea[^>]*id="single-task-goal"[^>]*required/)
+  expect(html).toContain(t('Fill from JSON or PDF'))
+  expect(html).toContain(t('Optional'))
+  expect(html).toContain('accept=".pdf,.docx,.md"')
+  expect(html).not.toMatch(/<details[^>]*class="setup-options[^"]*"[^>]*\bopen/)
 })

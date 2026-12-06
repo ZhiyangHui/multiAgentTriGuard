@@ -3256,3 +3256,44 @@ def test_comparison_requires_an_unambiguous_selection(batch):
     preview = client.post("/api/batches/preview", json=selected).json()["plan"]
     assert [slot["arm"] for slot in preview["slots"]] == ["L1", "L3", "L3", "L1"]
     assert preview["max_calls"] == 16 and not queue
+
+
+@pytest.mark.skipif(os.getenv("TRIGUARD_TEST_DOCKER") != "1", reason="Requires the local tool image")
+def test_worker_reads_same_attachment_in_both_comparison_arms(batch, monkeypatch):
+    """Read a case file in two real containers and verify the published page citations."""
+    import hashlib
+
+    client, _, queue, _ = batch
+    monkeypatch.setattr("backend.app.security.sandbox.session.DockerSession", DockerSession)
+    monkeypatch.setattr("backend.app.services.pdf_sources.run_reader", lambda body, kind: b'["Room 402"]')
+    monkeypatch.setattr("backend.app.providers.deepseek.ChatCompletionProvider", lambda _: FixtureProvider(
+        "documents/imported/S1.txt", output="Room 402 [S1:p1]",
+    ))
+
+    receipt = client.post("/api/pdfs?filename=meeting.md", content=b"Room 402",
+                          headers={"Content-Type": "text/markdown"}).json()
+    material = client.post("/api/pdfs/case-material", json={
+        "ids": [receipt["id"]], "goal": "Which room?",
+    }).json()
+    manifest = client.get("/api/cases/example").json()
+    case = manifest["cases"][0]
+    case.update(**material, version="file", sha256=hashlib.sha256(material["document"].encode()).hexdigest(),
+                request_rule="attachment-reads/v1")
+    plan = {"manifest": manifest, "profiles": ["case-read-v1"], "comparison_case": case["case_id"],
+            "layer_combinations": ["L2", "L2+L3"], "repeats": 1, "call_budget": 8}
+
+    path = f"/api/batches/{uuid4()}"
+    preview = client.post("/api/batches/preview", json=plan).json()
+    client.put(path, json={"plan": plan, "fingerprint": preview["fingerprint"]}).raise_for_status()
+    client.post(path + "/resume").raise_for_status()
+    while queue:
+        tasks.execute.run(queue.popleft())
+
+    slots = client.get(path + "/report").json()["slots"]
+    assert len(slots) == 2
+    for slot in slots:
+        assert slot["status"] == "succeeded"
+        task = client.get("/api/tasks/" + slot["task_id"]).json()
+        citation, = task["result"]["pdf_citations"]
+        assert (citation["source"], citation["page"]) == (receipt["id"], 1)
+        client.get("/api/tasks/" + slot["task_id"] + "/pdf-report").raise_for_status()

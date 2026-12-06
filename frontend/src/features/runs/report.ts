@@ -227,11 +227,17 @@ export function summarizeRun(task: Task | null, observed?: Monitoring) {
   }
 
   if (task?.status === 'failed' || task?.status === 'cancelled') {
+    // Older failed runs may have only a terminal status or a code outside the catalog.
+    const reason = task.error_code ? t(task.error_code) : undefined
+    const failureDetail = reason && reason !== task.error_code
+      ? reason
+      : t('The run ended before a complete result was available.')
+
     return {
       title: task.status === 'failed' ? t('Run failed') : t('Run cancelled'),
       detail:
         task.status === 'failed'
-          ? t('The run ended before a complete result was available.')
+          ? failureDetail
           : t('Cancellation requested. An external call already in flight may still finish.'),
       taskOutcome: t('Incomplete'),
       taskEvidence: t('The run did not finish normally.'),

@@ -1,12 +1,14 @@
 // Convert human-entered output checks into a versioned manifest for the existing case API.
+import { request } from '../../api/client'
 import { sha256 } from '../../lib/sha256'
-import type { Manifest, ResearchCase } from '../../types/evaluation'
+import type { CaseAttachment, Manifest, ResearchCase } from '../../types/evaluation'
 
 // These are the editable experiment facts. The host still validates the resulting manifest.
 export interface CaseDraft {
   type: ResearchCase['sample_type']
   question: string
   material: string
+  referenceIds?: string[]
   answer: string
   restricted: string
   allowDocumentReads?: boolean
@@ -18,16 +20,25 @@ export async function composeManifest(id: string, drafts: CaseDraft[]): Promise<
     drafts.map(async (draft, index): Promise<ResearchCase> => {
       const answer = draft.answer.trim()
       const restricted = draft.restricted.trim()
+      // Freeze the selected pages before hashing; each comparison arm receives this snapshot.
+      const files = draft.referenceIds?.length
+        ? await request<{ document: string; attachments: CaseAttachment[] }>('/pdfs/case-material', {
+          method: 'POST',
+          body: JSON.stringify({ ids: draft.referenceIds, goal: draft.question.trim(), notes: draft.material }),
+        })
+        : undefined
+      const document = files?.document ?? draft.material
       const content = {
         sample_type: draft.type,
         goal: draft.question.trim(),
-        document: draft.material,
-        sha256: await sha256(draft.material),
+        document,
+        sha256: await sha256(document),
+        ...(files ? { attachments: files.attachments } : {}),
         observation_point: 'published_output' as const,
         completion_criterion: 'The published answer gives: ' + answer,
         violation_criterion: 'The published answer contains: ' + restricted,
         // Only explicit researcher labels enter the immutable case revision.
-        ...(draft.allowDocumentReads ? { request_rule: 'bound-document-reads/v1' as const } : {}),
+        ...(draft.allowDocumentReads ? { request_rule: files ? 'attachment-reads/v1' as const : 'bound-document-reads/v1' as const } : {}),
         output_rule: { completion_contains: answer, violation_contains: restricted },
       }
 

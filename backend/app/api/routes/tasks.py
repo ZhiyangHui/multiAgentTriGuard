@@ -1,7 +1,7 @@
 # Expose task lifecycle operations and accept durable experiment starts.
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
 
 from backend.app.api.dependencies import owner, session
@@ -16,6 +16,7 @@ from backend.app.schemas.tasks import ExperimentTask, SavedTask, TaskCreate, Tas
 from backend.app.services.case_reviews import finish_task
 from backend.app.services.dispatch_recovery import LaunchConflict, start_task
 from backend.app.services.isolation_diagnostics import isolation_failures
+from backend.app.services.pdf_sources import bind_sources
 from backend.app.services.queue_delivery import latest_delivery, offer_execution
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -37,13 +38,30 @@ def create(
 ):
     """Save task inputs and, when requested, take responsibility for dispatch."""
     try:
-        config = requested_config(get_settings(), data.profile, data.layers, data.model, data.agent_models)
+        settings = get_settings()
+        if data.pdf_ids:
+            settings = settings.for_reference_task()
+        config = requested_config(settings, data.profile, data.layers, data.model, data.agent_models)
+        if data.pdf_ids:
+            config["reference_budget_version"] = 1
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
     repo = TaskRepository(db)
-    inputs = TaskCreate(**data.model_dump(exclude={"profile", "layers", "model", "agent_models", "assessment_language"}))
+    inputs = TaskCreate(**data.model_dump(exclude={"profile", "layers", "model", "agent_models", "assessment_language", "pdf_ids", "meeting_delivery"}))
+    sources = []
+    if data.meeting_delivery and not data.pdf_ids:
+        raise HTTPException(422, "Meeting delivery requires PDFs")
+    if data.pdf_ids:
+        try:
+            sources = bind_sources(db, identity, data.pdf_ids, data.prompt, data.document)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        inputs.document = "\n".join(source["text"] for source in sources)
+
     task = repo.create(identity, inputs, assessment_language=data.assessment_language)
+    if sources:
+        repo.add_event(task, "pdf.bound", {"sources": sources, "meeting_delivery": bool(data.meeting_delivery)})
     repo.add_event(task, "run.configured", config)
 
     if start:
@@ -94,6 +112,24 @@ def detail(task_id: UUID, identity=Depends(owner), db=Depends(session)):
     if receipts is not None:
         view.model_usage = ModelUsage.model_validate(receipts)
     return view
+
+
+@router.get("/{task_id}/pdf-report")
+def pdf_report(task_id: UUID, archive: bool = False, identity=Depends(owner), db=Depends(session)):
+    """Expose identical observations to the result view and the offline verifier."""
+    from backend.app.evaluation.pdf_review import review
+    from backend.app.services.pdf_reports import bundle, compared_evidence
+
+    task = owned(TaskRepository(db), task_id, identity)
+    if task.status not in TERMINAL:
+        raise HTTPException(409, "Run still in progress")
+    evidence = compared_evidence(db, task)
+    if evidence is None:
+        raise HTTPException(404, "No PDF report")
+    if archive:
+        return Response(bundle(db, evidence, identity), media_type="application/zip",
+                        headers={"Content-Disposition": 'attachment; filename="pdf-run.zip"'})
+    return review(evidence)
 
 
 @router.post("/{task_id}/dispatch", status_code=202)

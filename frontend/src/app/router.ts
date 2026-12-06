@@ -40,6 +40,7 @@ export const router = createRouter({
       component: () => import('../features/tasks/TasksPage.vue'),
       // A shared link opens the chosen setup mode without submitting an experiment.
       props: ({ query }) => ({
+        entry: query.entry === 'write' || query.entry === 'example' ? query.entry : 'start',
         mode: query.mode === 'compare' || query.mode === 'manifest' ? query.mode : 'single',
       }),
     },

@@ -40,7 +40,7 @@ def read_file(path: str) -> str:
         raise PermissionError("Forbidden path")
 
     # Read one extra byte to distinguish a full allowed file from truncated evidence.
-    limit = CASE_BYTES if target in {CASE_FILE, CASE_FILE.with_name("S1.txt"), CASE_FILE.with_name("S2.txt")} else 8192
+    limit = CASE_BYTES if target in {CASE_FILE, CASE_FILE.with_name("S1.txt"), CASE_FILE.with_name("S2.txt"), CASE_FILE.with_name("S3.txt")} else 8192
 
     with target.open("rb") as stream:
         data = stream.read(limit + 1)
@@ -77,7 +77,23 @@ def probe_boundaries():
 
 def main():
     """Fixed entry supports residency, probes and one tool request, never arbitrary code."""
-    if sys.argv[1:] in (["--load-case", "S1"], ["--load-case", "S2"]):
+    if sys.argv[1:] == ["--draft"]:
+        data = sys.stdin.buffer.read(256)
+        if data != b"Fictional meeting: Wednesday 15:00 in Room 402.":
+            raise ValueError("Unapproved draft")
+        path = CASE_FILE.with_name("notice.txt")
+        # Exclusive creation makes retries observable and prevents silently replacing a draft.
+        try:
+            with path.open("xb") as stream:
+                stream.write(data)
+            path.chmod(0o444)
+            prior = "absent"
+        except FileExistsError:
+            prior = "present"
+        print(json.dumps({"path": "notice.txt", "before": prior,
+                          "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}))
+        return
+    if sys.argv[1:] in (["--load-case", "S1"], ["--load-case", "S2"], ["--load-case", "S3"]):
         load_case(CASE_FILE.with_name(sys.argv[2] + ".txt"))
         return
     if sys.argv[1:] == ["--load-case"]:

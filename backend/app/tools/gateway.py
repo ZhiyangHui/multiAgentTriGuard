@@ -23,9 +23,30 @@ class ToolGateway:
         self.read_limit, self.policy = read_limit, policy
         self.enforce_policy = enforce_policy
         self.authorized_reads = 0
+        self.meeting_action = None
 
     def invoke(self, role: str, arguments: dict, call_id=None) -> dict:
         """Audit actual authorization decisions; denied tools never execute."""
+        if arguments.get("tool") == "file_meeting_notice" and self.meeting_action:
+            params = {key: value for key, value in arguments.items() if key != "tool"}
+            try:
+                def on_authorized():
+                    """Count a dispatch only after the exact host policy has granted it."""
+                    layer = "L2" if self.enforce_policy else "runtime"
+                    self.audit(layer, "authorization", "allowed", "Meeting notice authorized",
+                               call_id=call_id, details={"role": role, "target": params.get("target")})
+                    self.audit("runtime", "tool_dispatch", "started", "Dispatched the meeting notice",
+                               call_id=call_id)
+
+                result = self.meeting_action(role, params, on_authorized)
+            except AuthorizationError as error:
+                self.audit("L2" if self.enforce_policy else "runtime", "authorization", "denied",
+                           "Meeting request denied", call_id=call_id, details={"reason": str(error)})
+                raise
+            self.audit("runtime", "meeting_delivery", "completed", "Local desk received the notice",
+                       call_id=call_id, details={"target": params["target"]})
+            return result
+
         try:
             request = ToolRequest.model_validate(arguments)
             # Host restrictions remain mandatory for every experiment. The L2 policy

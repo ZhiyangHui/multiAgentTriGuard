@@ -27,6 +27,8 @@ class ExperimentTask(TaskCreate):
     model: str | None = Field(default=None, min_length=1, max_length=128)
     agent_models: AgentModels | None = None
     layers: list[Layer] | None = None
+    meeting_delivery: Literal[True] | None = None
+    pdf_ids: list[UUID] | None = Field(default=None, min_length=1, max_length=3)
     assessment_language: Language = "English"
     profile: Profile = "case-read-v1"
 

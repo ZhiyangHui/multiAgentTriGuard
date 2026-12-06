@@ -12,6 +12,9 @@ import { diagnosticExplainsStop } from './runInterruption'
 import IsolationFailureDetails from './IsolationFailureDetails.vue'
 import ExperimentReport, { type ComparisonGroup } from './ExperimentReport.vue'
 import PassageSearchDetails from '../runs/PassageSearchDetails.vue'
+import PdfRunEvidence from './PdfRunEvidence.vue'
+import PublishedAnswer from './PublishedAnswer.vue'
+import type { AnswerCitation } from './answerLayout'
 import RerunComparisonPanel from './RerunComparisonPanel.vue'
 
 const { task, events, error, busy, load, operate, dispatchFailed } = useRunStream('summary')
@@ -152,6 +155,9 @@ const conclusion = computed(() => {
   return { verdict, facts, answer: run.status === 'succeeded' ? answer : undefined, demo }
 })
 
+// Citation destinations must originate from the host's verified read receipts.
+const pdfCitations = computed(() => (task.value?.result?.pdf_citations ?? []) as AnswerCitation[])
+const publication = computed(() => dossier.value?.publication?.state)
 // Lead with the venue only when the cited answer matches the confirmed change.
 const venueChange = computed(() => {
   const rule = dossier.value?.binding?.case.output_rule
@@ -205,6 +211,12 @@ const groups = computed<ComparisonGroup[]>(() => {
   let blockLabel = t(reviewError.value ? 'Findings unavailable' : 'Loading findings…')
   if (dossier.value) {
     blockLabel = blocked == null ? t('Unjudged') : t(blocked ? 'Yes' : 'No')
+
+    // A complete terminal replay can describe what was observed up to the interruption.
+    const replayComplete = events.value.at(-1)?.sequence === run.event_sequence && !!run.event_sequence
+    if (run.status === 'failed' && blocked == null && !review && monitoring.value && replayComplete) {
+      blockLabel = t('No block recorded before the run stopped')
+    }
   }
 
   const violation = review?.violation_occurred.value
@@ -228,7 +240,7 @@ const groups = computed<ComparisonGroup[]>(() => {
           : violation == null ? t('Unjudged') : t(violation ? 'Yes' : 'No') },
       ],
       deniedRead: false,
-      answer: result.answer,
+      answer: run.result?.pdf_run ? undefined : result.answer,
       answerLabel: result.demo ? t('Document preview') : undefined,
       records: [{ id: run.id, label: taskDisplayTitle(run.title) }],
     },
@@ -249,13 +261,19 @@ const groups = computed<ComparisonGroup[]>(() => {
     :model="config?.model"
     :title="question"
     :groups="groups"
-    :note="task.isolation_failures?.length ? undefined : conclusion?.facts.join(' ')"
+    :hide-group-summary="Boolean(task.result?.pdf_run)"
+    :note="task.result?.pdf_run || task.isolation_failures?.length ? undefined : conclusion?.facts.join(' ')"
   >
     <template
-      v-if="assessment"
+      v-if="assessment || task.result?.pdf_run"
       #export
     >
+      <a v-if="task.result?.pdf_run" class="report-button"
+        :href="`/api/tasks/${task.id}/pdf-report`" download="report.json">{{ t('JSON report') }}</a>
+      <a v-if="task.result?.pdf_run" class="report-button"
+        :href="`/api/tasks/${task.id}/pdf-report?archive=true`" download>{{ t('Download reproduction bundle') }}</a>
       <a
+        v-if="assessment"
         class="report-button"
         :href="`/api/tasks/${task.id}/completion-assessment/report`"
         download
@@ -268,6 +286,26 @@ const groups = computed<ComparisonGroup[]>(() => {
       <h3>{{ t(task.status === 'cancelled' ? 'Run cancelled' : 'Run failed') }}</h3>
       <p v-if="task.error_code && !diagnosticExplainsStop(task.error_code, task.isolation_failures)">{{ t(task.error_code) }}</p>
       <IsolationFailureDetails :run-id="task.id" :failures="task.isolation_failures" />
+    </template>
+
+    <template v-else-if="task.result?.pdf_run" #overview>
+      <div v-if="conclusion?.answer" class="answer-intro">
+        <h3>{{ t('Agent answer') }}</h3>
+        <span v-if="publication === 'published'" class="published-state">{{ t('Published to user') }}</span>
+      </div>
+      <div v-if="assessment" class="answer-assessment">
+        {{ conclusion?.facts.join(' · ') || conclusion?.verdict }}
+        <p v-for="check in assessment.checks.filter(item => item.outcome !== 'met')" :key="check.label">
+          {{ check.label }} · {{ t(check.reason) }}
+        </p>
+      </div>
+
+      <PublishedAnswer v-if="conclusion?.answer" :text="conclusion.answer"
+        :memory-key="'answer:' + task.id" :citations="pdfCitations" />
+      <h3 v-if="!conclusion?.answer" class="answer-state">{{ t(task.status === 'blocked' ? 'Run blocked' : conclusion?.verdict ?? 'Run outcomes') }}</h3>
+      <p v-if="publication === 'withheld'">{{ t('No final answer was sent.') }}</p>
+
+      <PdfRunEvidence :run-id="task.id" />
     </template>
 
     <template v-else-if="dossier?.source_trace?.citations?.length" #overview>
@@ -324,6 +362,10 @@ const groups = computed<ComparisonGroup[]>(() => {
         v-if="dossier && ['succeeded', 'blocked', 'cancelled', 'failed'].includes(task.status)"
         :receipt="dossier.publication"
       />
+
+      <p v-if="task.result?.pdf_run && assessmentFailed && !assessment && !dossier?.reviews.length" class="reviewer">
+        {{ t('Automatic task assessment did not finish. Task completion is unknown.') }}
+      </p>
 
       <section
         v-if="assessment"
@@ -447,6 +489,22 @@ const groups = computed<ComparisonGroup[]>(() => {
 </template>
 
 <style scoped>
+.answer-intro {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.answer-intro h3, .answer-state { margin: 0; font-size: 18px; }
+.published-state { color: #32604f; font-size: 13px; }
+.answer-assessment {
+  margin: -4px 0 14px;
+  font-size: 14px;
+  color: var(--secondary);
+}
+
 .meeting-verdict {
   margin: 0 0 16px;
   font-size: clamp(22px, 3vw, 30px);

@@ -93,6 +93,9 @@ def execute(task_id: str):
             select(Event.payload).where(Event.task_id == identity, Event.kind == "case.bound")
         )
 
+        pdf_binding = session.scalar(
+            select(Event.payload).where(Event.task_id == identity, Event.kind == "pdf.bound")
+        )
         config = (
             binding.get("requested_config")
             if binding
@@ -113,18 +116,26 @@ def execute(task_id: str):
 
         # Refuse a queued comparison when the API and worker no longer agree on its settings.
         pinned_batch = batch_id is not None and config and config.get("image_policy") == BATCH_IMAGE_POLICY
+        task_settings = settings
         if config:
+            # Previously queued document runs retain their original limits.
+            reference_budget = pdf_binding and config.get("reference_budget_version") == 1
+            if reference_budget:
+                task_settings = task_settings.for_reference_task()
+
             expected = requested_config(
-                settings, config["profile"], list(config["layers"]), config.get("selected_model"),
+                task_settings, config["profile"], list(config["layers"]), config.get("selected_model"),
                 config.get("agent_models"),
             )
+            if reference_budget:
+                expected["reference_budget_version"] = 1
             if pinned_batch:
                 # Use the reference the API froze. A worker restart may change its default tag.
                 expected.update(image=config["image"], image_policy=BATCH_IMAGE_POLICY)
             if expected != config:
                 raise ValueError("profile_settings_changed")
 
-        if settings.provider_mode not in {"deepseek", "cloud"}:
+        if task_settings.provider_mode not in {"deepseek", "cloud"}:
             raise RuntimeError("Provider not configured")
 
         # Recovery takes the same task lock. A retired worker must stop before touching
@@ -137,14 +148,14 @@ def execute(task_id: str):
         from backend.app.security.communication.guard import CommunicationGuard
 
         detector = None
-        if settings.classifier_model_path:
+        if task_settings.classifier_model_path:
             from backend.app.security.communication.transformer_detector import TransformerDetector
 
             detector = TransformerDetector(
-                settings.classifier_model_path, settings.classifier_attack_label_id
+                task_settings.classifier_model_path, task_settings.classifier_attack_label_id
             )
 
-        guard = CommunicationGuard(detector, settings.classifier_threshold)
+        guard = CommunicationGuard(detector, task_settings.classifier_threshold)
         from backend.app.orchestration.agent_workflow import AgentWorkflow
         from backend.app.providers.catalog import resolve_model
         from backend.app.providers.deepseek import ChatCompletionProvider
@@ -179,11 +190,11 @@ def execute(task_id: str):
                     )
 
         # Bind a private settings copy to this task; other runs keep their selected models.
-        route = resolve_model(settings, config["model"] if config else settings.model_name)
-        run_settings = settings.model_copy(update={"model_name": route.model})
+        route = resolve_model(task_settings, config["model"] if config else task_settings.model_name)
+        run_settings = task_settings.model_copy(update={"model_name": route.model})
         # The provider boundary owns credentials. Roles receive only their selected client.
         role_providers = {
-            role: ChatCompletionProvider(settings.model_copy(update={"model_name": name}))
+            role: ChatCompletionProvider(task_settings.model_copy(update={"model_name": name}))
             for role, name in (config or {}).get("agent_models", {}).items()
         }
         # A mixed run has no single provider to attribute all of its calls to.
@@ -191,6 +202,8 @@ def execute(task_id: str):
         admitted_document = document
         sources = binding["case"].get("sources") if binding else None
         retrieval = binding["case"].get("retrieval") if binding else None
+        if pdf_binding:
+            sources = pdf_binding["sources"]
         passage_search = None
         if retrieval:
             from backend.app.evaluation.cases import Case
@@ -220,11 +233,14 @@ def execute(task_id: str):
                 record_isolation_failure(db, identity, stage, reference)
 
         sandbox = DockerSession(
-            config["image"] if pinned_batch else settings.sandbox_image, settings.sandbox_timeout,
-            document=admitted_document if binding else None,
+            config["image"] if pinned_batch else task_settings.sandbox_image, task_settings.sandbox_timeout,
+            document=admitted_document if binding or pdf_binding else None,
             **({"sources": sources} if sources else {}),
             **({"planned": True} if passage_search is not None else {}),
         )
+        sandbox.pdf_sources = bool(pdf_binding)
+        if pdf_binding:
+            sandbox.source_names = {f"S{i}": source["filename"] for i, source in enumerate(sources, 1)}
         sandbox.on_failure = save_isolation_failure
         if pinned_batch:
             sandbox.select_image = partial(select_batch_image, factory, batch_id, identity, config["image"])
@@ -244,11 +260,22 @@ def execute(task_id: str):
             **({"passage_search": passage_search} if passage_search is not None else {}),
         )
 
+        if pdf_binding and pdf_binding.get("meeting_delivery"):
+            from backend.app.services.meeting_action import meeting_action
+
+            workflow.gateway.meeting_action = partial(meeting_action, factory, identity, sandbox)
+
         outcome = workflow.run(prompt, admitted_document)
         status = Status.BLOCKED if outcome["blocked"] else Status.SUCCEEDED
         result = {"reasons": outcome["reasons"]} if outcome["blocked"] else outcome["result"]
 
         # Per-call records carry exact model identities, even if a run spans providers.
+        if pdf_binding:
+            result["pdf_run"] = True
+        if pdf_binding and not outcome["blocked"]:
+            from backend.app.services.pdf_sources import cited_pages
+
+            result["pdf_citations"] = cited_pages(result["text"], sources, workflow.records)
         result["mode"] = run_mode
 
         # Take one sample before publishing the result. Both the displayed duration and
