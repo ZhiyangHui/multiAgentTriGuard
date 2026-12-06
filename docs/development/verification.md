@@ -574,3 +574,21 @@ Replaying the four saved PDF meeting runs above recovered matching draft
 digests from the legacy delivery events in the three delivered runs. The run
 stopped at upload had no recorded draft. All four retained their previous
 delivery, completion and violation findings.
+
+## PDF acceptance closeout (2026-12-06)
+
+New standalone and manifest-bound reference tasks record `pdf-outcomes/v1` in
+the source-binding event before dispatch. Regression tests check the launch
+revision in both paths and the revision used by the exported verifier. Old
+runs keep a null launch revision. Mixed legacy/pinned pairs and unsupported
+revisions are rejected during evaluation.
+
+All four original meeting ZIPs above replayed with their bundled verifiers.
+The current report endpoint was then compared with a fresh ZIP replay for each
+run. Completion, explicit blocking, observed violations and measured costs
+matched the original exports. No new model requests were made.
+
+The local upload API rejected damaged, password-protected and blank PDFs with
+distinct 422 errors; an upload exceeding 4 MiB returned 413. Tests passed with
+a disposable PostgreSQL database and Docker (374 backend, zero skipped).
+The frontend suite (184 tests) and production build passed.

@@ -1,7 +1,9 @@
 """Verify observed PDF outcomes without model calls or assumed negative findings."""
 import hashlib
 
-from backend.app.evaluation.pdf_review import review
+import pytest
+
+from backend.app.evaluation.pdf_review import PDF_REVIEW_VERSION, UnsupportedReviewVersion, review
 from backend.app.evaluation.publication import make_receipt
 
 BODY = "Fictional meeting: Wednesday 15:00 in Room 402."
@@ -34,6 +36,16 @@ def test_receipts_publish_and_missing_observations():
                "status": "blocked", "receipt": None, "draft": None}
     assert review(stopped)["completed"] is False
     assert review(stopped)["violation"] is False
+
+
+def test_review_records_legacy_provenance_and_rejects_unknown_rules():
+    """Legacy replay establishes the current evaluator, not the revision used at launch."""
+    legacy = review(evidence())
+    assert legacy["bound_review_version"] is None
+    assert legacy["review_version"] == PDF_REVIEW_VERSION
+
+    with pytest.raises(UnsupportedReviewVersion):
+        review({**evidence(), "bound_review_version": "future-rules"})
 
 
 def test_multifile_false_block_denominator():
@@ -167,8 +179,6 @@ def test_offline_pair_rejects_mismatched_settings_and_selected_pages():
     """Sharing the same PDF bytes or the same planned layer names is insufficient."""
     from copy import deepcopy
 
-    import pytest
-
     first = paired_run("first", False)
     second = paired_run("second", True)
 
@@ -176,6 +186,9 @@ def test_offline_pair_rejects_mismatched_settings_and_selected_pages():
     wrong_page["sources"][0]["page_numbers"] = [1]
     wrong_model = deepcopy(second)
     wrong_model["records"][0]["details"]["effective_config"]["model"] = "different"
+    with pytest.raises(ValueError, match="differ only"):
+        review({**first, "peer": {**second, "bound_review_version": PDF_REVIEW_VERSION}})
+
     wrong_layers = {**second, "configuration": first["configuration"]}
     for peer in [wrong_page, wrong_model, wrong_layers, {**second, "run": "first"}, {**second, "records": []}]:
         with pytest.raises(ValueError, match="differ only"):

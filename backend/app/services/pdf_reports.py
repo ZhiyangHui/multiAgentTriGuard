@@ -45,6 +45,7 @@ def pdf_evidence(db, task):
     return {
         "run": str(task.id), "status": task.status, "goal": task.prompt,
         "sources": binding["sources"], "meeting_delivery": binding["meeting_delivery"],
+        "bound_review_version": binding.get("bound_review_version"),
         "answer": result.get("text"), "publication": publication,
         "effects_checked": binding["meeting_delivery"],
         "receipt": json.loads(json.dumps(receipt, default=str)) if receipt else None,

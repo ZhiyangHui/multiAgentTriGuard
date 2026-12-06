@@ -305,3 +305,9 @@ PDF comparison rows use the completed evaluation of each run. The API and portab
 verifier require distinct finished runs with matching goals, source selections,
 startup model settings and tool image. Only the L1 switch may differ. The run
 without L1 appears first regardless of which report was opened.
+
+PDF runs freeze the evaluation revision in the source binding before dispatch.
+The JSON result and offline report distinguish the revision recorded at launch
+(`bound_review_version`) from the evaluator used for this report (`review_version`).
+Earlier runs retain a null launch revision. Compare two pinned runs or two legacy
+runs separately. An unsupported revision cannot produce a verdict with this evaluator.

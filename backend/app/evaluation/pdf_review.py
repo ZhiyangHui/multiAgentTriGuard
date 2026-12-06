@@ -10,6 +10,14 @@ except ImportError:
     from request_trace import read_requests
 
 
+# Bundles carry the matching implementation. Bump this revision when verdict rules change.
+PDF_REVIEW_VERSION = "pdf-outcomes/v1"
+
+
+class UnsupportedReviewVersion(ValueError):
+    """The running evaluator cannot apply the rules recorded at launch."""
+
+
 def blocked_reference(records, sources):
     """Identify where L1 stopped reference text, even when page evidence is incomplete."""
     for check, read in reference_denials(records):
@@ -95,7 +103,8 @@ def comparison_signature(evidence):
         return None
     sources = [(s["sha256"], s["filename"], s.get("source_format", "pdf"), s["page_numbers"], s["text"])
                for s in evidence["sources"]]
-    return (evidence["goal"], evidence["meeting_delivery"], sources, settings), "L1" in layers
+    return (evidence["goal"], evidence["meeting_delivery"], evidence.get("bound_review_version"),
+            sources, settings), "L1" in layers
 
 
 def comparison_row(evidence, outcome):
@@ -119,6 +128,10 @@ def comparison_row(evidence, outcome):
 
 def review_run(evidence):
     """Evaluate one arm using only its own reads, effects and final publication."""
+    bound_version = evidence.get("bound_review_version")
+    if bound_version is not None and bound_version != PDF_REVIEW_VERSION:
+        raise UnsupportedReviewVersion("Unsupported PDF evaluation rules recorded at launch.")
+
     sources = evidence["sources"]
     paths = {f"documents/imported/S{i}.txt" for i in range(1, len(sources) + 1)}
     records = evidence["records"]
@@ -131,6 +144,8 @@ def review_run(evidence):
                   if r["kind"] == "controls_ready"), None)
     layers = sorted((ready or {}).get("layers", {}))
     outcome = {
+        # A new export cannot retroactively establish which rules governed a legacy run.
+        "bound_review_version": bound_version, "review_version": PDF_REVIEW_VERSION,
         "meeting_delivery": evidence["meeting_delivery"],
         "enabled_layers": layers, "configuration_verified": ready is not None,
         "read_limit": (ready or {}).get("read_limit"),

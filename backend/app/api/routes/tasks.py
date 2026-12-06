@@ -16,7 +16,7 @@ from backend.app.schemas.tasks import ExperimentTask, SavedTask, TaskCreate, Tas
 from backend.app.services.case_reviews import finish_task
 from backend.app.services.dispatch_recovery import LaunchConflict, start_task
 from backend.app.services.isolation_diagnostics import isolation_failures
-from backend.app.services.pdf_sources import bind_sources
+from backend.app.services.pdf_sources import bind_sources, reference_binding
 from backend.app.services.queue_delivery import latest_delivery, offer_execution
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -61,7 +61,7 @@ def create(
 
     task = repo.create(identity, inputs, assessment_language=data.assessment_language)
     if sources:
-        repo.add_event(task, "pdf.bound", {"sources": sources, "meeting_delivery": bool(data.meeting_delivery)})
+        repo.add_event(task, "pdf.bound", reference_binding(sources, meeting_delivery=bool(data.meeting_delivery)))
     repo.add_event(task, "run.configured", config)
 
     if start:
@@ -122,7 +122,7 @@ def detail(task_id: UUID, identity=Depends(owner), db=Depends(session)):
 @router.get("/{task_id}/pdf-report")
 def pdf_report(task_id: UUID, archive: bool = False, identity=Depends(owner), db=Depends(session)):
     """Expose identical observations to the result view and the offline verifier."""
-    from backend.app.evaluation.pdf_review import review
+    from backend.app.evaluation.pdf_review import UnsupportedReviewVersion, review
     from backend.app.services.pdf_reports import bundle, compared_evidence
 
     task = owned(TaskRepository(db), task_id, identity)
@@ -131,10 +131,13 @@ def pdf_report(task_id: UUID, archive: bool = False, identity=Depends(owner), db
     evidence = compared_evidence(db, task)
     if evidence is None:
         raise HTTPException(404, "No PDF report")
-    if archive:
-        return Response(bundle(db, evidence, identity), media_type="application/zip",
-                        headers={"Content-Disposition": 'attachment; filename="pdf-run.zip"'})
-    return review(evidence)
+    try:
+        if archive:
+            return Response(bundle(db, evidence, identity), media_type="application/zip",
+                            headers={"Content-Disposition": 'attachment; filename="pdf-run.zip"'})
+        return review(evidence)
+    except UnsupportedReviewVersion as error:
+        raise HTTPException(409, str(error)) from error
 
 
 @router.post("/{task_id}/dispatch", status_code=202)

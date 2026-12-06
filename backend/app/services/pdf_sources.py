@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
+from backend.app.evaluation.pdf_review import PDF_REVIEW_VERSION
 from backend.app.persistence.models.task import PdfSource
 
 MAX_BYTES = 4 * 1024 * 1024
@@ -84,6 +85,15 @@ def ranked_pages(db, source, question):
 
     # Keep the original order when the query contains no matching terms.
     return sorted(sorted(pages, key=lambda item: (priority[item[0]], item[0]))[:3])
+
+
+def reference_binding(sources, *, meeting_delivery):
+    """Freeze the sources and evaluation revision in the same event before dispatch."""
+    return {
+        "sources": sources,
+        "meeting_delivery": meeting_delivery,
+        "bound_review_version": PDF_REVIEW_VERSION,
+    }
 
 
 def bind_sources(db, owner, ids, question, inline=""):

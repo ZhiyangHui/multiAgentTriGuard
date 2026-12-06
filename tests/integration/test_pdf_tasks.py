@@ -14,6 +14,7 @@ from sqlalchemy import select
 from backend.app.api.dependencies import owner
 from backend.app.core.config import get_settings
 from backend.app.evaluation.calculations import request_contribution
+from backend.app.evaluation.pdf_review import PDF_REVIEW_VERSION
 from backend.app.persistence.models.task import BatchPlan, Event, Task
 from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.security.communication.guard import CommunicationGuard, Inspection
@@ -127,6 +128,7 @@ def test_manifest_attachments_are_scoped_and_frozen_for_each_arm(harness, monkey
         for slot in (1, 2):
             task = reserve_task(db, db.get(BatchPlan, key), slot)
             evidence = pdf_evidence(db, task)
+            assert evidence["bound_review_version"] == PDF_REVIEW_VERSION
             assert task.document == material["document"]
             assert [s["id"] for s in evidence["sources"]] == [a["id"] for a in case["attachments"]]
             assert list(evidence["configuration"]["layers"]) == [f"L{slot}"]
@@ -165,6 +167,7 @@ def test_tool_response_block_page_survives_offline_replay(harness, monkeypatch, 
 
     endpoint = f"/api/tasks/{task_id}/pdf-report"
     report = client.get(endpoint).json()
+    assert report["bound_review_version"] == report["review_version"] == PDF_REVIEW_VERSION
     assert report["reference_block_stage"] == "tool_output"
     assert report["blocked_at"] == [{"source": uploaded["id"], "filename": "notice.pdf", "page": 2}]
 

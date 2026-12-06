@@ -2,7 +2,7 @@
 from backend.app.evaluation.cases import digest
 from backend.app.persistence.repositories.tasks import TaskRepository
 from backend.app.schemas.tasks import TaskCreate
-from backend.app.services.pdf_sources import case_sources
+from backend.app.services.pdf_sources import case_sources, reference_binding
 
 
 def bind_case(db, identity, manifest, case, config, *, reservation=None, required_image_id=None):
@@ -28,6 +28,6 @@ def bind_case(db, identity, manifest, case, config, *, reservation=None, require
         },
     )
     if sources:
-        repo.add_event(task, "pdf.bound", {"sources": sources, "meeting_delivery": False})
+        repo.add_event(task, "pdf.bound", reference_binding(sources, meeting_delivery=False))
 
     return task
