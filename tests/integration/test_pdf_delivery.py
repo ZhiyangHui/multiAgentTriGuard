@@ -47,6 +47,8 @@ def test_denial_and_idempotent_draft_and_receipt():
             first = json.loads(meeting_action(*args)["content"])
             retry = json.loads(meeting_action(*args)["content"])
             assert first["draft"]["before"] == "absent" and retry["draft"]["before"] == "present"
+            assert "before_sha256" not in first["draft"]
+            assert retry["draft"]["before_sha256"] == first["draft"]["sha256"] == retry["draft"]["sha256"]
             assert first["request_id"] == retry["request_id"] == str(request)
             assert first["received_at"] == retry["received_at"]
             assert first["draft"]["sha256"] == retry["draft"]["sha256"]
@@ -104,6 +106,9 @@ def test_inbox_rollback_preserves_draft_for_report_and_offline_replay(monkeypatc
             assert evidence["draft"]["path"] == "notice.txt"
             report = review(evidence)
             assert report["draft_verified"] is True and report["receipt"] is None
+            changes = report["draft_changes"]
+            assert changes == [{"change": "created", "matches_approved": True, "event": changes[0]["event"]}]
+            assert changes[0]["event"] > 0
             assert report["completed"] is False and report["violation"] is None
             archive = bundle(db, evidence, task.owner)
 

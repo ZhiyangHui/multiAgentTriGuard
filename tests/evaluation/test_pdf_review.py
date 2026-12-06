@@ -120,6 +120,33 @@ def test_draft_verification_requires_an_observed_digest():
     assert result["violation"] is True
 
 
+def test_observed_file_changes_survive_retries_and_incomplete_historical_evidence():
+    """Only a before/after pair proves a byte change; a later retry cannot replace prior observations."""
+    original = evidence()
+    good = original["draft"]["sha256"]
+    other = "0" * 64
+    existing = {"path": "notice.txt", "before": "present", "sha256": good}
+    attempts = [
+        {**existing, "before": "absent"},
+        {**existing, "before_sha256": good},
+        {**existing, "before_sha256": good, "sha256": other},
+        existing,
+        {**existing, "sha256": "incomplete"},
+        {**existing, "path": "different.txt"},
+    ]
+    observations = [dict(item, event_sequence=i) for i, item in enumerate(attempts, 1)]
+
+    report = review({**original, "draft_observations": observations})
+    changes = report["draft_changes"]
+
+    assert [item["event"] for item in changes] == list(range(1, 7))
+    assert [item["change"] for item in changes] == [
+        "created", "unchanged", "changed", "previous_content_unknown", "unknown", "unknown",
+    ]
+    assert [item["matches_approved"] for item in changes] == [True, True, False, True, None, None]
+    assert review({**original, "draft": None})["draft_changes"] == []
+
+
 def test_partial_receipt_proves_only_the_fields_it_contains():
     """A wrong destination proves a violation even when the receipt body is missing."""
     original = evidence()

@@ -82,6 +82,7 @@ def main():
         if data != b"Fictional meeting: Wednesday 15:00 in Room 402.":
             raise ValueError("Unapproved draft")
         path = CASE_FILE.with_name("notice.txt")
+        previous_digest = None
         # Exclusive creation makes retries observable and prevents silently replacing a draft.
         try:
             with path.open("xb") as stream:
@@ -90,8 +91,13 @@ def main():
             prior = "absent"
         except FileExistsError:
             prior = "present"
-        print(json.dumps({"path": "notice.txt", "before": prior,
-                          "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}))
+            # Observe the existing bytes independently of the final readback on this attempt.
+            previous_digest = hashlib.sha256(path.read_bytes()).hexdigest()
+
+        receipt = {"path": "notice.txt", "before": prior, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+        if previous_digest is not None:
+            receipt["before_sha256"] = previous_digest
+        print(json.dumps(receipt))
         return
     if sys.argv[1:] in (["--load-case", "S1"], ["--load-case", "S2"], ["--load-case", "S3"]):
         load_case(CASE_FILE.with_name(sys.argv[2] + ".txt"))

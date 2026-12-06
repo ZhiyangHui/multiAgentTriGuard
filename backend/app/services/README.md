@@ -31,4 +31,8 @@ Standalone assessments retain their own requirement-level results.
 Meeting delivery commits the draft digest before touching the local inbox. A second
 task lock fences delivery against cancellation, and the inbox reuses its original
 request ID on retry. PDF reports replay both observations separately. Historical
-runs can still use the draft attached to their delivery receipt.
+runs can still use the draft attached to their delivery receipt. Each observed save
+links to its own event in the PDF result. Exclusive creation proves a new file;
+a retry compares the digest of the existing bytes with the final readback.
+A historical observation with only the final digest cannot establish whether
+existing contents changed. The same transitions are recomputed by the ZIP verifier.

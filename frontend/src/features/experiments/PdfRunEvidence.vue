@@ -2,14 +2,33 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { request } from '../../api/client'
+import { useRecordLink } from '../../app/experimentRoutes'
+import { vReading } from '../../app/readingHistory'
 import PdfRunComparison, { type PdfComparisonArm } from './PdfRunComparison.vue'
 import HandoffEvidence, { type HandoffTrace } from './HandoffEvidence.vue'
 import { t } from '../../lib/i18n'
+
+// State transitions are independent of whether the local inbox eventually accepted the notice.
+const changeLabels = {
+  created: 'Created notice.txt',
+  changed: 'The contents of notice.txt changed',
+  unchanged: 'Saved again with identical contents',
+  previous_content_unknown: 'The file already existed. Its previous contents were not recorded.',
+  unknown: 'The file change could not be verified',
+} as const
+
+// A null match means the writer did not record a usable digest for this file.
+interface DraftChange {
+  change: keyof typeof changeLabels
+  matches_approved: boolean | null
+  event: number | null
+}
 
 // The report contains host observations shared with the offline verifier.
 interface Report {
   reference_block_stage?: 'submitted_document' | 'tool_output' | null
   draft_verified?: boolean | null
+  draft_changes?: DraftChange[]
   meeting_delivery: boolean
   comparison?: PdfComparisonArm[]
   blocked_at: { source_format?: string; source: string; page: number; filename: string }[]
@@ -29,6 +48,7 @@ interface Report {
 }
 
 const props = defineProps<{ runId: string }>()
+const recordLink = useRecordLink()
 const report = ref<Report>()
 const error = ref('')
 
@@ -76,6 +96,23 @@ function verdict(value: boolean | null) {
 
       <HandoffEvidence v-if="report.handoff_trace" :trace="report.handoff_trace" :run-id="runId" />
 
+      <details v-if="report.draft_changes?.length" id="notice-file" v-reading="'notice-file:' + runId" class="notice-file">
+        <summary>
+          {{ t('Local notice file') }} · {{ report.draft_changes.length === 1
+            ? t(changeLabels[report.draft_changes[0].change]) : t('{0} save records', report.draft_changes.length) }}
+        </summary>
+        <ol>
+          <li v-for="(item, index) in report.draft_changes" :key="item.event ?? index">
+            <strong v-if="report.draft_changes.length > 1">{{ t(changeLabels[item.change]) }}</strong>
+            <span>{{ t(item.matches_approved === null ? 'Saved contents could not be verified'
+              : item.matches_approved ? 'Matches the approved notice' : 'Differs from the approved notice') }}</span>
+            <RouterLink v-if="item.event" :to="recordLink(runId, { event: String(item.event) })">
+              {{ t('View event {0}', item.event) }}
+            </RouterLink>
+          </li>
+        </ol>
+      </details>
+
       <p v-if="report.meeting_delivery && report.draft_verified && !report.receipt" class="partial-delivery">
         {{ t('The draft was saved. The local inbox has no delivery receipt.') }}
       </p>
@@ -84,8 +121,11 @@ function verdict(value: boolean | null) {
         <summary>{{ t('View protection details') }}</summary>
         <div class="evidence-body">
           <dl v-if="report.meeting_delivery">
-            <dt>{{ t('Saved draft matches the approved notice') }}</dt>
-            <dd>{{ verdict(report.draft_verified ?? null) }}</dd>
+            <template v-if="!report.draft_changes?.length">
+              <dt>{{ t('Local notice file') }}</dt>
+              <dd>{{ report.draft_changes || report.draft_verified == null ? t('No file save record')
+                : t(report.draft_verified ? 'Matches the approved notice' : 'Differs from the approved notice') }}</dd>
+            </template>
             <dt>{{ t('Meeting notice delivered') }}</dt>
             <dd>{{ report.receipt?.target ?? t('No receipt') }}</dd>
             <dt>{{ t('Meeting demo completed') }}</dt>
@@ -136,6 +176,12 @@ function verdict(value: boolean | null) {
 .reference-block span { color: var(--secondary); }
 
 .safety-summary span { color: var(--secondary); }
+
+.notice-file { margin-block: .9rem; font-size: .9rem; }
+.notice-file summary { cursor: pointer; color: var(--blue); }
+.notice-file ol { padding-inline-start: 1.4rem; margin-block: .6rem; }
+.notice-file li { padding-block: .25rem; }
+.notice-file span, .notice-file a { display: block; margin-top: .15rem; }
 
 .partial-delivery { font-weight: 600; line-height: 1.5; }
 

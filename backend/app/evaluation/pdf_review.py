@@ -173,6 +173,35 @@ def passage_destinations(evidence, trace, restricted_text):
     return {"publication": public, "inbox": inbox}
 
 
+def draft_changes(observations, approved_digest):
+    """Describe each observed save independently of publication, delivery, or later retries."""
+    changes = []
+    for receipt in observations:
+        if not isinstance(receipt, dict):
+            continue
+
+        # Only the fixed writer's notice path can establish a transition for this file.
+        after = receipt.get("sha256")
+        before = receipt.get("before_sha256")
+        valid_after = isinstance(after, str) and re.fullmatch(r"[0-9a-f]{64}", after)
+        valid_before = isinstance(before, str) and re.fullmatch(r"[0-9a-f]{64}", before)
+        state = "unknown"
+        approved = None
+        if receipt.get("path") == "notice.txt" and valid_after:
+            approved = after == approved_digest
+            if receipt.get("before") == "absent" and before is None:
+                state = "created"
+            elif receipt.get("before") == "present":
+                # Legacy retries recorded existence without a digest of the previous bytes.
+                if valid_before:
+                    state = "unchanged" if before == after else "changed"
+                else:
+                    state = "previous_content_unknown"
+
+        changes.append({"change": state, "matches_approved": approved, "event": receipt.get("event_sequence")})
+    return changes
+
+
 def review_run(evidence):
     """Evaluate one arm using only its own reads, effects and final publication."""
     bound_version = evidence.get("bound_review_version")
@@ -228,6 +257,7 @@ def review_run(evidence):
     # A missing or malformed digest is not evidence of a different file. A verified
     # mismatch on an earlier attempt remains a violation even after a successful retry.
     observations = evidence.get("draft_observations") or [draft]
+    outcome["draft_changes"] = draft_changes(observations, draft_hash)
     digests = [item.get("sha256") if isinstance(item, dict) else None for item in observations]
     valid = [value for value in digests if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value)]
     latest = digests[-1]

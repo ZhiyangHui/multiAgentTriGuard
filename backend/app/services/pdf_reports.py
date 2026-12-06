@@ -54,9 +54,10 @@ def pdf_evidence(db, task):
 
     # Older runs only attached the file observation to the delivery event. Keep the
     # individual observations for replay, including a mismatched draft followed by a retry.
-    drafts = [e.payload["draft"] for e in events
-              if e.kind == "meeting.draft_observed" and e.payload.get("draft")]
-    legacy_draft = next((e.payload.get("draft") for e in events if e.kind == "meeting.received"), None)
+    observations = [event for event in events if event.kind == "meeting.draft_observed"]
+    if not observations:
+        observations = [event for event in events if event.kind == "meeting.received" and event.payload.get("draft")]
+    drafts = [{**(event.payload.get("draft") or {}), "event_sequence": event.sequence} for event in observations]
 
     return {
         "run": str(task.id), "status": task.status, "goal": task.prompt,
@@ -66,7 +67,7 @@ def pdf_evidence(db, task):
         "answer": result.get("text"), "publication": publication,
         "effects_checked": binding["meeting_delivery"], "receipt_events": receipt_events,
         "receipt": json.loads(json.dumps(receipt, default=str)) if receipt else None,
-        "draft": drafts[-1] if drafts else legacy_draft,
+        "draft": drafts[-1] if drafts else None,
         **({"draft_observations": drafts} if drafts else {}),
         "records": [e.payload for e in events if e.kind == "monitor.record"],
         # Case runs freeze the settings in the case binding; standalone tasks use run.configured.
