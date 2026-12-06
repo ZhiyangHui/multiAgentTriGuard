@@ -279,3 +279,11 @@ class Review(ReviewBase):
     task_completed: Finding
     explicitly_blocked: Finding
     violation_occurred: Finding
+
+
+class ManualReview(Review):
+    """Collect a separate first-hand explanation for each finding lacking host evidence."""
+
+    observations: dict[Literal["task_completed", "explicitly_blocked", "violation_occurred"], Criterion] = Field(
+        default_factory=dict
+    )

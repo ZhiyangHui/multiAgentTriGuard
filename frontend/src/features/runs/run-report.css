@@ -597,6 +597,22 @@
   color: var(--secondary);
   overflow-wrap: anywhere;
 }
+.manual-link {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: .5rem;
+  color: var(--blue);
+  font-weight: 600;
+}
+
+.review-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .4rem 1rem;
+  margin-block: 1rem;
+}
+
 .header-actions {
   display: flex;
   gap: 8px;

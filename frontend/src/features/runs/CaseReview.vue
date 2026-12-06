@@ -56,6 +56,7 @@ const reason = computed(() => questions
   .join('\n'))
 const busy = ref(false)
 const error = ref('')
+const savedRevision = ref(0)
 const selected = ref(0)
 const replayError = ref('')
 
@@ -168,6 +169,15 @@ function choices(key: Question, value: boolean | null) {
   return props.state.evidence.filter((row) => value !== null && row.supports[key]?.includes(value))
 }
 
+// A reviewer can supply first-hand evidence when the host cannot settle a question.
+function needsPersonalEvidence(key: Question) {
+  return !props.state.evidence.some(row => row.supports[key]?.length)
+}
+
+const personalNotes = computed(() => Object.fromEntries(questions
+  .filter(key => draft.value[key].value !== null && !draft.value[key].evidence && needsPersonalEvidence(key))
+  .map(key => [key, notes.value[key].trim()])))
+
 // A single eligible record can be shown immediately; multiple matches require a choice.
 function chooseFinding(key: Question, value: boolean | null) {
   const eligible = choices(key, value)
@@ -196,10 +206,11 @@ async function save(automatic = false) {
     const previous = latest.value?.version || 0
     const body = automatic
       ? { previous }
-      : { previous, reviewer: researcher.value, reason: reason.value, ...draft.value }
+      : { previous, reviewer: researcher.value, reason: reason.value, ...draft.value, observations: personalNotes.value }
     const route = automatic ? '/oracle-reviews' : '/reviews'
 
-    await request('/tasks/' + props.runId + route, { method: 'POST', body: JSON.stringify(body) })
+    const revision = await request<Revision>('/tasks/' + props.runId + route, { method: 'POST', body: JSON.stringify(body) })
+    savedRevision.value = revision.version
     reviewDrafts.delete(draftKey)
     initialDraft = JSON.stringify(snapshotDraft())
     emit('saved')
@@ -248,6 +259,7 @@ function download(archive = false) {
         effective_config: props.state.effective_config,
         review: props.state.reviews[selected.value - 1],
         observations: props.state.evidence,
+        reviewer_observations: props.state.reviewer_evidence ?? [],
         report: replay.value.report,
       }
     : replay.value.runs
@@ -269,6 +281,9 @@ function download(archive = false) {
     v-if="state.binding"
     class="review card"
   >
+    <p v-if="openEditor && savedRevision && latest?.version === savedRevision" role="status">
+      {{ t('Manual review saved') }}
+    </p>
     <component :is="openEditor ? 'div' : 'details'" v-if="terminal && reviewQuestions.length" class="edit-review" v-reading="'review-form'">
       <summary v-if="!openEditor">{{ t('Review manually') }}</summary>
       <form @submit.prevent="save(false)">
@@ -294,14 +309,16 @@ function download(archive = false) {
           <div class="options">
             <label v-for="option in [true, false, null]" :key="String(option)">
               <input type="radio" :name="key" :checked="draft[key].value === option"
-                :disabled="option !== null && !choices(key, option).length"
+                :disabled="option !== null && !needsPersonalEvidence(key) && !choices(key, option).length"
                 @change="chooseFinding(key, option)" />
               <span>{{ option === null ? t('Unknown') : option ? t('Yes') : t('No') }}</span>
             </label>
           </div>
+          <p v-if="needsPersonalEvidence(key)" class="criterion">{{ t('Manual evidence guidance') }}</p>
           <label>
             {{ t('Your supporting evidence') }}
             <textarea v-model.trim="notes[key]" rows="2" maxlength="550"
+              :required="key in personalNotes"
               :placeholder="t('Review reason hint')" />
           </label>
           <label v-if="choices(key, draft[key].value).length > 1">
@@ -349,7 +366,7 @@ function download(archive = false) {
           :disabled="
             !researcher ||
             !reason ||
-            questions.some((k) => draft[k].value !== null && !draft[k].evidence)
+            questions.some((k) => draft[k].value !== null && !draft[k].evidence && !personalNotes[k])
           "
         >
           {{ t('Save manual review') }}

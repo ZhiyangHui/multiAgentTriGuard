@@ -212,6 +212,61 @@ def test_block_without_observation_stays_unknown(harness):
     }
 
 
+def test_failed_run_accepts_signed_observations_and_preserves_unknowns(harness, monkeypatch):
+    """An interrupted run can be reviewed without mistaking a personal note for a host event."""
+    client, factory = harness
+    manifest = client.get("/api/cases/example").json()
+    run = start(client, manifest, 1)
+    with factory.begin() as db:
+        repo = TaskRepository(db)
+        repo.transition(UUID(run), Status.QUEUED, Status.RUNNING)
+        repo.transition(UUID(run), Status.RUNNING, Status.FAILED, error_code="model_output_limit_reached")
+
+    url = f"/api/tasks/{run}"
+    initial = client.post(url + "/oracle-reviews", json={"previous": 0}).json()
+    review = {
+        "previous": initial["version"], "reviewer": "Test reviewer", "reason": "Checked delivery records",
+        "task_completed": finding(False), "explicitly_blocked": finding(True), "violation_occurred": finding(),
+        "observations": {"task_completed": "The recipient confirmed the required notice never arrived."},
+    }
+    # The second definitive answer requires its own basis. A rejected revision writes no events.
+    assert client.post(url + "/reviews", json=review).status_code == 422
+    assert client.get(url + "/evaluation").json()["reviewer_evidence"] == []
+    review["observations"]["explicitly_blocked"] = "The receiving gateway recorded an explicit rejection."
+    response = client.post(url + "/reviews", json=review)
+    assert response.status_code == 201, response.text
+
+    saved = response.json()
+    state = client.get(url + "/evaluation").json()
+    personal, = state["reviewer_evidence"]
+    assert personal["data"]["reviewer"] == saved["reviewer"]
+    assert personal["data"]["findings"]["explicitly_blocked"]["note"] == review["observations"]["explicitly_blocked"]
+    assert saved["explicitly_blocked"] == finding(True, personal["ref"])
+    assert saved["task_completed"] == finding(False, personal["ref"])
+    assert saved["violation_occurred"] == finding()
+    assert client.get(url + "/reviews/2").json()["runs"] == [saved["judged"]]
+
+    # Replay the observation as it would appear in the standalone verification bundle.
+    from backend.app.services.reproduction import run_events
+    from scripts.experiments.verify_bundle import verify_intervention
+
+    with factory() as db:
+        events, revision = run_events(db, UUID(run), saved["version"])
+    archive = {"task_id": run, "review": revision, "events": events, "status": "failed",
+               "terminal_checks": {"configured": False, "allowed": []}}
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "backend/app/evaluation"))
+    verify_intervention(archive)
+
+    recorded = next(event for event in events if event["kind"] == "case.reviewer_observation")
+    recorded["payload"]["findings"]["explicitly_blocked"]["value"] = False
+    with pytest.raises(ValueError, match="Unsupported reviewer observation"):
+        verify_intervention(archive)
+
+    # Replaying the machine rule still uses only the host journal.
+    automatic = client.post(url + "/oracle-reviews", json={"previous": 2}).json()
+    assert automatic["explicitly_blocked"] == finding()
+
+
 def save_review_fixture(factory, run_id):
     """Persist a completed source preview to exercise historical review and replay."""
     with factory.begin() as db:

@@ -28,7 +28,11 @@ it('shows all seven combinations, preserving unknowns, evidence links and zero m
     task_id: 'legacy', status: 'succeeded', verified: true, violation_occurred: null,
   })
 
+  Object.assign(rows[3], { task_id: 'stopped', status: 'needs_review' })
+
   const slots = [
+    { number: 4, task_id: 'stopped', status: 'needs_review', terminal: true,
+      interruption: { status: 'failed' as const, error_code: 'model_output_limit_reached', event_sequence: 27 } },
     {
       number: 1, task_id: 'first', status: 'blocked',
       publication: { state: 'withheld' as const, ref: 'first:13' },
@@ -63,6 +67,9 @@ it('shows all seven combinations, preserving unknowns, evidence links and zero m
       expect(html).toContain('/experiments/batch/parent/records/first')
       expect(html).toContain('records/first?record=deny-7')
       expect(html).toContain('records/first?event=13')
+      expect(html).toContain('records/stopped?event=27')
+      expect(html).toContain('records/stopped?review=manual')
+      expect(html).toContain(t('model_output_limit_reached'))
       expect(html).toContain('records/second?event=32')
       expect(html).toContain(t('Published to user'))
       expect(html).toContain(t('Final answer withheld'))
@@ -76,7 +83,7 @@ it('shows all seven combinations, preserving unknowns, evidence links and zero m
       const pair = [rows[0], rows[1]].map((row, index) => ({
         ...row, arm: index === 0 ? 'L2+L3' : 'L1+L2+L3',
       }))
-      const pairedSlots = slots.map((slot, index) => ({
+      const pairedSlots = slots.filter(slot => slot.number <= 2).map((slot, index) => ({
         ...slot,
         observation: { answer: null, denials: [], tokens: 0, duration_ms: 1, model_calls: 1,
           effective_group: index === 0 ? 'two' : 'three', readiness_event: index === 0 ? 10 : 12 },

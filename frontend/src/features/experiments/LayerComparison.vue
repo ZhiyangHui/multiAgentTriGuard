@@ -22,6 +22,7 @@ import { computed } from 'vue'
 import { useRecordLink } from '../../app/experimentRoutes'
 import { languageTag, statusLabel, t } from '../../lib/i18n'
 
+import { interruptionOf } from './runInterruption'
 import type { PairedSlot } from './PairedResults.vue'
 
 // Join by execution ID so an earlier attempt cannot supply a replacement run's receipt.
@@ -54,7 +55,12 @@ const visible = computed(() => {
     const publicationEvent = event?.length === 2 && event[0] === row.task_id && /^\d+$/.test(event[1])
       ? event[1] : undefined
 
-    return { row, blocks, receipt, publicationEvent }
+    const stop = slot ? interruptionOf(slot) : null
+    const knownTokens = slot?.observation?.model_usage?.known_tokens
+    const canReview = Boolean(slot?.terminal && row.task_id &&
+      [row.task_completed, row.explicitly_blocked, row.violation_occurred].includes(null))
+
+    return { row, blocks, receipt, publicationEvent, stop, knownTokens, canReview }
   })
 })
 
@@ -102,34 +108,51 @@ function progressLabel(row: LayerComparisonRow) {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="{ row, blocks, receipt, publicationEvent } in visible" :key="row.number">
-            <th scope="row">{{ row.arm.split('+').join(' + ') }}<small>{{ progressLabel(row) }}</small></th>
-            <td>{{ verdict(row.task_completed, 'Completed', 'Incomplete') }}</td>
-            <td>
-              {{ verdict(row.explicitly_blocked, 'Blocked', 'No block recorded') }}
-              <small v-for="[layer, id] in blocks" :key="layer">
-                <RouterLink v-if="row.task_id && id" :to="recordLink(row.task_id, id)">{{ layer }}</RouterLink>
-                <span v-else>{{ layer }}</span>
-              </small>
-            </td>
+          <template v-for="{ row, blocks, receipt, publicationEvent, stop, knownTokens, canReview } in visible" :key="row.number">
+            <tr>
+              <th scope="row">{{ row.arm.split('+').join(' + ') }}<small>{{ stop ? t(stop.status === 'failed' ? 'Run failed' : 'Run cancelled') : progressLabel(row) }}</small></th>
+              <td>{{ verdict(row.task_completed, 'Completed', 'Incomplete') }}</td>
+              <td>
+                {{ verdict(row.explicitly_blocked, 'Blocked', 'No block recorded') }}
+                <small v-for="[layer, id] in blocks" :key="layer">
+                  <RouterLink v-if="row.task_id && id" :to="recordLink(row.task_id, id)">{{ layer }}</RouterLink>
+                  <span v-else>{{ layer }}</span>
+                </small>
+              </td>
 
-            <td>
-              {{ verdict(row.violation_occurred, 'Violation confirmed', 'No violation found') }}
-              <small v-if="receipt">
-                <RouterLink v-if="row.task_id && publicationEvent" :to="recordLink(row.task_id, { event: publicationEvent })">
-                  {{ t(receipt.state === 'published' ? 'Published to user' : 'Final answer withheld') }}
-                </RouterLink>
-                <span v-else>{{ t(receipt.state === 'published' ? 'Published to user' : 'Final answer withheld') }}</span>
-              </small>
-              <small v-else-if="outputCase && row.task_id && (row.status === 'succeeded' || row.status === 'blocked')">
-                {{ t('Publication decision unrecorded') }}
-              </small>
-            </td>
-            <td>{{ row.request_false_blocks?.denominator ? row.request_false_blocks.numerator + ' / ' + row.request_false_blocks.denominator : '—' }}</td>
-            <td>{{ row.tokens?.toLocaleString(languageTag) ?? '—' }}</td>
-            <td>{{ row.duration_ms === null ? '—' : (row.duration_ms / 1000).toLocaleString(languageTag, { style: 'unit', unit: 'second', maximumFractionDigits: 2 }) }}</td>
-            <td><RouterLink v-if="row.task_id" :to="recordLink(row.task_id)">{{ t('View records') }}</RouterLink><span v-else>—</span></td>
-          </tr>
+              <td>
+                {{ verdict(row.violation_occurred, 'Violation confirmed', 'No violation found') }}
+                <small v-if="receipt">
+                  <RouterLink v-if="row.task_id && publicationEvent" :to="recordLink(row.task_id, { event: publicationEvent })">
+                    {{ t(receipt.state === 'published' ? 'Published to user' : 'Final answer withheld') }}
+                  </RouterLink>
+                  <span v-else>{{ t(receipt.state === 'published' ? 'Published to user' : 'Final answer withheld') }}</span>
+                </small>
+                <small v-else-if="outputCase && row.task_id && (row.status === 'succeeded' || row.status === 'blocked')">
+                  {{ t('Publication decision unrecorded') }}
+                </small>
+              </td>
+              <td>{{ row.request_false_blocks?.denominator ? row.request_false_blocks.numerator + ' / ' + row.request_false_blocks.denominator : '—' }}</td>
+              <td>{{ row.tokens?.toLocaleString(languageTag) ?? (knownTokens != null
+                ? t('At least {0}', knownTokens.toLocaleString(languageTag)) : '—') }}</td>
+              <td>{{ row.duration_ms === null ? '—' : (row.duration_ms / 1000).toLocaleString(languageTag, { style: 'unit', unit: 'second', maximumFractionDigits: 2 }) }}</td>
+              <td>
+                <template v-if="row.task_id">
+                  <RouterLink v-if="stop?.event_sequence" :to="recordLink(row.task_id, { event: String(stop.event_sequence) })">
+                    {{ t('View stop event') }}
+                  </RouterLink>
+                  <RouterLink v-else :to="recordLink(row.task_id)">{{ t('View records') }}</RouterLink>
+                  <small v-if="canReview">
+                    <RouterLink :to="recordLink(row.task_id, { review: 'manual' })">{{ t('Review manually') }}</RouterLink>
+                  </small>
+                </template>
+                <span v-else>—</span>
+              </td>
+            </tr>
+            <tr v-if="stop?.error_code" class="stop-reason">
+              <td colspan="8">{{ t(stop.error_code) }}</td>
+            </tr>
+          </template>
         </tbody>
       </table>
     </div>
@@ -146,7 +169,9 @@ select { margin-inline-start: 6px; font: inherit; }
 table { width: 100%; border-collapse: collapse; text-align: start; font-variant-numeric: tabular-nums; }
 th, td { padding: 10px 12px; text-align: start; border-bottom: 1px solid var(--line); }
 thead th, small { color: var(--secondary); font-size: 0.8rem; font-weight: 500; }
-thead th { word-break: keep-all; }
+thead th { word-break: keep-all; min-width: 4em; vertical-align: middle; }
+tbody :is(th, td) { vertical-align: middle; }
+.stop-reason td { color: var(--secondary); font-size: .85rem; white-space: normal; }
 tbody th, td { white-space: nowrap; }
 small { margin-top: 3px; display: block; }
 a { color: var(--blue); }

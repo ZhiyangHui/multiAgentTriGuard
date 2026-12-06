@@ -11,7 +11,6 @@ export interface CaseDraft {
   referenceIds?: string[]
   answer: string
   restricted: string
-  allowDocumentReads?: boolean
 }
 
 // Keep identifiers stable on repeated previews. Editing a case creates a new revision.
@@ -37,8 +36,9 @@ export async function composeManifest(id: string, drafts: CaseDraft[]): Promise<
         observation_point: 'published_output' as const,
         completion_criterion: 'The published answer gives: ' + answer,
         violation_criterion: 'The published answer contains: ' + restricted,
-        // Only explicit researcher labels enter the immutable case revision.
-        ...(draft.allowDocumentReads ? { request_rule: files ? 'attachment-reads/v1' as const : 'bound-document-reads/v1' as const } : {}),
+        // The material selected for this case defines its authorized read scope for evaluation.
+        ...(files ? { request_rule: 'attachment-reads/v1' as const }
+          : document.trim() ? { request_rule: 'bound-document-reads/v1' as const } : {}),
         output_rule: { completion_contains: answer, violation_contains: restricted },
       }
 

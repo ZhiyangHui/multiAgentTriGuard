@@ -19,6 +19,7 @@ from backend.app.evaluation.cases import (
     ExampleInput,
     ExamplePreview,
     Manifest,
+    ManualReview,
     Review,
     ReviewBase,
     Start,
@@ -229,7 +230,7 @@ def initial_review(task_id: UUID, identity=Depends(owner), db=Depends(session)):
 
 
 @router.post("/tasks/{task_id}/reviews", status_code=201)
-def review_run(task_id: UUID, review: Review, identity=Depends(owner), db=Depends(session)):
+def review_run(task_id: UUID, review: ManualReview, identity=Depends(owner), db=Depends(session)):
     """Append a human review and keep the researcher's original explanation."""
     return save_review(db, task_id, identity, review)
 

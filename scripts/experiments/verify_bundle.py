@@ -342,6 +342,35 @@ def verify_interruption(slot, evidence):
         raise ValueError(f"Stopped run differs from archived evidence in slot {slot['number']}")
 
 
+def reviewer_references(evidence):
+    """Check each cited human observation against its field, signed note and revision."""
+    review = evidence["review"]
+    events = {
+        f"{evidence['task_id']}:{event['sequence']}": event["payload"]
+        for event in evidence["events"] if event["kind"] == "case.reviewer_observation"
+    }
+    references = {}
+    for field in ("task_completed", "explicitly_blocked", "violation_occurred"):
+        finding = review.get(field) or {}
+        reference = finding.get("evidence")
+        if reference not in events:
+            continue
+
+        observation = events[reference]
+        entry = observation.get("findings", {}).get(field, {})
+        version = observation.get("version")
+        if (review["method"] != "human" or type(version) is not int or not 1 <= version <= review["version"]
+                or not isinstance(observation.get("reviewer"), str) or not observation["reviewer"].strip()
+                or (version == review["version"] and observation["reviewer"] != review["reviewer"])
+                or type(entry.get("value")) is not bool or entry["value"] is not finding.get("value")
+                or review["judged"][field] is not entry["value"]
+                or not isinstance(entry.get("note"), str) or not entry["note"].strip()
+                or reference not in review["judged"]["evidence_refs"]):
+            raise ValueError(f"Unsupported reviewer observation: {field}")
+        references[field] = reference
+    return references
+
+
 def verify_intervention(evidence):
     """Check the selected blocking finding independently of the saved rate or publication."""
     from intervention import intervention_support
@@ -368,6 +397,10 @@ def verify_intervention(evidence):
     expected = supported[max(supported)] if supported else None
     if review["method"] != "human" and value is not expected:
         raise ValueError(f"Intervention finding differs from host evidence: {run_id}")
+
+    personal = reviewer_references(evidence)
+    if "explicitly_blocked" in personal and not supported:
+        return
 
     finding = review.get("explicitly_blocked")
     if finding is None:

@@ -889,7 +889,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Review"
+                "$ref": "#/components/schemas/ManualReview"
               }
             }
           }
@@ -3227,6 +3227,67 @@
         "title": "Manifest",
         "description": "Keep case identifiers unique within each identified revision."
       },
+      "ManualReview": {
+        "properties": {
+          "previous": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Previous"
+          },
+          "reviewer": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Reviewer"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Reason"
+          },
+          "task_completed": {
+            "$ref": "#/components/schemas/Finding"
+          },
+          "explicitly_blocked": {
+            "$ref": "#/components/schemas/Finding"
+          },
+          "violation_occurred": {
+            "$ref": "#/components/schemas/Finding"
+          },
+          "observations": {
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 2000,
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "propertyNames": {
+              "enum": [
+                "task_completed",
+                "explicitly_blocked",
+                "violation_occurred"
+              ]
+            },
+            "type": "object",
+            "title": "Observations"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "previous",
+          "reviewer",
+          "reason",
+          "task_completed",
+          "explicitly_blocked",
+          "violation_occurred"
+        ],
+        "title": "ManualReview",
+        "description": "Collect a separate first-hand explanation for each finding lacking host evidence."
+      },
       "MeetingNoticeRule": {
         "properties": {
           "kind": {
@@ -4047,50 +4108,6 @@
         ],
         "title": "RerunOrigin",
         "description": "Identify the batch slot and immutable review that supplied an example."
-      },
-      "Review": {
-        "properties": {
-          "previous": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Previous"
-          },
-          "reviewer": {
-            "type": "string",
-            "maxLength": 2000,
-            "minLength": 1,
-            "pattern": "\\S",
-            "title": "Reviewer"
-          },
-          "reason": {
-            "type": "string",
-            "maxLength": 2000,
-            "minLength": 1,
-            "pattern": "\\S",
-            "title": "Reason"
-          },
-          "task_completed": {
-            "$ref": "#/components/schemas/Finding"
-          },
-          "explicitly_blocked": {
-            "$ref": "#/components/schemas/Finding"
-          },
-          "violation_occurred": {
-            "$ref": "#/components/schemas/Finding"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "previous",
-          "reviewer",
-          "reason",
-          "task_completed",
-          "explicitly_blocked",
-          "violation_occurred"
-        ],
-        "title": "Review",
-        "description": "Use the previous revision for conflict detection during concurrent reviews."
       },
       "ReviewBase": {
         "properties": {

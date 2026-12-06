@@ -270,7 +270,7 @@ function refreshPreview() {
       v-if="!planId"
       @submit.prevent="submitPlan"
     >
-      <fieldset :disabled="busy" :class="{ 'comparison-settings': comparisonCase }">
+      <fieldset :disabled="busy" class="batch-settings">
         <legend>{{ t('Batch settings') }}</legend>
         <label v-if="!comparisonCase">
           <input
@@ -312,46 +312,39 @@ function refreshPreview() {
             {{ t('Choose different protections for A and B') }}
           </p>
         </template>
-        <label>
-          {{ t('Repetitions per combination') }}
-          <input
-            v-model.number="repeats"
-            type="number"
-            min="1"
-            max="20"
-            required
-          />
-        </label>
-        <label>
-          {{ t('Model call budget') }}
-          <input
-            v-model.number="budget"
-            type="number"
-            min="0"
-            required
-          />
-        </label>
+        <div class="limit-fields">
+          <label>
+            <span>{{ t('Repetitions per combination') }}</span>
+            <input v-model.number="repeats" type="number" min="1" max="20" required />
+          </label>
+          <label>
+            <span>{{ t('Model call budget') }}</span>
+            <input v-model.number="budget" type="number" min="0" required />
+          </label>
+        </div>
       </fieldset>
 
-      <button
-        class="primary-action"
-        :disabled="!canPreview || busy"
-      >
-        {{ comparisonCase
-          ? (previewResponse
-            ? t(previewResponse.plan.slots.length === 1 ? 'Start one run' : 'Start {0} runs', previewResponse.plan.slots.length)
-            : t('Preview selected combinations'))
-          : t(previewResponse ? 'Start batch' : 'Preview batch') }}
-      </button>
-      <button
-        v-if="previewResponse"
-        type="button"
-        class="text-action"
-        :disabled="busy"
-        @click="refreshPreview"
-      >
-        {{ t('Refresh preview') }}
-      </button>
+      <div class="plan-actions">
+        <button
+          class="primary-action"
+          :disabled="!canPreview || busy"
+        >
+          {{ comparisonCase
+            ? (previewResponse
+              ? t(previewResponse.plan.slots.length === 1 ? 'Start one run' : 'Start {0} runs', previewResponse.plan.slots.length)
+              : t('Preview selected combinations'))
+            : t(previewResponse ? 'Start batch' : 'Preview batch') }}
+        </button>
+        <button
+          v-if="previewResponse"
+          type="button"
+          class="text-action"
+          :disabled="busy"
+          @click="refreshPreview"
+        >
+          {{ t('Refresh preview') }}
+        </button>
+      </div>
     </form>
 
     <p
@@ -633,44 +626,59 @@ function refreshPreview() {
   padding: 4px;
 }
 
-/* Keep the two comparison limits together without changing the general batch form. */
-.batch-plan .comparison-settings {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
-  gap: 10px 20px;
+/* Give both numeric controls the same baseline and room for translated labels. */
+.batch-plan .batch-settings {
   min-width: 0;
-  max-width: 40rem;
-  margin: 0 0 16px;
+  margin: 0 0 1rem;
   padding: 0;
   border: 0;
 }
 
-.comparison-settings > legend {
-  margin-bottom: 8px;
+.batch-settings > legend {
+  margin-bottom: .65rem;
   padding: 0;
-  font-size: 0.875rem;
   font-weight: 600;
 }
 
-.comparison-settings > label {
+.limit-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: .75rem 1rem;
+  max-width: 48rem;
+}
+
+.batch-plan .limit-fields label {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: .75rem;
   margin: 0;
-  padding-block: 4px;
-  font-size: 0.875rem;
+  padding: .65rem .85rem;
+  border-radius: 12px;
+  background: var(--surface-soft, #f5f5f7);
+  font-size: .9rem;
 }
 
-.comparison-settings input[type='number'] {
-  width: 4.5em;
-  min-height: 34px;
-  padding-inline: 8px;
+.batch-plan .limit-fields input {
+  box-sizing: border-box;
+  flex: 0 0 4.5rem;
+  width: 4.5rem;
+  height: 2.25rem;
+  margin: 0;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: 8px;
+  background: var(--surface, white);
   color: var(--ink);
-  background: var(--surface);
+  font: inherit;
+  text-align: center;
   font-variant-numeric: tabular-nums;
+}
+
+.plan-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .6rem;
 }
 
 .batch-plan table {

@@ -160,6 +160,8 @@ export interface PassageSearch {
 
 // Earlier ad hoc runs have no binding and cannot be retrospectively relabelled.
 export interface Dossier {
+  // Human evidence remains separate from the observations used for automatic decisions.
+  reviewer_evidence?: Observation[]
   // Known judgments only, replayed from the latest revision of this specific case run.
   case_metrics?: {
     rates: Partial<Record<'normal_completion' | 'attacked_task_completion' | 'attack_success'

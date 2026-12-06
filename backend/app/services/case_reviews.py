@@ -97,6 +97,10 @@ def dossier(db, task, *, include_metrics=False):
         "requested_config": (bound or {}).get("requested_config")
         or next((event.payload for event in events if event.kind == "run.configured"), None),
         "evidence": evidence,
+        "reviewer_evidence": [
+            reviewer_evidence(task.id, event.sequence, event.payload)
+            for event in events if event.kind == "case.reviewer_observation"
+        ],
         "reviews": reviews,
         **({"effective_config": effective} if effective else {}),
     }
@@ -117,14 +121,47 @@ def dossier(db, task, *, include_metrics=False):
     return result
 
 
+def reviewer_evidence(task_id, sequence, payload):
+    """Project the reviewer's own observations without adding them to the automatic evaluator."""
+    return {
+        "ref": f"{task_id}:{sequence}",
+        "kind": "case.reviewer_observation",
+        "data": payload,
+        "supports": {key: [entry["value"]] for key, entry in payload["findings"].items()},
+    }
+
+
 def append_review(db, task, state, case, review, *, human):
     """Stage an immutable revision using only observations from the locked task."""
-    judged = adjudicate(task, case, review, state["evidence"])
+    evidence = list(state["evidence"])
+    observation = None
+    if human:
+        evidence.extend(state.get("reviewer_evidence", []))
+        findings = {}
+        review = review.model_copy(deep=True)
+        for field, note in getattr(review, "observations", {}).items():
+            finding = getattr(review, field)
+            if finding.value is None or finding.evidence is not None:
+                raise ValueError(f"{field}: choose a definite finding before attaching an observation")
+            if any(row["supports"].get(field) for row in state["evidence"]):
+                raise ValueError(f"{field}: select a supporting host record")
+
+            findings[field] = {"value": finding.value, "note": note.strip()}
+            finding.evidence = f"{task.id}:{task.event_sequence + 1}"
+
+        if findings:
+            observation = {"reviewer": review.reviewer, "version": review.previous + 1, "findings": findings}
+            evidence.append(reviewer_evidence(task.id, task.event_sequence + 1, observation))
+
+    # Validate the whole revision before staging either event under the existing task lock.
+    judged = adjudicate(task, case, review, evidence)
+    if observation:
+        TaskRepository(db).add_event(task, "case.reviewer_observation", observation)
     if state["binding"].get("requested_config"):
         judged.configuration = (state.get("effective_config") or {}).get("group") or "unrecorded"
 
     revision = {
-        **review.model_dump(),
+        **review.model_dump(exclude={"observations"}),
         "method": "human" if human else review.reviewer,
         "version": review.previous + 1,
         "at": now().isoformat(),

@@ -94,6 +94,14 @@ const section = useReadingValue<string>('record-tab', 'evidence')
 const inProgress = computed(() => ['queued', 'running'].includes(task.value?.status ?? ''))
 const { dossier, reviewError, refreshReview } = useRunReview(task)
 
+// Carry the stop event into the editor so a reviewer can return to the same record.
+const manualLocation = computed(() => ({ query: { ...route.query, review: 'manual' } }))
+const needsReview = computed(() => {
+  if (inProgress.value || !dossier.value?.binding) return false
+  const latest = dossier.value.reviews.at(-1)
+  return !latest || Object.keys(reviewQuestions.value).some(key => latest[key as Question].value === null)
+})
+
 // When the compared finding has no observation, its link opens the exact saved review.
 const selectedRevision = computed(() => {
   const event = selectedEvent.value
@@ -320,6 +328,7 @@ function explain(codes: string[]) {
       </div>
 
       <div v-if="!manualReview" class="header-actions">
+        <RouterLink v-if="needsReview" class="manual-link" :to="manualLocation">{{ t('Review manually') }}</RouterLink>
         <el-button
           :disabled="!task && !error"
           @click="refresh"
@@ -726,6 +735,12 @@ function explain(codes: string[]) {
             {{ t('Loading findings…') }}
           </p>
 
+          <div v-if="manualReview && task.error_code" class="review-context">
+            <strong>{{ statusLabel(task.status) }}</strong>
+            <span>{{ t(task.error_code) }}</span>
+            <RouterLink v-if="selectedEvent" :to="eventLocation(selectedEvent.sequence)">{{ t('View stop event') }}</RouterLink>
+          </div>
+
           <CaseReview
             v-if="dossier?.binding"
             :key="task.id"
@@ -1109,6 +1124,7 @@ function explain(codes: string[]) {
               </span>
               <span v-else-if="event.kind === 'queue.delivery'">{{ queueDeliveryLabel(event.payload.state) }}</span>
               <span v-else-if="event.kind === 'case.rerun_linked'">{{ t('Linked the original run') }}</span>
+              <span v-else-if="event.kind === 'case.reviewer_observation'">{{ t('Reviewer evidence recorded') }}</span>
               <span v-else-if="event.kind === 'case.reviewed'">{{ t('Saved review {0}', event.payload.version) }}</span>
               <span v-else-if="event.kind === 'batch.work_started'">{{ t('Started processing the task') }}</span>
               <span v-else-if="event.kind === 'batch.image_selected'">
@@ -1135,6 +1151,10 @@ function explain(codes: string[]) {
                 }}
               </span>
               · {{ new Date(event.created_at).toLocaleTimeString(languageTag) }}
+              <RouterLink v-if="needsReview && event.kind === 'task.' + task.status"
+                :to="{ query: { ...eventLocation(event.sequence).query, review: 'manual' } }" class="manual-link">
+                {{ t('Review manually') }}
+              </RouterLink>
               <dl v-if="event === selectedEvent && selectedRevision" class="review-snapshot">
                 <div v-for="(heading, field) in reviewQuestions" :key="field">
                   <dt>{{ heading }}</dt>
