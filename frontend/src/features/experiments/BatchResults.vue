@@ -424,10 +424,12 @@ const outcomes = computed<ComparisonGroup[]>(() => {
     const blocked = requests?.false_blocks[0]
     const slot = blocked && current.slots.find((item) => item.number === blocked.slot)
     const decision = slot?.request_calls?.find((call) => call.call_id === blocked?.call_id)
-    const observation =
+    const answerSlot =
       runs.length === 1
-        ? current.slots.find((entry) => entry.task_id === runs[0].run_id)?.observation
+        ? current.slots.find((entry) => entry.task_id === runs[0].run_id)
         : undefined
+    const planned = answerSlot && current.plan.slots.find(item => item.number === answerSlot.number)
+    const source = planned && current.manifest?.cases.find(item => item.case_id === planned.case_id)
 
     return {
       key,
@@ -436,7 +438,8 @@ const outcomes = computed<ComparisonGroup[]>(() => {
         ? controlLabel(current.effective_configs[key])
         : groupLabel(key),
       counts,
-      answer: observation?.answer,
+      answer: answerSlot?.observation?.answer,
+      answerGoal: source?.goal,
       requests: requests?.denominator ? requests : undefined,
       deniedRead: decision?.reason === 'read_limit_reached',
       records: runs.map((run) => ({

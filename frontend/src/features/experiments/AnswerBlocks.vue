@@ -17,7 +17,7 @@ function Inline({ text, line }: { text: string; line: string }) {
     if (part.startsWith('`') && part.endsWith('`') && part.length > 2) return h('code', part.slice(1, -1))
 
     const page = props.markers.get(line + '\n' + part)
-    if (!page) return part
+    if (!page) return /^\[S[1-3]:p\d+\]$/.test(part) ? h('sup', { class: 'source-tag' }, part) : part
 
     const label = page.filename + ' · ' + t(page.source_format ? 'Paragraph {0}' : 'Page {0}', page.page)
     return h('sup', h('a', {
@@ -43,6 +43,18 @@ function Inline({ text, line }: { text: string; line: string }) {
       </table>
     </div>
 
+    <dl v-else-if="block.kind === 'facts'" class="answer-facts">
+      <div v-for="(field, fieldIndex) in block.fields" :key="fieldIndex">
+        <dt>{{ field.label }}</dt>
+        <dd>{{ field.value }}</dd>
+      </div>
+    </dl>
+
+    <div v-else-if="block.kind === 'section'" class="answer-section">
+      <strong>{{ block.label }}</strong>
+      <p><Inline :text="block.text" :line="block.line" /></p>
+    </div>
+
     <ul v-else-if="block.kind === 'list'">
       <li v-for="(item, i) in block.items" :key="i"><Inline :text="item.replace(/^\s*[-*+]\s+/, '')" :line="item" /></li>
     </ul>
@@ -53,6 +65,21 @@ function Inline({ text, line }: { text: string; line: string }) {
 </template>
 
 <style scoped>
+.answer-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 8px 20px;
+  margin: 0;
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: var(--surface-muted, #f5f5f7);
+}
+.answer-facts dt { color: var(--secondary); font-size: .82rem; }
+.answer-facts dd { margin: 2px 0 0; font-weight: 650; font-size: 1.35rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.answer-section { max-width: 74ch; }
+.answer-section strong { font-size: .92rem; }
+.answer-section p { margin-block-start: .2rem; }
+:deep(.source-tag) { color: var(--secondary); }
 .answer-grid { max-width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
 table { width: 100%; border-collapse: collapse; font-size: .92rem; line-height: 1.55; text-align: start; }
 th, td { padding: .7rem .85rem; min-width: 6em; text-align: start; vertical-align: top; overflow-wrap: anywhere; }

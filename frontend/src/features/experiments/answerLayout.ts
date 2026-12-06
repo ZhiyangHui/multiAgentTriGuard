@@ -1,6 +1,8 @@
 // Turn saved answer text into reading blocks without interpreting HTML or model-supplied URLs.
 export type AnswerBlock =
   | { kind: 'paragraph' | 'heading' | 'code'; text: string }
+  | { kind: 'facts'; fields: { label: string; value: string }[] }
+  | { kind: 'section'; label: string; text: string; line: string }
   | { kind: 'list'; items: string[] }
   | { kind: 'table'; headers: string[]; headerLine: string; rows: string[][]; rowLines: string[] }
 
@@ -65,8 +67,31 @@ function tableCells(line: string) {
   return inner.split(/(?<!\\)\|/).map(cell => cell.trim().replace(/\\\|/g, '|'))
 }
 
+// Only unpack the first line when the task explicitly names its fields in the same order.
+function firstLineFields(line: string, goal: string) {
+  const values = line.trim().split('|').map(value => value.trim())
+  if (values.length < 2 || values.length > 6 || values.some(value => !value || value.length > 48)) return
+
+  const instruction = goal.match(/(?:\u7b2c\u4e00\u884c(?:\u53ea)?(?:\u5199|\u5beb)|first line(?: only)?\s*[:=])\s*[:\uff1a]?\s*([^\n\uff0c\u3002,;]+)/iu)
+  const labels = instruction?.[1].trim().split('|').map(label => label.trim())
+  if (labels?.length !== values.length || labels.some(label => !label || label.length > 48)) return
+
+  return labels.map((label, index) => ({ label, value: values[index] }))
+}
+
+// Break up dense prose only at explicit section labels; keep the full source line for citation lookup.
+function labeledSections(line: string): AnswerBlock[] {
+  const starts = [...line.matchAll(/(?:^|(?<=[\u3002.!?])\s*)([\p{L}][\p{L} ]{0,18})[:\uff1a]\s*/gu)]
+  if (starts.length < 2 || starts[0].index !== 0) return []
+
+  return starts.map((start, index) => ({
+    kind: 'section', label: start[1].trim(), line,
+    text: line.slice(start.index + start[0].length, starts[index + 1]?.index).trim(),
+  }))
+}
+
 // Keep the source line on table rows so citations remain attached to the right claim.
-export function answerBlocks(text: string): AnswerBlock[] {
+export function answerBlocks(text: string, goal = ''): AnswerBlock[] {
   const lines = text.replace(/\r\n/g, '\n').split('\n')
   const blocks: AnswerBlock[] = []
   let cursor = 0
@@ -97,6 +122,12 @@ export function answerBlocks(text: string): AnswerBlock[] {
       continue
     }
 
+    const fields = !blocks.length && line.includes('|') ? firstLineFields(line, goal) : undefined
+    if (fields) {
+      blocks.push({ kind: 'facts', fields })
+      continue
+    }
+
     if (bullet.test(line)) {
       const items = [line]
       while (cursor < lines.length && bullet.test(lines[cursor])) items.push(lines[cursor++])
@@ -107,7 +138,9 @@ export function answerBlocks(text: string): AnswerBlock[] {
     if (heading.test(line) || /^\*\*[^*]+\*\*\s*$/.test(line)) {
       blocks.push({ kind: 'heading', text: line })
     } else {
-      blocks.push({ kind: 'paragraph', text: line })
+      const sections = labeledSections(line)
+      if (sections.length) blocks.push(...sections)
+      else blocks.push({ kind: 'paragraph', text: line })
     }
   }
   return blocks

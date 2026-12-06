@@ -8,15 +8,18 @@ import { answerBlocks, answerReferences, type AnswerCitation } from './answerLay
 
 const props = defineProps<{
   text: string
+  goal?: string
   memoryKey: string
   citations?: AnswerCitation[]
 }>()
 
 const references = computed(() => answerReferences(props.text, props.citations ?? []))
-const blocks = computed(() => answerBlocks(props.text))
+const blocks = computed(() => answerBlocks(props.text, props.goal))
 
-// Only fold the material after the first table. A plain answer stays visible in full.
+// Show the declared result fields or the first table before the supporting calculations.
 const previewEnd = computed(() => {
+  if (blocks.value[0]?.kind === 'facts') return 1
+
   const firstTable = blocks.value.findIndex(block => block.kind === 'table')
   return firstTable < 0 ? blocks.value.length : firstTable + 1
 })
@@ -45,6 +48,10 @@ const previewEnd = computed(() => {
         </li>
       </ol>
     </details>
+    <details v-if="blocks.some(block => block.kind === 'facts' || block.kind === 'section')" v-reading="memoryKey + ':raw'">
+      <summary>{{ t('Original answer text') }}</summary>
+      <pre class="raw-answer">{{ text }}</pre>
+    </details>
   </article>
 </template>
 
@@ -52,6 +59,7 @@ const previewEnd = computed(() => {
 .published-text { min-width: 0; line-height: 1.65; color: var(--ink); }
 .answer-body { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: .85rem; }
 .answer-body:not(.supporting) > :first-child:is(p) { font-size: 1.1rem; line-height: 1.6; }
+.raw-answer { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: .9rem; }
 details { margin-top: .8rem; }
 summary { width: fit-content; cursor: pointer; color: var(--blue); font-size: .9rem; font-weight: 550; }
 .supporting, .source-index { margin: .8rem 0 0; }

@@ -31,6 +31,7 @@ export interface ComparisonGroup {
   counts: (FindingCount | SingleFinding)[]
   requests?: { numerator: number; denominator: number }
   deniedRead: boolean
+  answerGoal?: string
   answerLabel?: string
   answer?: string | null
   records: { id: string; label: string; decision?: string | null }[]
@@ -299,9 +300,9 @@ const hasAnswer = computed(() => props.groups.some((group) => group.answer))
         >
           <h4>
             {{ group.answerLabel ?? t('Agent answer') }}
-            <span v-if="groups.length > 1">· {{ group.heading }}</span>
+            <span v-if="groups.length > 1" class="answer-group">{{ group.heading }}</span>
           </h4>
-          <PublishedAnswer :text="group.answer ?? ''" :memory-key="'answer:' + group.key" />
+          <PublishedAnswer :text="group.answer ?? ''" :goal="group.answerGoal" :memory-key="'answer:' + group.key" />
         </section>
       </template>
     </details>
@@ -586,6 +587,26 @@ small {
   margin-block: 16px;
   overflow-wrap: anywhere;
 }
+.published-answer {
+  padding: clamp(16px, 3vw, 26px);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+
+.published-answer h4 {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 0 0 14px;
+}
+
+.answer-group {
+  color: var(--secondary);
+  font-size: .82rem;
+  font-weight: 500;
+}
+
 .task-question p,
 .published-answer p {
   margin-top: 6px;

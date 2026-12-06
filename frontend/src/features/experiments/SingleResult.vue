@@ -301,7 +301,7 @@ const groups = computed<ComparisonGroup[]>(() => {
       </div>
 
       <PublishedAnswer v-if="conclusion?.answer" :text="conclusion.answer"
-        :memory-key="'answer:' + task.id" :citations="pdfCitations" />
+        :goal="question" :memory-key="'answer:' + task.id" :citations="pdfCitations" />
       <h3 v-if="!conclusion?.answer" class="answer-state">{{ t(task.status === 'blocked' ? 'Run blocked' : conclusion?.verdict ?? 'Run outcomes') }}</h3>
       <p v-if="publication === 'withheld'">{{ t('No final answer was sent.') }}</p>
 

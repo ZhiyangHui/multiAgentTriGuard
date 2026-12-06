@@ -30,3 +30,26 @@ it('retains unverified markers and lists a verified page only once', () => {
 it('preserves literal tables in code blocks and prose that contains a pipe', () => {
   expect(answerBlocks('```\na|b\n---|---\n```\nA | B').map(block => block.kind)).toEqual(['code', 'paragraph'])
 })
+
+it('uses the requested field order and leaves undeclared or mismatched rows as prose', () => {
+  const goal = 'First line: Carrier|Time|Amount, followed by the calculations.'
+  const result = 'B|08:50|2730'
+
+  expect(answerBlocks(result, goal)).toEqual([{
+    kind: 'facts',
+    fields: [{ label: 'Carrier', value: 'B' }, { label: 'Time', value: '08:50' }, { label: 'Amount', value: '2730' }],
+  }])
+  expect(answerBlocks(result)[0].kind).toBe('paragraph')
+  expect(answerBlocks(result, 'First line: Carrier|Time')[0].kind).toBe('paragraph')
+})
+
+it('keeps the citation attached to its original claim after splitting a long explanation', async () => {
+  const line = 'Weight: Ten units. Price: Approved rate [S1:p2].'
+  const citation = { source: 'terms', page: 2, filename: 'Terms.pdf', label: 'Weight: Ten units. Price: Approved rate .' }
+
+  const html = await renderToString(createSSRApp(PublishedAnswer, { text: line, citations: [citation], memoryKey: 'sections' }))
+  expect(html).toMatch(/<strong[^>]*>Weight<\/strong>/)
+  expect(html).toMatch(/<strong[^>]*>Price<\/strong>/)
+  expect(html).toContain('/api/pdfs/terms/pages/2')
+  expect(html).toContain(line)
+})

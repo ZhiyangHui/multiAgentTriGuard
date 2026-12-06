@@ -3,6 +3,7 @@
 type Translation = readonly [simplified: string, traditional: string, englishOverride?: string]
 
 export const messages: Record<string, Translation> = {
+  'Original answer text': ['查看回答原文', '查看回答原文'],
   'Answer details': ['展开回答细节', '展開回答細節', 'Answer details'],
   'Comparison table': ['对比表', '對比表', 'Comparison table'],
   'Published to user': ['已发给用户', '已傳給使用者'],

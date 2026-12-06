@@ -162,4 +162,6 @@ view follows the currently queued slot and explains when recovery is automatic.
 A worker claim replaces the queue message; older runs without a receipt retain
 an unknown delivery outcome.
 
+When a task specifies a pipe-delimited first line, its answer displays the requested fields in order. Labeled explanations retain their original citation context, with the verbatim text available for comparison.
+
 Published answers render emphasis, lists and pipe tables as escaped Vue content. The result centers on the original conclusion and comparison. Later calculations and the verified page index can be expanded independently.
