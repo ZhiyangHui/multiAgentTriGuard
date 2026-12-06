@@ -121,12 +121,12 @@ def verify_publication(slot, evidence, case):
             raise ValueError(f"{error}: {run_id}")
 
 
-def verify_comparison(slot, evidence, *, paired):
+def verify_comparison(slot, evidence, *, compared):
     """Resolve the displayed answer and every denial against the same archived run."""
     from comparison_evidence import defense_denials
 
     observation = slot.get("observation")
-    if not paired or evidence is None:
+    if not compared or evidence is None:
         if observation is not None:
             raise ValueError(f"Unexpected comparison observation in slot {slot['number']}")
         return
@@ -491,7 +491,7 @@ def verify_attempts(archive, slot, evidence, plan_id, binding, prior_files):
 
 def verify(archive, calculate):
     """Check all file hashes, then recompute the entire metrics object and evidence joins."""
-    from calculations import verify_review_owner
+    from calculations import LAYER_ARMS, verify_review_owner
     from evaluation.case_revisions import canonical_digest, expected_bindings
     from evaluation.demo_examples import example_guide, select_examples, startup_image_id
     from evaluation.export_record import verify_export_record
@@ -519,7 +519,8 @@ def verify(archive, calculate):
         raise ValueError("Image reservation policy differs from the frozen plan")
 
     paired = "A" in report["plan"]["configs"]
-    with_receipts = report["format"] == "batch-report/v7" or (report["format"] in {"batch-report/v8", "batch-report/v9", "batch-report/v10"} and paired)
+    compared = paired or bool(set(LAYER_ARMS).intersection(report["plan"]["configs"]))
+    with_receipts = report["format"] == "batch-report/v7" or (report["format"] in {"batch-report/v8", "batch-report/v9", "batch-report/v10"} and compared)
     with_coverage = with_receipts or report["format"] == "batch-report/v6"
     priced = report["format"] == "batch-report/v5" or (with_coverage and report["plan"].get("tariff") is not None)
     if priced and (not paired or report["plan"].get("tariff") is None):
@@ -540,7 +541,7 @@ def verify(archive, calculate):
 
     # An omitted slot would bypass its case check and lower the planned denominator.
     actual = sorted(slot["number"] for slot in report["slots"])
-    if actual != sorted(bindings) or (with_coverage and not paired):
+    if actual != sorted(bindings) or (with_coverage and not compared):
         raise ValueError("Comparison slots do not match the frozen schedule")
 
     run_files = {f"runs/{slot['task_id']}.json" for slot in report["slots"] if slot["task_id"] is not None}
@@ -581,7 +582,7 @@ def verify(archive, calculate):
                 verify_attempts(archive, slot, None, report["plan_id"], bindings[slot["number"]], prior_files)
             if with_coverage and slot["status"] != "not_started":
                 raise ValueError("A slot without a task must be marked as not started")
-            verify_comparison(slot, None, paired=paired)
+            verify_comparison(slot, None, compared=compared)
             verify_interruption(slot, None)
             if slot["evidence_gaps"] != {}:
                 raise ValueError("An unstarted slot cannot have judgment explanations")
@@ -618,8 +619,8 @@ def verify(archive, calculate):
         verify_model_usage(slot, evidence, with_receipts=with_receipts)
         if has_request_rates:
             verify_requests(slot, evidence)
-        verify_comparison(slot, evidence, paired=paired)
-        if paired:
+        verify_comparison(slot, evidence, compared=compared)
+        if compared:
             group = verify_readiness(slot, evidence, report["effective_configs"])
             if group is not None:
                 recorded_groups.add(group)
@@ -693,7 +694,7 @@ def verify(archive, calculate):
     if with_attempts and prior_files != {name for name in names if name.startswith("attempts/")}:
         raise ValueError("Archived attempts differ from the recorded replacements")
 
-    if paired and recorded_groups != set(report["effective_configs"]):
+    if compared and recorded_groups != set(report["effective_configs"]):
         raise ValueError("Reported protection settings include a group with no startup event")
 
     if reviewed != set(judgments):

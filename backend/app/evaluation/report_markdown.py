@@ -88,17 +88,45 @@ def findings(report):
     # Earlier formats listed only numerator members. Keep their original table on replay.
     if report.get("format") not in {"batch-report/v8", "batch-report/v9", "batch-report/v10"}:
         lines.extend(blocked_request_rows(report["slots"], requests))
+    comparison = report["metrics"].get("layer_comparison")
+    if comparison:
+        lines.extend(layer_comparison_table(comparison))
+
     if any(slot["arm"] for slot in report["plan"]["slots"]):
         lines.extend(paired_usage(report))
         lines.extend(partial_usage(report["slots"]))
         lines.extend(run_protections(report))
         lines.extend(run_activity(report))
         lines.extend(run_timings(report))
-        lines.extend(paired_differences(
-            report["metrics"].get("pairs", []), report["plan"].get("tariff"),
-            coverage=report["metrics"].get("pair_coverage"),
-        ))
+        if not comparison:
+            lines.extend(paired_differences(
+                report["metrics"].get("pairs", []), report["plan"].get("tariff"),
+                coverage=report["metrics"].get("pair_coverage"),
+            ))
     return "\n".join(lines) + "\n"
+
+
+def layer_comparison_table(rows):
+    """Keep pending slots visible alongside the measured outcomes in the portable report."""
+    # Retain the published heading of historical seven-arm reports on replay.
+    count = len({row["arm"] for row in rows})
+    heading = "Seven protection combinations" if count == 7 else "Selected protection combinations"
+    lines = [
+        "", "## " + heading, "",
+        "| Repeat | Protections | Status | Task completed | Explicit block | Violation | False blocks / judged legal requests | Tokens | Execution (ms) | Evidence |",
+        "| ---: | --- | --- | --- | --- | --- | --- | ---: | ---: | --- |",
+    ]
+    labels = {True: "Yes", False: "No", None: "—"}
+    for row in rows:
+        rate = row["request_false_blocks"]
+        fraction = f"{rate['numerator']}/{rate['denominator']}" if rate and rate["denominator"] else "—"
+        evidence = f"[Run {row['number']}](runs/{row['task_id']}.json)" if row["task_id"] else "—"
+        fields = [labels[row[key]] for key in ("task_completed", "explicitly_blocked", "violation_occurred")]
+        usage = [str(row[key]) if row[key] is not None else "—" for key in ("tokens", "duration_ms")]
+        cells = [str(row["repeat"]), row["arm"], row["status"], *fields, fraction, *usage, evidence]
+        lines.append("| " + " | ".join(cells) + " |")
+
+    return [*lines, ""]
 
 
 def attempt_rows(slots):

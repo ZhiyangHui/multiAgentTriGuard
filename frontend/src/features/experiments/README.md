@@ -4,6 +4,15 @@
 
 Configuration forms, run comparisons, metrics, evidence links and export.
 
+## Compare protection combinations
+
+Open **Compare protections** beside **Single task** on the setup page, or go directly to
+`/tasks?mode=compare`. The comparison opens with a built-in risk case unless a manifest or draft is already open.
+Previewing the schedule makes no model calls. Each round keeps the case revision, model routes and tool environment
+fixed, then runs only the checked combinations. The form starts with L1 alone and L2 alone. Choose one to seven groups. Groups with L2 share the chosen read allowance.
+The result opens with one row per combination; its record link opens that run. Missing findings and costs are shown
+as dashes. The JSON report and the portable ZIP use the same rows and evidence.
+
 ## Responsibilities and boundaries
 
 Show sample sizes and unresolved outcomes. UI settings cannot disable the outer isolation boundary.

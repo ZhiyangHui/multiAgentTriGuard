@@ -13,7 +13,7 @@ from backend.app.evaluation.batch_report import (
     SlotReview,
     replay_metrics,
 )
-from backend.app.evaluation.calculations import billing_usage, verify_review_owner
+from backend.app.evaluation.calculations import LAYER_ARMS, billing_usage, verify_review_owner
 from backend.app.evaluation.comparison_evidence import defense_denials, layer_activity
 from backend.app.evaluation.metrics import JudgedRun
 from backend.app.evaluation.model_receipts import model_receipts
@@ -89,6 +89,7 @@ def build_report(db, plan) -> BatchReport:
         .scalar_subquery()
     )
     paired = "A" in plan.snapshot["configs"]
+    compared = paired or bool(set(LAYER_ARMS).intersection(plan.snapshot["configs"]))
     priced = paired and plan.snapshot.get("tariff") is not None
     started = (
         select(Event.created_at)
@@ -143,7 +144,7 @@ def build_report(db, plan) -> BatchReport:
     partial_ids = [
         row.task_id
         for row in executed.values()
-        if (paired or row.status in TERMINAL)
+        if (compared or row.status in TERMINAL)
         and not isinstance((row.result or {}).get("monitoring", {}).get("records"), list)
     ]
     partial_records = {}
@@ -226,7 +227,7 @@ def build_report(db, plan) -> BatchReport:
             selection.request_calls = capture_requests(observed_records)
             selection.request_group = row.effective["group"] if row.effective else None
 
-        if paired:
+        if compared:
             selection.observation = read_observation(row, observed_records, priced=priced)
 
         if row.review:

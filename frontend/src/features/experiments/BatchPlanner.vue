@@ -51,8 +51,10 @@ const props = withDefaults(
     model?: string
     agentModels?: AgentModels
     planId?: string
+    comparisonCase?: string
+    comparisonArms?: string[]
   }>(),
-  { profiles: () => [] },
+  { profiles: () => [], comparisonArms: () => [] },
 )
 const router = useRouter()
 const recordLink = useRecordLink()
@@ -82,8 +84,18 @@ function executionLabel(status?: string) {
   return status === 'needs_review' ? t('Needs evidence review') : statusLabel(status)
 }
 
-const repeats = ref(2)
-const budget = ref(32)
+// Before the server returns its frozen estimate, budget four calls per selected run.
+const repeats = ref(props.comparisonCase ? 1 : 2)
+const plannedRuns = computed(() => Number.isInteger(repeats.value) && repeats.value > 0
+  ? props.comparisonArms.length * repeats.value
+  : 0)
+const manualBudget = ref<number>()
+const budget = computed({
+  get: () => manualBudget.value ?? (props.comparisonCase ? plannedRuns.value * 4 : 32),
+  // Keep an explicit spending cap when the operator changes combinations or repetitions.
+  set: (value: number) => { manualBudget.value = value },
+})
+
 // B uses the setup card. A can vary only the layers, keeping model and read policy shared.
 const compareLayers = ref(false)
 const baseline = ref(['L2', 'L3'])
@@ -103,7 +115,9 @@ let requestVersion = 0
 const input = computed(() => ({
   manifest: props.manifest,
   profiles: props.profiles,
-  layers: props.layers,
+  ...(props.comparisonCase
+    ? { comparison_case: props.comparisonCase, layer_combinations: props.comparisonArms }
+    : { layers: props.layers }),
   ...(paired.value ? { baseline_layers: [...baseline.value].sort() } : {}),
   model: props.model,
   agent_models: props.agentModels,
@@ -114,6 +128,7 @@ const input = computed(() => ({
 const canPreview = computed(
   () =>
     props.profiles.length &&
+    (!props.comparisonCase || props.comparisonArms.length > 0) &&
     !(paired.value && sameLayers.value) &&
     Number.isInteger(repeats.value) &&
     repeats.value >= 1 &&
@@ -121,6 +136,12 @@ const canPreview = computed(
     Number.isSafeInteger(budget.value) &&
     budget.value >= 0,
 )
+
+// A pair such as L1 + L2 can be the only selected group that enforces the file-read limit.
+const previewReadLimit = computed(() => {
+  const configs = Object.values(previewResponse.value?.plan.configs ?? {})
+  return configs.find(config => 'L2' in config.layers)?.read_limit
+})
 
 // Count distinct versioned cases and policies in the server's saved expansion.
 const caseCount = computed(
@@ -236,10 +257,10 @@ function refreshPreview() {
 <template>
   <section
     class="batch-plan"
-    :class="{ saved: planId }"
+    :class="{ saved: planId, 'comparison-preview': comparisonCase && !planId }"
   >
     <p
-      v-if="!planId"
+      v-if="!planId && !comparisonCase"
       class="muted"
     >
       {{ t('Preview the schedule before starting the batch.') }}
@@ -249,9 +270,9 @@ function refreshPreview() {
       v-if="!planId"
       @submit.prevent="submitPlan"
     >
-      <fieldset :disabled="busy">
+      <fieldset :disabled="busy" :class="{ 'comparison-settings': comparisonCase }">
         <legend>{{ t('Batch settings') }}</legend>
-        <label>
+        <label v-if="!comparisonCase">
           <input
             v-model="compareLayers"
             type="checkbox"
@@ -316,7 +337,11 @@ function refreshPreview() {
         class="primary-action"
         :disabled="!canPreview || busy"
       >
-        {{ t(previewResponse ? 'Start batch' : 'Preview batch') }}
+        {{ comparisonCase
+          ? (previewResponse
+            ? t(previewResponse.plan.slots.length === 1 ? 'Start one run' : 'Start {0} runs', previewResponse.plan.slots.length)
+            : t('Preview selected combinations'))
+          : t(previewResponse ? 'Start batch' : 'Preview batch') }}
       </button>
       <button
         v-if="previewResponse"
@@ -344,6 +369,12 @@ function refreshPreview() {
         <p>{{ t('Shared model') }} · {{ Object.values(previewResponse.plan.configs)[0]?.model }}</p>
         <p v-for="(name, role) in Object.values(previewResponse.plan.configs)[0]?.agent_models" :key="role">
           {{ t(agentRoleLabels[role]) }} · {{ name }}
+        </p>
+        <ul v-if="comparisonCase" class="layer-options" :aria-label="t('Protection combination')">
+          <li v-for="(_, arm) in previewResponse.plan.configs" :key="arm">{{ String(arm).split('+').join(' + ') }}</li>
+        </ul>
+        <p v-if="comparisonCase && previewReadLimit != null" class="muted">
+          {{ t('Read limit when L2 is on: {0} per run.', previewReadLimit) }}
         </p>
         <p v-if="previewResponse.plan.tariff" class="muted">
           {{ t('Model pricing') }} · {{ previewResponse.plan.tariff.version }} ({{ previewResponse.plan.tariff.currency }})
@@ -511,7 +542,7 @@ function refreshPreview() {
                 <td>{{ slot.number }}</td>
                 <td>{{ slot.case_id }} · v{{ slot.case_version }}</td>
                 <td>
-                  <strong v-if="slot.arm">{{ slot.arm }} ·</strong>
+                  <strong v-if="slot.arm === 'A' || slot.arm === 'B'">{{ slot.arm }} ·</strong>
                   {{
                     Object.keys(previewResponse.plan.configs[slot.arm || slot.profile].layers).join(
                       ' + ',
@@ -572,6 +603,22 @@ function refreshPreview() {
   overflow-wrap: anywhere;
 }
 
+.layer-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.layer-options li {
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: var(--surface-soft, #f4f5f7);
+  font-size: 0.85rem;
+}
+
 .batch-plan fieldset {
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -584,6 +631,46 @@ function refreshPreview() {
 .batch-plan input[type='number'] {
   width: 6em;
   padding: 4px;
+}
+
+/* Keep the two comparison limits together without changing the general batch form. */
+.batch-plan .comparison-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 10px 20px;
+  min-width: 0;
+  max-width: 40rem;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+}
+
+.comparison-settings > legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.comparison-settings > label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding-block: 4px;
+  font-size: 0.875rem;
+}
+
+.comparison-settings input[type='number'] {
+  width: 4.5em;
+  min-height: 34px;
+  padding-inline: 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--ink);
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
 }
 
 .batch-plan table {
@@ -654,6 +741,21 @@ progress::-webkit-progress-value {
   border: 1px solid var(--line);
   border-radius: 14px;
 }
+/* The setup preview lives inside a card already. Use space and row shading for its schedule. */
+.comparison-preview .schedule {
+  padding: 8px 0 0;
+  border: 0;
+}
+
+.comparison-preview .schedule :is(th, td) {
+  padding-inline: 8px;
+  border: 0;
+}
+
+.comparison-preview .schedule tbody tr:nth-child(odd) {
+  background: #f6f6f8;
+}
+
 .schedule summary {
   font-weight: 550;
   cursor: pointer;

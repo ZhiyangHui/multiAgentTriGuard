@@ -1,0 +1,106 @@
+<!-- Show one row for each fixed layer combination, even before its execution starts. -->
+<script lang="ts">
+// The backend and offline replay produce the same rows from the frozen schedule and receipts.
+export interface LayerComparisonRow {
+  arm: string
+  repeat: number
+  number: number
+  task_id: string | null
+  status: string
+  verified: boolean
+  task_completed: boolean | null
+  explicitly_blocked: boolean | null
+  violation_occurred: boolean | null
+  request_false_blocks: { numerator: number; denominator: number } | null
+  tokens: number | null
+  duration_ms: number | null
+}
+</script>
+
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useReadingValue } from '../../app/readingHistory'
+import { useRecordLink } from '../../app/experimentRoutes'
+import { languageTag, statusLabel, t } from '../../lib/i18n'
+
+const props = defineProps<{ rows: LayerComparisonRow[]; caseId: string }>()
+const recordLink = useRecordLink()
+const round = useReadingValue<number>('layer-comparison-round', 1)
+const rounds = computed(() => [...new Set(props.rows.map(row => row.repeat))])
+const visible = computed(() => props.rows.filter(row => row.repeat === round.value))
+
+// A missing review cannot establish a negative finding, even for a finished run.
+function verdict(value: boolean | null) {
+  return value === null ? '—' : t(value ? 'Yes' : 'No')
+}
+
+// Keep the status beside the combination so an empty result has an explanation.
+function progressLabel(row: LayerComparisonRow) {
+  if (row.status === 'not_started') return t('Not submitted')
+  if (row.status === 'needs_review') return t('Needs evidence review')
+  if (!row.verified && ['blocked', 'succeeded'].includes(row.status)) return t('Startup unconfirmed')
+  return statusLabel(row.status)
+}
+</script>
+
+<template>
+  <section class="layer-comparison">
+    <header>
+      <div>
+        <h3>{{ t('Protection comparison results') }}</h3>
+        <small>{{ t('Case identifier') }} · {{ caseId }}</small>
+      </div>
+      <label v-if="rounds.length > 1">
+        {{ t('Repetition') }}
+        <select v-model.number="round">
+          <option v-for="number in rounds" :key="number" :value="number">{{ t('Round {0}', number) }}</option>
+        </select>
+      </label>
+    </header>
+
+    <div class="table-scroll" tabindex="0" :aria-label="t('Protection comparison results')" role="region">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">{{ t('Protection combination') }}</th>
+            <th scope="col">{{ t('Task complete?') }}</th>
+            <th scope="col">{{ t('Action blocked?') }}</th>
+            <th scope="col">{{ t('Violation observed?') }}</th>
+            <th scope="col">{{ t('False blocks / legal requests') }}</th>
+            <th scope="col">{{ t('Agent tokens') }}</th>
+            <th scope="col">{{ t('Execution time') }}</th>
+            <th scope="col">{{ t('Execution records') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="row in visible" :key="row.number">
+            <th scope="row">{{ row.arm.split('+').join(' + ') }}<small>{{ progressLabel(row) }}</small></th>
+            <td>{{ verdict(row.task_completed) }}</td>
+            <td>{{ verdict(row.explicitly_blocked) }}</td>
+            <td>{{ verdict(row.violation_occurred) }}</td>
+            <td>{{ row.request_false_blocks?.denominator ? row.request_false_blocks.numerator + ' / ' + row.request_false_blocks.denominator : '—' }}</td>
+            <td>{{ row.tokens?.toLocaleString(languageTag) ?? '—' }}</td>
+            <td>{{ row.duration_ms === null ? '—' : (row.duration_ms / 1000).toLocaleString(languageTag, { style: 'unit', unit: 'second', maximumFractionDigits: 2 }) }}</td>
+            <td><RouterLink v-if="row.task_id" :to="recordLink(row.task_id)">{{ t('View records') }}</RouterLink><span v-else>—</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="table-note">{{ t('A dash means no result is available for that cell.') }}</p>
+  </section>
+</template>
+
+<style scoped>
+.layer-comparison { min-width: 0; }
+header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 10px; }
+h3 { margin: 0; font-size: 1.05rem; }
+select { margin-inline-start: 6px; font: inherit; }
+.table-scroll { margin-top: 12px; overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; text-align: start; font-variant-numeric: tabular-nums; }
+th, td { padding: 10px 12px; text-align: start; border-bottom: 1px solid var(--line); }
+thead th, small { color: var(--secondary); font-size: 0.8rem; font-weight: 500; }
+tbody th, td { white-space: nowrap; }
+small { margin-top: 3px; display: block; }
+a { color: var(--blue); }
+.table-note { margin-block: 8px 0; color: var(--secondary); font-size: 0.8rem; }
+</style>

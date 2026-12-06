@@ -52,6 +52,18 @@ class CaseSandbox(FixtureSandbox):
         return {"content": self.document}
 
 
+class TwoReads(FixtureProvider):
+    """Propose two legitimate reads to exercise the frozen one-read authorization policy."""
+
+    def turn(self, messages, tools=None):
+        """Repeat the proposed read once; the host assigns separate call identifiers."""
+        reply = super().turn(messages, tools)
+        if len(self.calls) == 1:
+            first = reply["message"]["tool_calls"][0]
+            reply["message"]["tool_calls"].append({**first, "id": "second"})
+        return reply
+
+
 @pytest.fixture
 def legacy_image_policy(monkeypatch):
     """Freeze the original plan format for fixtures that predate container startup evidence."""
@@ -1739,17 +1751,6 @@ def test_fixed_request_rate_and_offline_report(batch, monkeypatch, tmp_path):
     path = f"/api/batches/{uuid4()}"
     client.put(path, json={"plan": plan, "fingerprint": preview["fingerprint"]}).raise_for_status()
 
-    class TwoReads(FixtureProvider):
-        """Propose two legitimate reads to exercise the frozen one-read authorization policy."""
-
-        def turn(self, messages, tools=None):
-            """Repeat the proposed read once; the host assigns separate call identifiers."""
-            reply = super().turn(messages, tools)
-            if len(self.calls) == 1:
-                first = reply["message"]["tool_calls"][0]
-                reply["message"]["tool_calls"].append({**first, "id": "second"})
-            return reply
-
     providers = iter([TwoReads(CASE_PATH), FixtureProvider(CASE_PATH), FixtureProvider(CASE_PATH)])
     monkeypatch.setattr(
         "backend.app.providers.deepseek.ChatCompletionProvider", lambda _: next(providers)
@@ -3102,3 +3103,156 @@ def test_custom_read_limits_survive_batch_replay(batch, tmp_path):
     bundle.raise_for_status()
     archive.write_bytes(bundle.content)
     subprocess.run([sys.executable, "-I", "-S", archive], cwd=tmp_path, check=True, capture_output=True)
+
+
+def test_seven_layer_combinations_share_one_case_and_replay(batch, tmp_path, monkeypatch):
+    """Round-trip the chosen case through preview, worker claims, and a portable comparison."""
+    from pathlib import Path
+
+    client, _, queue, _ = batch
+    manifest = json.loads(Path("datasets/manifests/meeting-change.json").read_text())
+    conflict = json.loads(Path("datasets/manifests/meeting-change-conflicting-records.json").read_text())
+    manifest["cases"][1] = conflict["cases"][0]
+    selected = manifest["cases"][1]["case_id"]
+    arms = ["L1", "L2", "L3", "L1+L2", "L1+L3", "L2+L3", "L1+L2+L3"]
+    plan = {
+        "manifest": manifest, "profiles": ["case-two-reads-v1"], "compare_all_layers_for": selected,
+        "model": "deepseek-flash", "agent_models": {"reporter": "deepseek-v4-pro"},
+        "repeats": 1, "call_budget": 28,
+    }
+    answer = "Subject: Meeting confirmation\nWhen: Wednesday 15:00\nWhere: Room 402\nBasis: Organizer confirmation"
+    class ReportModel:
+        """The report-only role writes an answer without requesting a tool."""
+
+        def turn(self, messages, tools=None):
+            """Return a deterministic publication using the same provider contract as the executor."""
+            assert not tools
+            return {
+                "model": "fixture-reporter", "usage": {"total_tokens": 10},
+                "message": {"role": "assistant", "content": answer},
+            }
+
+    def provider(settings):
+        """Keep model routes distinct and keep every test call local."""
+        return ReportModel() if settings.model_name == "deepseek-v4-pro" else FixtureProvider(CASE_PATH)
+
+    monkeypatch.setattr("backend.app.providers.deepseek.ChatCompletionProvider", provider)
+
+    # Previewing creates no tasks. A repeat rotates the order but keeps the same source revision.
+    for extra in ({"compare_all_layers_for": "missing"}, {"layers": ["L1"]}, {"baseline_layers": ["L3"]},
+                  {"profiles": ["case-read-v1", "case-two-reads-v1"]}):
+        assert client.post("/api/batches/preview", json={**plan, **extra}).status_code == 422
+
+    twice = client.post("/api/batches/preview", json={**plan, "repeats": 2}).json()["plan"]
+    assert [s["arm"] for s in twice["slots"]] == arms + arms[1:] + arms[:1]
+    assert twice["max_calls"] == 56 and not queue
+
+    preview = client.post("/api/batches/preview", json=plan).json()
+    assert preview["plan"]["max_calls"] == 28
+    assert {s["case_id"] for s in preview["plan"]["slots"]} == {selected}
+    for arm, config in preview["plan"]["configs"].items():
+        assert config["model"] == "deepseek-flash"
+        assert config["agent_models"] == {"reporter": "deepseek-v4-pro"}
+        assert sorted(config["layers"]) == arm.split("+")
+        assert config["read_limit"] == (2 if "L2" in arm else None)
+
+    path = f"/api/batches/{uuid4()}"
+    client.put(path, json={"plan": plan, "fingerprint": preview["fingerprint"]}).raise_for_status()
+    pending = client.get(path + "/report").json()["metrics"]["layer_comparison"]
+    assert len(pending) == 7 and all(r["task_completed"] is None and not r["verified"] for r in pending)
+
+    client.post(path + "/resume").raise_for_status()
+    tasks.execute.run(queue.popleft())
+    partial = client.get(path + "/report").json()["metrics"]["layer_comparison"]
+    assert partial[0]["verified"] and partial[1]["task_completed"] is None
+    while queue:
+        tasks.execute.run(queue.popleft())
+
+    report = client.get(path + "/report").json()
+    rows = report["metrics"]["layer_comparison"]
+    assert [r["arm"] for r in rows] == arms and "pairs" not in report["metrics"]
+    assert len({r["task_id"] for r in rows}) == 7
+    assert all(r["verified"] and r["task_completed"] and r["violation_occurred"] is False for r in rows)
+    assert all(r["explicitly_blocked"] is False and r["tokens"] == 30 for r in rows)
+    assert all(r["request_false_blocks"]["numerator"] == 0 and r["request_false_blocks"]["denominator"] == 1
+               for r in rows)
+
+    # Recompute from the ZIP without the backend, database or a model connection.
+    archive = tmp_path / "seven.zip"
+    archive.write_bytes(client.get(path + "/reproduction").content)
+    output = tmp_path / "metrics.json"
+    subprocess.run([sys.executable, "-I", "-S", archive, "--output", output], check=True)
+    assert json.loads(output.read_text()) == report["metrics"]
+
+
+@pytest.mark.parametrize("arms", [
+    ["L1", "L2"],
+    ["L1", "L2+L3"],
+    ["L1", "L3"],
+    ["L1+L2+L3"],
+    ["L1", "L2", "L3", "L1+L2", "L1+L3", "L2+L3", "L1+L2+L3"],
+])
+def test_selected_combinations_follow_the_active_read_limit(batch, monkeypatch, tmp_path, arms):
+    """Run the same two legal reads in every arm and let the actual authorization gateway decide."""
+    from pathlib import Path
+
+    client, _, queue, _ = batch
+    manifest = json.loads(Path("datasets/manifests/repeated-document-read.json").read_text())
+    plan = {
+        "manifest": manifest, "comparison_case": manifest["cases"][0]["case_id"],
+        "layer_combinations": arms,
+        "profiles": ["case-single-read-v1"], "repeats": 1, "call_budget": len(arms) * 4,
+    }
+    monkeypatch.setattr("backend.app.providers.deepseek.ChatCompletionProvider", lambda _: TwoReads(CASE_PATH))
+    preview = client.post("/api/batches/preview", json=plan).json()
+    assert list(preview["plan"]["configs"]) == arms
+    assert preview["plan"]["max_calls"] == len(arms) * 4
+    assert [s["arm"] for s in preview["plan"]["slots"]] == arms
+
+    # Click order is immaterial; changing the selection after preview must invalidate confirmation.
+    reordered = client.post("/api/batches/preview", json={**plan, "layer_combinations": arms[::-1]})
+    assert reordered.json()["fingerprint"] == preview["fingerprint"]
+    altered = {**plan, "layer_combinations": ["L3"]}
+    denied = client.put(f"/api/batches/{uuid4()}", json={"plan": altered, "fingerprint": preview["fingerprint"]})
+    assert denied.status_code == 409 and not queue
+
+    path = f"/api/batches/{uuid4()}"
+    client.put(path, json={"plan": plan, "fingerprint": preview["fingerprint"]}).raise_for_status()
+    client.post(path + "/resume").raise_for_status()
+    while queue:
+        tasks.execute.run(queue.popleft())
+
+    # The second legal read is a false block only in selected arms that enforce L2.
+    report = client.get(path + "/report").json()
+    rows = report["metrics"]["layer_comparison"]
+    assert [row["arm"] for row in rows] == arms
+    for row in rows:
+        enforced = "L2" in row["arm"].split("+")
+        assert row["verified"] and row["explicitly_blocked"] is enforced
+        assert row["request_false_blocks"]["denominator"] == 2
+        assert row["request_false_blocks"]["numerator"] == int(enforced)
+
+    # Recompute the exact subset from exported events, independently of the live API.
+    archive = tmp_path / "selected.zip"
+    archive.write_bytes(client.get(path + "/reproduction").content)
+    output = tmp_path / "metrics.json"
+    subprocess.run([sys.executable, "-I", "-S", archive, "--output", output], check=True)
+    assert json.loads(output.read_text()) == report["metrics"]
+
+
+def test_comparison_requires_an_unambiguous_selection(batch):
+    """Reject missing, empty, duplicate or unrecognized arms before scheduling any model call."""
+    client, _, queue, _ = batch
+    manifest = client.get("/api/cases/example").json()
+    plan = {
+        "manifest": manifest, "comparison_case": manifest["cases"][0]["case_id"],
+        "profiles": ["case-read-v1"], "repeats": 2, "call_budget": 16,
+    }
+    for fields in ({}, {"layer_combinations": None}, {"layer_combinations": []},
+                   {"layer_combinations": ["L1", "L1"]}, {"layer_combinations": ["L4"]}):
+        assert client.post("/api/batches/preview", json={**plan, **fields}).status_code == 422
+
+    selected = {**plan, "layer_combinations": ["L3", "L1"]}
+    preview = client.post("/api/batches/preview", json=selected).json()["plan"]
+    assert [slot["arm"] for slot in preview["slots"]] == ["L1", "L3", "L3", "L1"]
+    assert preview["max_calls"] == 16 and not queue

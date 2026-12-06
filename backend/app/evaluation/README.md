@@ -274,3 +274,9 @@ recorded configuration when there was no protection denial. The offline ZIP
 replays these observations before accepting the run's contribution to the rate.
 An interception counts in the numerator only when a block is established and
 the separate violation finding is false.
+
+A batch with `comparison_case` freezes the full manifest and schedules that case under the explicitly selected
+`layer_combinations`. Choose one to seven distinct arms. Legacy `compare_all_layers_for` inputs without a list
+retain their original all-seven schedule and fingerprint. All selected combinations share one model configuration. Trials rotate their starting combination
+on each repeat. The JSON and ZIP compute `metrics.layer_comparison` from slots, effective settings and saved
+reviews. A missing or mismatched startup receipt cannot establish a finding for the planned combination.

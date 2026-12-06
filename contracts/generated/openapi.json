@@ -3157,6 +3157,43 @@
             ],
             "title": "Baseline Layers"
           },
+          "comparison_case": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.-]{1,80}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comparison Case"
+          },
+          "layer_combinations": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "L1",
+                    "L2",
+                    "L3",
+                    "L1+L2",
+                    "L1+L3",
+                    "L2+L3",
+                    "L1+L2+L3"
+                  ]
+                },
+                "type": "array",
+                "maxItems": 7,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layer Combinations"
+          },
           "repeats": {
             "type": "integer",
             "maximum": 20.0,
@@ -4072,6 +4109,18 @@
                 "enum": [
                   "A",
                   "B"
+                ]
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "L1",
+                  "L2",
+                  "L3",
+                  "L1+L2",
+                  "L1+L3",
+                  "L2+L3",
+                  "L1+L2+L3"
                 ]
               },
               {

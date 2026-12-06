@@ -8,6 +8,7 @@ import RunFindings from './RunFindings.vue'
 import { interruptionOf } from './runInterruption'
 import { useRoute, useRouter } from 'vue-router'
 import { batchViews, useRecordLink, type BatchSection } from '../../app/experimentRoutes'
+import LayerComparison, { type LayerComparisonRow } from './LayerComparison.vue'
 import type { PairArchive, FrozenTariff, PairCoverage, PairMeasurements, PairedSlot } from './PairedResults.vue'
 import MetricBreakdown from './MetricBreakdown.vue'
 import type { RateMember } from './metricBreakdown'
@@ -85,6 +86,7 @@ interface Report {
   runs: JudgedRun[]
   metrics: {
     request_false_blocks?: Record<string, RequestRate>
+    layer_comparison?: LayerComparisonRow[]
     pairs?: PairMeasurements[]
     pair_coverage?: PairCoverage
     run_members?: Record<string, Record<keyof typeof measures, RateMember[]>>
@@ -506,10 +508,16 @@ onBeforeUnmount(() => {
       :model="model"
       :extra-records="extraRecords"
       :groups="outcomes"
+      :hide-group-summary="!!report.metrics.layer_comparison"
       :batch-image="report.image_pin ?? (report.format === 'batch-report/v10' ? 'pending' : 'legacy')"
     >
       <template #overview>
-        <dl v-if="report.runs.length" class="outcome-totals">
+        <LayerComparison
+          v-if="report.metrics.layer_comparison"
+          :rows="report.metrics.layer_comparison"
+          :case-id="report.plan.slots[0].case_id"
+        />
+        <dl v-else-if="report.runs.length" class="outcome-totals">
           <div v-for="item in outcomeTotals" :key="item.tone" :data-tone="item.tone">
             <dt>{{ t(item.label) }}</dt>
             <dd>{{ item.count }}</dd>

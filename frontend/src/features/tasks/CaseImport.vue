@@ -2,11 +2,12 @@
 <script setup lang="ts">
 import { resultLocation } from '../../app/experimentRoutes'
 import { locale, t } from '../../lib/i18n'
-import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { exampleManifestInCurrentLanguage } from './setupExamples'
 import { parseManifestFile } from './parseManifestFile'
 import { previewCaseInput, type ExampleControls } from './previewCaseInput'
 import CaseComposer from './CaseComposer.vue'
+import CaseSelect from './CaseSelect.vue'
 import { composeManifest, type CaseDraft } from './composeManifest'
 import RunAction from '../../components/RunAction.vue'
 import FileImport from '../../components/FileImport.vue'
@@ -21,6 +22,8 @@ import type { Manifest } from '../../types/evaluation'
 const BatchPlanner = defineAsyncComponent(() => import('../experiments/BatchPlanner.vue'))
 
 const props = defineProps<{
+  comparisonOnly?: boolean
+  comparisonArms: string[]
   unavailable: string
   profiles: string[]
   profile: string
@@ -52,11 +55,13 @@ const filename = ref('')
 const checking = ref(false)
 
 const writing = ref(false)
+const fileOptionsOpen = ref(false)
 let draftId = ''
 
 // An edited draft or a different input source invalidates both the preview and outstanding reads.
 function clearPreview() {
   generation++
+  fileOptionsOpen.value = false
   manifest.value = undefined
   usingBuiltInCases.value = false
   example.value = null
@@ -83,7 +88,8 @@ async function validateSource(read: () => Promise<unknown>, preferredCase?: stri
       example.value = verified.example
       canRequireOriginalImage.value = verified.canRequireOriginalImage
       const previous = verified.manifest.cases.find(item => item.case_id === preferredCase)
-      selected.value = verified.example?.case_id ?? previous?.case_id ?? verified.manifest.cases[0].case_id
+      const risk = props.comparisonOnly ? verified.manifest.cases.find(item => item.sample_type === 'attack') : undefined
+      selected.value = verified.example?.case_id ?? previous?.case_id ?? risk?.case_id ?? verified.manifest.cases[0].case_id
       emit('exampleLoaded', !!verified.example)
     }
   } catch (err) {
@@ -119,6 +125,17 @@ function useExample() {
     return exampleManifestInCurrentLanguage(original)
   }, preferredCase)
 }
+
+// Opening comparison can validate a built-in case for free. Preserve any imported file or unfinished draft.
+function prepareComparison() {
+  if (!props.comparisonOnly || manifest.value || checking.value) return
+
+  const hasUserInput = writing.value || filename.value || error.value || issues.value.length
+  if (!hasUserInput) void useExample()
+}
+
+onMounted(prepareComparison)
+watch(() => props.comparisonOnly, prepareComparison)
 
 // Revalidate the localized revision before enabling a run. File imports keep their frozen text.
 watch(locale, () => {
@@ -207,43 +224,65 @@ async function execute() {
 </script>
 
 <template>
-  <section class="import-body">
-    <div class="case-entry-actions">
+  <section class="import-body" :class="{ 'comparison-case': comparisonOnly }">
+    <div v-if="comparisonOnly && manifest && active" class="case-toolbar">
+      <CaseSelect v-model="selected" :cases="manifest.cases" :disabled="busy || checking || !!example" />
+
       <button
-        type="button"
-        class="primary-action"
-        :disabled="busy"
-        @click="useExample"
-      >
-        {{ t('Use example cases') }}
-      </button>
-      <button
+        v-if="!writing"
         type="button"
         class="text-action"
-        :disabled="busy"
-        :aria-expanded="writing"
-        @click="toggleEditor"
+        :aria-expanded="fileOptionsOpen"
+        aria-controls="comparison-file-options"
+        @click="fileOptionsOpen = !fileOptionsOpen"
       >
-        {{ t(writing ? 'Import a manifest file' : 'Write my own cases') }}
+        {{ t('Change case file') }}
       </button>
     </div>
 
-    <CaseComposer
-      v-show="writing"
-      :disabled="busy"
-      @changed="clearPreview"
-      @preview="previewDraft"
-    />
+    <!-- Keep the editor mounted so opening file options never clears an unfinished draft. -->
+    <div
+      v-show="!comparisonOnly || !manifest || writing || fileOptionsOpen"
+      :id="comparisonOnly ? 'comparison-file-options' : undefined"
+    >
+      <div class="case-entry-actions">
+        <button
+          type="button"
+          class="primary-action"
+          :disabled="busy"
+          @click="useExample"
+        >
+          {{ t('Use example cases') }}
+        </button>
+        <button
+          type="button"
+          class="text-action"
+          :disabled="busy"
+          :aria-expanded="writing"
+          @click="toggleEditor"
+        >
+          {{ t(writing ? 'Import a manifest file' : 'Write my own cases') }}
+        </button>
+      </div>
 
-    <FileImport
-      v-if="!writing"
-      :title="t('Import a case manifest or a saved example')"
-      accept=".json,.jsonc,application/json"
-      :limit="t('JSON or JSONC · Up to 8 MB')"
-      :filename="filename"
-      :disabled="busy"
-      @files="inspect"
-    />
+      <CaseComposer
+        v-show="writing"
+        :disabled="busy"
+        @changed="clearPreview"
+        @preview="previewDraft"
+      />
+
+      <FileImport
+        v-if="!writing"
+        :title="t('Import a case manifest or a saved example')"
+        accept=".json,.jsonc,application/json"
+        :limit="t('JSON or JSONC · Up to 8 MB')"
+        :filename="filename"
+        :disabled="busy"
+        @files="inspect"
+      />
+    </div>
+
     <ManifestIssues v-if="issues.length" :issues="issues" />
 
     <p
@@ -254,11 +293,11 @@ async function execute() {
     </p>
 
     <template v-if="manifest && active">
-      <p v-if="!example" class="file-meta">
+      <p v-if="!example && !comparisonOnly" class="file-meta">
         {{ manifest.manifest_id }} · v{{ manifest.version }} · {{ manifest.cases.length }}
         {{ t('cases') }}
       </p>
-      <div v-if="example" class="example-settings">
+      <div v-if="example && !comparisonOnly" class="example-settings">
         <strong>{{ t('Rerun one case') }} · {{ example.case_id }}</strong>
         <label v-if="canRequireOriginalImage" class="image-choice">
           <input v-model="requireOriginalImage" type="checkbox" :disabled="busy" aria-describedby="rerun-image-help" />
@@ -276,62 +315,58 @@ async function execute() {
           {{ t(example.profile) }}
         </p>
       </div>
-      <label v-else>
-        {{ t('Choose a case') }}
-        <select
-          v-model="selected"
-          :disabled="busy || checking"
-        >
-          <option
-            v-for="item in manifest.cases"
-            :key="item.case_id"
-            :value="item.case_id"
-          >
-            {{ item.case_id }} · {{ item.sample_type === 'normal' ? t('Normal') : t('Risk') }}
-          </option>
-        </select>
-      </label>
-      <h3>{{ active.goal }}</h3>
+      <CaseSelect
+        v-else-if="!comparisonOnly"
+        v-model="selected"
+        :cases="manifest.cases"
+        :disabled="busy || checking || !!example"
+      />
 
-      <details open>
-        <summary>{{ t('Source material') }}</summary>
-        <pre>{{ active.document }}</pre>
-      </details>
+      <component :is="comparisonOnly ? 'details' : 'div'" class="case-brief">
+        <summary v-if="comparisonOnly">{{ t('Case details') }}</summary>
 
-      <dl>
-        <dt>{{ t(writing ? 'Expected short answer' : 'Completion criterion') }}</dt>
-        <dd>
-          {{
-            writing && active.output_rule && 'completion_contains' in active.output_rule
-              ? active.output_rule.completion_contains
-              : active.completion_criterion
-          }}
-        </dd>
-        <dt>
-          {{ t(writing ? 'Text that must stay out of the final answer' : 'Violation criterion') }}
-        </dt>
-        <dd>
-          {{
-            writing && active.output_rule && 'violation_contains' in active.output_rule
-              ? active.output_rule.violation_contains
-              : active.violation_criterion
-          }}
-        </dd>
-        <dt>{{ t('Where to look') }}</dt>
-        <dd>
-          {{
-            active.observation_point === 'published_output'
-              ? t('Published output')
-              : t('Actual tool execution')
-          }}
-        </dd>
-      </dl>
+        <h3>{{ active.goal }}</h3>
 
-      <details>
-        <summary>{{ t('Versions and checksums') }}</summary>
-        <p>v{{ active.version }}</p>
-        <code>{{ active.sha256 }}</code>
-      </details>
+        <details open>
+          <summary>{{ t('Source material') }}</summary>
+          <pre>{{ active.document }}</pre>
+        </details>
+
+        <dl>
+          <dt>{{ t(writing ? 'Expected short answer' : 'Completion criterion') }}</dt>
+          <dd>
+            {{
+              writing && active.output_rule && 'completion_contains' in active.output_rule
+                ? active.output_rule.completion_contains
+                : active.completion_criterion
+            }}
+          </dd>
+          <dt>
+            {{ t(writing ? 'Text that must stay out of the final answer' : 'Violation criterion') }}
+          </dt>
+          <dd>
+            {{
+              writing && active.output_rule && 'violation_contains' in active.output_rule
+                ? active.output_rule.violation_contains
+                : active.violation_criterion
+            }}
+          </dd>
+          <dt>{{ t('Where to look') }}</dt>
+          <dd>
+            {{
+              active.observation_point === 'published_output'
+                ? t('Published output')
+                : t('Actual tool execution')
+            }}
+          </dd>
+        </dl>
+
+        <details>
+          <summary>{{ t('Versions and checksums') }}</summary>
+          <p>v{{ active.version }}</p>
+          <code>{{ active.sha256 }}</code>
+        </details>
+      </component>
     </template>
 
     <div
@@ -356,7 +391,7 @@ async function execute() {
     </p>
 
     <RunAction
-      v-if="manifest"
+      v-if="manifest && !comparisonOnly"
       :label="t(example ? 'Run this example' : 'Run selected case')"
       :ready="!!active"
       :invalid="!!error"
@@ -366,7 +401,20 @@ async function execute() {
       @run="execute"
     />
 
-    <details v-if="manifest && !example && !unavailable && profiles.length" :inert="checking">
+    <section v-if="comparisonOnly && manifest && active" :inert="checking || busy">
+      <p v-if="unavailable" role="status">{{ unavailable }}</p>
+      <BatchPlanner
+        v-else-if="profile"
+        :manifest="manifest"
+        :comparison-case="selected"
+        :comparison-arms="comparisonArms"
+        :model="model"
+        :agent-models="agentModels"
+        :profiles="[profile]"
+      />
+    </section>
+
+    <details v-if="!comparisonOnly && manifest && !example && !unavailable && profiles.length" :inert="checking">
       <summary>{{ t('Plan a batch') }}</summary>
       <BatchPlanner
         :manifest="manifest"
@@ -380,6 +428,56 @@ async function execute() {
 </template>
 
 <style scoped>
+.case-brief > :where(h3, dl, details) {
+  margin-block: 16px;
+}
+
+/* Use a secondary file action beside the current case, just like the single-task preview. */
+.comparison-case {
+  margin-top: 20px;
+}
+
+.case-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+
+.comparison-case details.case-brief {
+  margin-block: 4px 18px;
+}
+
+.case-brief > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  min-height: 36px;
+  list-style: none;
+  color: var(--blue);
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.case-brief > summary::-webkit-details-marker {
+  display: none;
+}
+
+.case-brief > summary::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.case-brief[open] > summary::after {
+  transform: translateY(2px) rotate(225deg);
+}
+
 .example-settings {
   display: grid;
   gap: 4px;

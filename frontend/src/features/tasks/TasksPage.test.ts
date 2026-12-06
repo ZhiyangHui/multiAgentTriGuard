@@ -3,6 +3,7 @@ import { createSSRApp } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { describe, expect, it, vi } from 'vitest'
 import TasksPage from './TasksPage.vue'
+import { t } from '../../lib/i18n'
 
 vi.mock('element-plus/es/components/alert/style/css', () => ({}))
 vi.mock('element-plus/es/components/button/style/css', () => ({}))
@@ -26,5 +27,40 @@ describe('protection settings while connecting', () => {
     expect(readInput).toContain('min="1"')
     expect(readInput).toContain('max="4"')
     expect(readInput).toContain('value="4"')
+  })
+})
+
+// The comparison needs an entry even when no file is loaded and the backend is unavailable.
+describe('comparison navigation', () => {
+  it('offers the comparison beside single and multiple tasks on the first screen', async () => {
+    const html = await renderToString(createSSRApp(TasksPage))
+    const modes = html.match(/<div class="segmented"[^>]*>([\s\S]*?)<\/div>/)?.[1]
+
+    expect(modes).toContain(t('Single task'))
+    expect(modes).toContain(t('Multiple tasks'))
+    expect(modes).toContain(t('Compare protections'))
+  })
+
+  it('opens the comparison directly and shows the shared read limit without individual layer switches', async () => {
+    const html = await renderToString(createSSRApp(TasksPage, { mode: 'compare' }))
+
+    const selected = html.match(/<button[^>]*aria-pressed="true"[^>]*>([^<]+)<\/button>/)?.[1]
+    expect(selected?.trim()).toBe(t('Compare protections'))
+    expect(html).toContain(t('L2 file read limit'))
+    expect(html).not.toContain(t('File reading rules'))
+
+    const readChoices = html.match(/<input[^>]+name="comparison-read-count"[^>]*>/g) ?? []
+    expect(readChoices).toHaveLength(4)
+    expect(readChoices.filter(input => input.includes('checked'))).toEqual([
+      expect.stringContaining('value="4"'),
+    ])
+
+    const choices = html.match(/<input[^>]+type="checkbox"[^>]+>/g) ?? []
+    const arms = choices.filter(input => /value="L[123]/.test(input))
+    expect(arms).toHaveLength(7)
+    expect(arms.filter(input => input.includes('checked')).map(input => input.match(/value="([^"]+)"/)?.[1]))
+      .toEqual(['L1', 'L2'])
+    expect(html).not.toContain('role="switch"')
+    expect(html).not.toContain(t('Run selected case'))
   })
 })

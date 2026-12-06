@@ -42,7 +42,9 @@ The results page reads the worker's readiness record to show the effective confi
 
 See the implementation scope and recorded checks below. [Module milestones](../../../../docs/requirements/modules.md) · [Verification log](../../../../docs/development/verification.md) · [Project overview](../../../../README.md).
 
-Setup opens in single-task mode. After import, the preview shows the task title and goal
+Setup opens in single-task mode. **Compare protections** is a separate choice at the top of the
+same page. Its shareable URL is `/tasks?mode=compare`. Each checkbox schedules a separate run of the selected case. The case selector shows the current input, with file replacement beside it and case details underneath. Run configuration shows a single row of supported file read limits whenever a selected combination uses L2. Opening the tab validates a risk example without
+starting a run. A case already selected in **Multiple tasks** carries over to the comparison. After import, the preview shows the task title and goal
 above the source material and run settings. File actions stay beside the selected file,
 and the launch button follows the settings. On narrow screens it spans the card.
 The built-in single-task preview, JSON download and launch use the current interface

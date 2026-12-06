@@ -35,7 +35,14 @@ export const router = createRouter({
           : { ...resultLocation('single', String(to.params.id)), query: to.query },
     },
     { path: '/', redirect: '/tasks' },
-    { path: '/tasks', component: () => import('../features/tasks/TasksPage.vue') },
+    {
+      path: '/tasks',
+      component: () => import('../features/tasks/TasksPage.vue'),
+      // A shared link opens the chosen setup mode without submitting an experiment.
+      props: ({ query }) => ({
+        mode: query.mode === 'compare' || query.mode === 'manifest' ? query.mode : 'single',
+      }),
+    },
   ],
 })
 

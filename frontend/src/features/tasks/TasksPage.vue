@@ -23,7 +23,30 @@ const CaseImport = defineAsyncComponent(() => import('./CaseImport.vue'))
 const ModelPicker = defineAsyncComponent(() => import('./ModelPicker.vue'))
 const settingsOpen = ref(false)
 
+// Use the route for navigation while keeping imported drafts in this tab's cached setup form.
+type SetupMode = 'single' | 'manifest' | 'compare'
+const props = withDefaults(defineProps<{ mode?: SetupMode }>(), { mode: 'single' })
+const comparisonOnly = computed(() => props.mode === 'compare')
+
+// Each checkbox represents an entire run configuration, independent of the other checkboxes.
+const combinationGroups = [
+  { label: 'One layer', arms: ['L1', 'L2', 'L3'] },
+  { label: 'Two layers', arms: ['L1+L2', 'L1+L3', 'L2+L3'] },
+  { label: 'Three layers', arms: ['L1+L2+L3'] },
+]
+const availableArms = combinationGroups.flatMap(group => group.arms)
+const selectedArms = ref(['L1', 'L2'])
+
 const router = useRouter()
+
+// Retain unrelated query settings and make the Back button restore the previous mode.
+function selectMode(next: SetupMode) {
+  if (next === props.mode) return
+
+  const query = { ...router.currentRoute.value.query, mode: next === 'single' ? undefined : next }
+  void router.push({ path: '/tasks', query })
+}
+
 const startTask = createTaskLauncher('/tasks')
 // Only the built-in sample follows the interface language. A file owns its original text.
 const selection = ref<{ input: ImportedTask; builtIn: boolean } | null>(null)
@@ -60,7 +83,7 @@ const config = ref<ExperimentConfig | null>(null)
 const selectedModel = ref('')
 const customizeModels = ref(false)
 const roleChoices = ref<AgentModels>({})
-const activeRoles = computed<AgentRole[]>(() => mode.value === 'manifest'
+const activeRoles = computed<AgentRole[]>(() => props.mode !== 'single'
   ? ['executor', 'reporter', 'planner']
   : ['executor', 'reporter'])
 
@@ -72,7 +95,6 @@ const modelOption = computed(() =>
   config.value?.models.find((option) => option.id === selectedModel.value),
 )
 
-const mode = ref<'manifest' | 'single'>('single')
 // The selected-case policy is independent of the policies compared in a batch.
 const requestedReads = ref<number | string>()
 // Each new experiment starts with all three independent controls enabled.
@@ -100,6 +122,15 @@ const readLimits = computed<Record<string, number>>(() => {
 // The editor has a usable range before connecting. Only an advertised profile may reach the launch request.
 const maxReads = computed(() => Math.max(0, ...Object.values(readLimits.value)) || defaultReadCount)
 
+// The comparison offers exact host policies. Older hosts can advertise only one and four reads.
+const comparisonReadCounts = computed(() => {
+  if (!config.value) {
+    return Array.from({ length: defaultReadCount }, (_, index) => index + 1)
+  }
+
+  return [...new Set(Object.values(readLimits.value))].sort((left, right) => left - right)
+})
+
 // Leave an empty or fractional input visible so the operator can correct it before launching.
 const readCount = computed({
   get: () => requestedReads.value ?? readLimits.value[standardProfile] ?? maxReads.value,
@@ -108,9 +139,13 @@ const readCount = computed({
 const selectedReadProfile = computed(() =>
   Object.keys(readLimits.value).find(key => readLimits.value[key] === readCount.value),
 )
-const profile = computed(() => selectedLayers.value.includes('L2') ? selectedReadProfile.value : standardProfile)
+// A comparison shares one read allowance across just the arms that enable L2.
+const usesReadLimit = computed(() => comparisonOnly.value
+  ? selectedArms.value.some(arm => arm.split('+').includes('L2'))
+  : selectedLayers.value.includes('L2'))
+const profile = computed(() => usesReadLimit.value ? selectedReadProfile.value : standardProfile)
 const readError = computed(() => {
-  if (!selectedLayers.value.includes('L2')) return ''
+  if (!usesReadLimit.value) return ''
 
   const count = readCount.value
   if (typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > maxReads.value) {
@@ -126,7 +161,7 @@ const readError = computed(() => {
 // Keep a two-way comparison whatever limit is entered. Selecting one read compares it with the default.
 const comparisonProfile = computed(() => profile.value === oneReadProfile ? standardProfile : oneReadProfile)
 const comparingBatchReads = computed(
-  () => mode.value === 'manifest' && selectedLayers.value.includes('L2') && compareLimits.value,
+  () => props.mode === 'manifest' && selectedLayers.value.includes('L2') && compareLimits.value,
 )
 const batchProfiles = computed<string[]>((previous) => {
   if (!profile.value) return []
@@ -158,6 +193,9 @@ const protections = [
     description: 'Tools always run offline in a read-only environment. This switch tests those limits at startup.',
   },
 ] as const
+
+// The single-layer choices use the same names as the individual switches in Run configuration.
+const layerTitles = new Map<string, string>(protections.map(layer => [layer.id, layer.title]))
 
 const setupError = ref('')
 const checking = ref(false)
@@ -352,31 +390,75 @@ onActivated(loadCapabilities)
     </button>
   </el-alert>
 
-  <section class="card import-card" :class="{ 'has-preview': mode === 'single' && task }">
+  <section class="card import-card" :class="{ 'has-preview': mode === 'single' && task, 'comparison-setup': comparisonOnly }">
     <div class="card-heading">
-      <h2>{{ t('Import task') }}</h2>
+      <h2 id="setup-mode-title">{{ t(comparisonOnly ? 'Compare protections' : 'Import task') }}</h2>
       <div
         class="segmented"
         role="group"
-        :aria-label="t('Import task')"
+        :aria-label="t('Experiment mode')"
       >
         <button
           type="button"
           :aria-pressed="mode === 'single'"
-          @click="mode = 'single'"
+          @click="selectMode('single')"
         >
           {{ t('Single task') }}
         </button>
         <button
           type="button"
           :aria-pressed="mode === 'manifest'"
-          @click="mode = 'manifest'"
+          @click="selectMode('manifest')"
         >
           {{ t('Multiple tasks') }}
         </button>
+
+        <button
+          type="button"
+          :aria-pressed="comparisonOnly"
+          @click="selectMode('compare')"
+        >
+          {{ t('Compare protections') }}
+        </button>
       </div>
     </div>
-    <p v-if="mode === 'manifest' || !task" class="mode-hint">
+
+    <section
+      v-if="comparisonOnly"
+      class="combination-picker"
+      aria-labelledby="setup-mode-title"
+      aria-describedby="combination-help"
+    >
+      <div class="picker-heading">
+        <p id="combination-help">{{ t('Each round runs the same case and models once per selected combination.') }}</p>
+
+        <div class="picker-actions">
+          <span role="status">{{ t('Selected: {0} of {1}', selectedArms.length, availableArms.length) }}</span>
+          <button
+            type="button"
+            class="text-action"
+            @click="selectedArms = selectedArms.length === availableArms.length ? [] : [...availableArms]"
+          >
+            {{ t(selectedArms.length === availableArms.length ? 'Clear selection' : 'Select all') }}
+          </button>
+        </div>
+      </div>
+
+      <div v-for="group in combinationGroups" :key="group.label" class="combination-row">
+        <span class="group-label">{{ t(group.label) }}</span>
+
+        <div class="combination-options" role="group" :aria-label="t(group.label)">
+          <label v-for="arm in group.arms" :key="arm" class="combination-option">
+            <input v-model="selectedArms" type="checkbox" :value="arm" />
+            <span class="option-copy">
+              <strong>{{ layerTitles.has(arm) ? t('{0} only', arm) : arm.split('+').join(' + ') }}</strong>
+              <small v-if="layerTitles.has(arm)">{{ t(layerTitles.get(arm)!) }}</small>
+            </span>
+          </label>
+        </div>
+      </div>
+    </section>
+    <p v-else-if="mode === 'manifest' || !task" class="mode-hint">
       {{
         mode === 'manifest'
           ? t(
@@ -428,7 +510,7 @@ onActivated(loadCapabilities)
     <details
       v-show="mode !== 'manifest' || !exampleLoaded"
       class="setup-options"
-      :class="{ 'preview-row': mode === 'single' && task }"
+      :class="{ 'preview-row': comparisonOnly || (mode === 'single' && task) }"
       @toggle.self="toggleSettings"
     >
       <summary>
@@ -469,7 +551,7 @@ onActivated(loadCapabilities)
                 @update:model-value="roleChoices[role] = $event"
               />
             </div>
-            <p v-if="mode === 'manifest'" class="config-hint">{{ t('The planner runs only for tasks with agent-planned retrieval.') }}</p>
+            <p v-if="mode !== 'single'" class="config-hint">{{ t('The planner runs only for tasks with agent-planned retrieval.') }}</p>
           </div>
 
           <p
@@ -481,8 +563,39 @@ onActivated(loadCapabilities)
           </p>
         </div>
 
-        <section class="settings-panel protection-panel" aria-labelledby="protections-title">
-          <h3 id="protections-title" class="field-title">{{ t('Protections for this run') }}</h3>
+        <!-- In comparisons the layer switches live above. Only the shared read allowance belongs here. -->
+        <fieldset
+          v-if="comparisonOnly && usesReadLimit && comparisonReadCounts.length"
+          class="comparison-read-limit"
+          aria-labelledby="comparison-read-title"
+          aria-describedby="comparison-read-help"
+          :disabled="busy || submittingCase"
+        >
+          <div>
+            <span id="comparison-read-title" class="field-title">{{ t('L2 file read limit') }}</span>
+            <p id="comparison-read-help" class="config-hint">
+              {{ t('Reads across all files count toward one limit per run.') }}
+            </p>
+          </div>
+
+          <div class="segmented read-choices">
+            <label v-for="count in comparisonReadCounts" :key="count">
+              <input v-model="readCount" type="radio" name="comparison-read-count" :value="count" />
+              <span>{{ count === 1 ? t('1 read') : t('{0} reads', count) }}</span>
+            </label>
+          </div>
+
+          <p v-if="readError" class="read-error" role="status">{{ readError }}</p>
+        </fieldset>
+
+        <section
+          v-if="!comparisonOnly"
+          class="settings-panel protection-panel"
+          aria-labelledby="protections-title"
+        >
+          <h3 id="protections-title" class="field-title">
+            {{ t('Protections for this run') }}
+          </h3>
           <!-- Model readiness controls launch. The form is locked only while sending the selected settings. -->
           <fieldset
             class="protection-settings"
@@ -510,7 +623,7 @@ onActivated(loadCapabilities)
               </label>
 
               <details
-                v-if="layer.id === 'L2' && selectedLayers.includes('L2')"
+                v-if="layer.id === 'L2' && usesReadLimit"
                 class="read-settings"
               >
                 <summary>
@@ -591,10 +704,12 @@ onActivated(loadCapabilities)
       @run="execute"
     />
 
-    <!-- Keep the multi-task draft when the operator returns to single-task mode. -->
+    <!-- Compare the selected manifest case in place, including a case the user already imported. -->
     <KeepAlive>
       <CaseImport
-        v-if="mode === 'manifest'"
+        v-if="mode !== 'single'"
+        :comparison-only="comparisonOnly"
+        :comparison-arms="selectedArms"
         :profiles="batchProfiles"
         :model="selectedModel"
         :agent-models="roleModels"
@@ -611,6 +726,151 @@ onActivated(loadCapabilities)
 </template>
 
 <style scoped>
+/* Use the same card, text actions and disclosure surface as the single-task form. */
+.comparison-setup {
+  padding: clamp(18px, 3vw, 32px);
+}
+
+.combination-picker {
+  margin-bottom: 20px;
+}
+
+.picker-heading,
+.picker-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.picker-heading {
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.picker-heading p,
+.picker-actions,
+.group-label,
+.option-copy small {
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.picker-heading p {
+  margin: 0;
+}
+
+.picker-actions {
+  font-variant-numeric: tabular-nums;
+}
+
+.combination-row {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.group-label {
+  font-weight: 550;
+}
+
+.combination-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+/* The whole label is clickable. Native checks keep keyboard and high-contrast feedback. */
+.combination-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.combination-option input {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--blue);
+  cursor: inherit;
+}
+
+.option-copy {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.option-copy strong {
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.option-copy small {
+  font-size: 12px;
+}
+
+.combination-option:has(:focus-visible) {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+
+@media (hover: hover) {
+  .combination-option:hover {
+    background: #f6f6f8;
+  }
+}
+
+/* Give the layer count its own line before the names start to wrap. */
+@media (max-width: 650px) {
+  .combination-row {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .combination-row + .combination-row {
+    margin-top: 8px;
+  }
+
+  .combination-option {
+    gap: 5px;
+    padding-inline: 2px;
+  }
+
+  .combination-option:only-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 400px) {
+  .combination-option {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-content: center;
+    gap: 2px 5px;
+  }
+
+  .option-copy {
+    display: contents;
+  }
+
+  .option-copy small {
+    grid-column: 1 / -1;
+  }
+}
+
+.card-heading .segmented {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
 .setup-options {
   margin-block: 16px 20px;
   padding-inline: 16px;
@@ -644,7 +904,7 @@ onActivated(loadCapabilities)
   font-weight: 400;
 }
 
-.setup-options[open] > summary {
+:where(.import-card:not(.comparison-setup)) .setup-options[open] > summary {
   border-bottom: 1px solid var(--line);
 }
 
@@ -687,15 +947,15 @@ onActivated(loadCapabilities)
   min-height: 48px;
 }
 
-.source-row:has(+ .setup-options) {
+.has-preview .source-row:has(+ .setup-options) {
   border-radius: 12px 12px 0 0;
 }
 
-.source-row + .setup-options {
+.has-preview .source-row + .setup-options {
   border-radius: 0 0 12px 12px;
 }
 
-.source-row + .setup-options > summary {
+.has-preview .source-row + .setup-options > summary {
   border-top: 1px solid var(--line);
 }
 
@@ -788,6 +1048,13 @@ onActivated(loadCapabilities)
   }
 }
 
+/* A comparison has one read setting, so stack it below the model controls at its natural height. */
+.comparison-setup .settings-fields {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  padding: 4px 0 18px;
+}
+
 .settings-panel {
   min-width: 0;
   padding: clamp(14px, 2vw, 20px);
@@ -803,6 +1070,109 @@ onActivated(loadCapabilities)
   font-size: 15px;
   font-weight: 600;
   line-height: 1.4;
+}
+
+.comparison-setup .model-field {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.comparison-read-limit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.comparison-read-limit .field-title {
+  margin: 0;
+}
+
+.comparison-read-limit .config-hint {
+  margin: 3px 0 0;
+}
+
+.comparison-read-limit .read-error {
+  flex-basis: 100%;
+}
+
+/* The native radio group supplies arrow-key navigation and exposes the selected count. */
+.read-choices {
+  max-width: 100%;
+  flex-wrap: wrap;
+  background: #e9e9ed;
+}
+
+.read-choices label {
+  position: relative;
+}
+
+.read-choices input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.read-choices span {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 36px;
+  padding-inline: 9px;
+  border-radius: 7px;
+  color: var(--secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.read-choices input:checked + span {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 1px 4px #23263324;
+}
+
+.read-choices input:focus-visible + span {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+
+@media (forced-colors: active) {
+  .read-choices input:checked + span {
+    border: 2px solid Highlight;
+  }
+}
+
+@media (min-width: 760px) {
+  .comparison-setup .model-field {
+    display: grid;
+    grid-template-columns: minmax(0, 23rem) minmax(0, 1fr);
+    align-items: center;
+    gap: 8px 20px;
+  }
+
+  .comparison-setup .model-field > :is(.field-title, .role-toggle, .role-models) {
+    margin: 0;
+  }
+
+  .comparison-setup .model-field > :is(.field-title, .role-models, .config-hint),
+  .comparison-setup .role-models > .config-hint {
+    grid-column: 1 / -1;
+  }
+
+  .comparison-setup .role-models {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin-top: 4px;
+  }
 }
 
 .protection-panel {

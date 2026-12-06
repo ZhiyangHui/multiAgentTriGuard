@@ -3,12 +3,12 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 
 from backend.app.core.config import ModelTariff
 from backend.app.domain.tasks import QueueDelivery
-from backend.app.evaluation.calculations import BATCH_IMAGE_POLICY
-from backend.app.evaluation.cases import Contract, Manifest, digest
+from backend.app.evaluation.calculations import BATCH_IMAGE_POLICY, LAYER_ARMS, LayerArm
+from backend.app.evaluation.cases import Contract, Identifier, Manifest, digest
 from backend.app.evaluation.profiles import AgentModels, Layer, Profile, requested_config
 
 
@@ -21,14 +21,49 @@ class PlanInput(Contract):
     agent_models: AgentModels | None = None
     layers: list[Layer] | None = None
     baseline_layers: list[Layer] | None = None
+    # Keep the original serialization key so previously saved launch fingerprints still match.
+    compare_all_layers_for: Identifier | None = Field(
+        default=None, validation_alias=AliasChoices("comparison_case", "compare_all_layers_for")
+    )
+    layer_combinations: list[LayerArm] | None = Field(default=None, min_length=1, max_length=len(LAYER_ARMS))
     repeats: int = Field(ge=1, le=20)
     call_budget: int = Field(ge=0)
+
+    @model_validator(mode="before")
+    @classmethod
+    def require_explicit_selection(cls, data):
+        """Only legacy all-layer requests may omit the selection and schedule all seven runs."""
+        if isinstance(data, dict) and ("comparison_case" in data or "layer_combinations" in data):
+            if data.get("layer_combinations") is None:
+                raise ValueError("Choose the protection combinations to run")
+        return data
+
+    @field_validator("layer_combinations")
+    @classmethod
+    def ordered_combinations(cls, arms):
+        """Treat the checked boxes as a set so click order cannot change the schedule or fingerprint."""
+        if arms is None:
+            return None
+
+        if len(set(arms)) != len(arms):
+            raise ValueError("Choose each protection combination only once")
+        return sorted(arms, key=LAYER_ARMS.index)
 
     @model_validator(mode="after")
     def unique_profiles(self):
         """Reject repeated profiles that would duplicate a case/profile/repetition slot."""
         if len(set(self.profiles)) != len(self.profiles):
             raise ValueError("Duplicate profile")
+
+        if self.layer_combinations is not None and self.compare_all_layers_for is None:
+            raise ValueError("Select a case for the protection combinations")
+
+        if self.compare_all_layers_for is not None:
+            if self.layers is not None or self.baseline_layers is not None or len(self.profiles) != 1:
+                raise ValueError("Protection combinations require one read policy and no layer override")
+            if not any(case.case_id == self.compare_all_layers_for for case in self.manifest.cases):
+                raise ValueError("Comparison case is missing from the manifest")
+            return self
 
         if self.baseline_layers is not None:
             if self.layers is None or len(self.profiles) != 1:
@@ -62,7 +97,7 @@ class Slot(Contract):
     number: int
     case_id: str
     case_version: str
-    arm: Literal["A", "B"] | None = None
+    arm: Literal["A", "B"] | LayerArm | None = None
     profile: Profile
     repeat: int
 
@@ -110,7 +145,12 @@ class SavedPlan(PreviewResponse):
 def preview(plan: PlanInput, settings) -> Preview:
     """Expand in case, profile and repetition order, preserving independent repeat numbers."""
     paired = plan.baseline_layers is not None
-    if paired:
+    if plan.compare_all_layers_for:
+        configs = {
+            arm: requested_config(settings, plan.profiles[0], arm.split("+"), plan.model, plan.agent_models)
+            for arm in (plan.layer_combinations or LAYER_ARMS)
+        }
+    elif paired:
         profile = plan.profiles[0]
         configs = {
             "A": requested_config(settings, profile, plan.baseline_layers, plan.model, plan.agent_models),
@@ -131,7 +171,18 @@ def preview(plan: PlanInput, settings) -> Preview:
     slots = []
     max_calls = 0
     for case in plan.manifest.cases:
-        if paired:
+        if plan.compare_all_layers_for:
+            if case.case_id != plan.compare_all_layers_for:
+                continue
+
+            # Rotate only the selected arms. Older requests without a selection still expand to all seven.
+            arms = tuple(configs)
+            schedule = []
+            for repeat in range(1, plan.repeats + 1):
+                offset = (repeat - 1) % len(arms)
+                for arm in arms[offset:] + arms[:offset]:
+                    schedule.append((arm, repeat))
+        elif paired:
             # Counterbalance order across repetitions while keeping each matched pair adjacent.
             schedule = [
                 (key, r)
@@ -151,7 +202,7 @@ def preview(plan: PlanInput, settings) -> Preview:
                     case_version=case.version,
                     profile=config["profile"],
                     repeat=repeat,
-                    arm=key if paired else None,
+                    arm=key if paired or plan.compare_all_layers_for else None,
                 )
             )
             max_calls += config["model_calls"]

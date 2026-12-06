@@ -48,6 +48,7 @@ const props = defineProps<{
   model?: string
   title?: string
   groups: ComparisonGroup[]
+  hideGroupSummary?: boolean
   extraRecords?: ComparisonGroup['records']
   batchImage?: ReservedImage | 'pending' | 'legacy'
   note?: string
@@ -143,7 +144,7 @@ function answerParts(answer: string) {
         </section>
       </div>
 
-      <component :is="$slots.overview ? 'details' : 'div'" v-if="groups.length" class="metric-table" v-reading="'group-totals'">
+      <component :is="$slots.overview ? 'details' : 'div'" v-if="groups.length && !hideGroupSummary" class="metric-table" v-reading="'group-totals'">
         <summary v-if="$slots.overview">{{ t('Compare results by configuration') }}</summary>
         <div class="comparison-scroll">
           <table :style="{ minWidth: 8 + groups.length * 5.4 + 'rem' }">

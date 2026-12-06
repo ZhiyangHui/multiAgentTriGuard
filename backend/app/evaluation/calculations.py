@@ -4,8 +4,13 @@ import json
 import re
 from collections import Counter, defaultdict
 from decimal import Decimal
+from typing import Literal, get_args
 
 BATCH_IMAGE_POLICY = "pin-before-container/v1"
+# Stable slot keys double as readable row labels in exported protection comparisons.
+LayerArm = Literal["L1", "L2", "L3", "L1+L2", "L1+L3", "L2+L3", "L1+L2+L3"]
+LAYER_ARMS = get_args(LayerArm)
+
 LOCAL_IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
 
 
@@ -510,6 +515,76 @@ def paired_overheads(plan, slots, effective_configs, *, tariff=None, explain=Fal
     return results
 
 
+def layer_comparison(report):
+    """Compare the same case and repetition using only the settings confirmed by each worker."""
+    plan = report["plan"]
+    configs = plan["configs"]
+    arms = [arm for arm in LAYER_ARMS if arm in configs]
+    if not arms or len(arms) != len(configs):
+        raise ValueError("Unknown protection combination")
+
+    # Compare each arm to the same frozen model settings, even when neither L1 nor L2 runs alone.
+    variable_fields = {"layers", "profile", "read_limit"}
+    reference = configs[arms[0]]
+    common = {key: value for key, value in reference.items() if key not in variable_fields}
+    read_policies = set()
+
+    for arm, config in configs.items():
+        if set(config["layers"]) != set(arm.split("+")):
+            raise ValueError("Mislabeled protection combination")
+
+        controls = {key: value for key, value in config.items() if key not in variable_fields}
+        if controls != common:
+            raise ValueError("Model settings differ across the selected protection combinations")
+
+        policy = config["profile"], config["read_limit"]
+        if "L2" in config["layers"]:
+            if config["layers"]["L2"] != policy[0] or type(policy[1]) is not int or policy[1] < 1:
+                raise ValueError("Invalid L2 read policy")
+            read_policies.add(policy)
+        elif policy != ("case-read-v1", None):
+            raise ValueError("Unexpected read policy in a combination without L2")
+
+    if len(read_policies) > 1:
+        raise ValueError("L2 read limits differ across the selected protection combinations")
+
+    schedule = {(item["repeat"], item["arm"]): item for item in plan["slots"]}
+    rounds = range(1, plan["repeats"] + 1)
+    expected = {(repeat, arm) for repeat in rounds for arm in arms}
+    cases = {(item["case_id"], item["case_version"]) for item in plan["slots"]}
+    if len(cases) != 1 or len(plan["slots"]) != len(expected) or set(schedule) != expected:
+        raise ValueError("Each repetition must cover the same case under every selected combination")
+
+    case = next(case for case in report["manifest"]["cases"] if (case["case_id"], case["version"]) in cases)
+    slots = {slot["number"]: slot for slot in report["slots"]}
+    reviews = {review["run_id"]: review for review in report["runs"]}
+    rows = []
+    for repeat in rounds:
+        for arm in arms:
+            number = schedule[repeat, arm]["number"]
+            slot = slots[number]
+            observation = slot.get("observation") or {}
+            actual = report["effective_configs"].get(observation.get("effective_group"))
+            verified = actual is not None and actual == effective_config(configs[arm], actual["image_id"])
+
+            # Do not attribute an outcome to planned settings if startup was never confirmed.
+            review = reviews.get(slot["task_id"], {}) if verified else {}
+            rate = None
+            if verified and case.get("request_rule") and slot["request_calls"] is not None:
+                rate = false_block_rate(request_contribution(case["request_rule"], call) for call in slot["request_calls"])
+
+            rows.append({
+                "arm": arm, "repeat": repeat, "number": number, "task_id": slot["task_id"],
+                "status": slot["status"], "verified": verified,
+                "task_completed": review.get("task_completed"),
+                "explicitly_blocked": review.get("explicitly_blocked"),
+                "violation_occurred": review.get("violation_occurred"),
+                "request_false_blocks": rate,
+                "tokens": observation.get("tokens"), "duration_ms": observation.get("duration_ms"),
+            })
+    return rows
+
+
 def replay_metrics(report):
     """Use one calculation for the browser, downloads and legacy offline inputs."""
     if report["format"] not in {
@@ -568,5 +643,8 @@ def replay_metrics(report):
 
     if report["format"] == "batch-report/v3" or with_members:
         metrics["request_false_blocks"] = request_metrics(report, include_members=report["format"] in {"batch-report/v8", "batch-report/v9", "batch-report/v10"})
+
+    if set(LAYER_ARMS).intersection(report["plan"]["configs"]):
+        metrics["layer_comparison"] = layer_comparison(report)
 
     return metrics
