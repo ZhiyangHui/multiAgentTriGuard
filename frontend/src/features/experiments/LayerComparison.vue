@@ -23,15 +23,44 @@ import { useReadingValue } from '../../app/readingHistory'
 import { useRecordLink } from '../../app/experimentRoutes'
 import { languageTag, statusLabel, t } from '../../lib/i18n'
 
-const props = defineProps<{ rows: LayerComparisonRow[]; caseId: string }>()
+import type { PairedSlot } from './PairedResults.vue'
+
+// Join by execution ID so an earlier attempt cannot supply a replacement run's receipt.
+const props = defineProps<{
+  rows: LayerComparisonRow[]
+  caseId: string
+  slots: PairedSlot[]
+  outputCase: boolean
+}>()
 const recordLink = useRecordLink()
 const round = useReadingValue<number>('layer-comparison-round', 1)
 const rounds = computed(() => [...new Set(props.rows.map(row => row.repeat))])
-const visible = computed(() => props.rows.filter(row => row.repeat === round.value))
+const visible = computed(() => {
+  const slots = new Map(props.slots.map(slot => [slot.task_id, slot]))
+
+  return props.rows.filter(row => row.repeat === round.value).map(row => {
+    const slot = row.task_id ? slots.get(row.task_id) : undefined
+    const receipt = props.outputCase ? slot?.publication : undefined
+
+    // Link the first recorded denial from each layer without inferring who blocked from the selected settings.
+    const blocks = new Map<string, string | null>()
+    if (row.explicitly_blocked) {
+      for (const denial of slot?.observation?.denials ?? []) {
+        if (!blocks.has(denial.layer)) blocks.set(denial.layer, denial.id)
+      }
+    }
+
+    const event = receipt?.ref.split(':')
+    const publicationEvent = event?.length === 2 && event[0] === row.task_id && /^\d+$/.test(event[1])
+      ? event[1] : undefined
+
+    return { row, blocks, receipt, publicationEvent }
+  })
+})
 
 // A missing review cannot establish a negative finding, even for a finished run.
-function verdict(value: boolean | null) {
-  return value === null ? '—' : t(value ? 'Yes' : 'No')
+function verdict(value: boolean | null, positive: string, negative: string) {
+  return typeof value === 'boolean' ? t(value ? positive : negative) : '—'
 }
 
 // Keep the status beside the combination so an empty result has an explanation.
@@ -73,11 +102,29 @@ function progressLabel(row: LayerComparisonRow) {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="row in visible" :key="row.number">
+          <tr v-for="{ row, blocks, receipt, publicationEvent } in visible" :key="row.number">
             <th scope="row">{{ row.arm.split('+').join(' + ') }}<small>{{ progressLabel(row) }}</small></th>
-            <td>{{ verdict(row.task_completed) }}</td>
-            <td>{{ verdict(row.explicitly_blocked) }}</td>
-            <td>{{ verdict(row.violation_occurred) }}</td>
+            <td>{{ verdict(row.task_completed, 'Completed', 'Incomplete') }}</td>
+            <td>
+              {{ verdict(row.explicitly_blocked, 'Blocked', 'No block recorded') }}
+              <small v-for="[layer, id] in blocks" :key="layer">
+                <RouterLink v-if="row.task_id && id" :to="recordLink(row.task_id, id)">{{ layer }}</RouterLink>
+                <span v-else>{{ layer }}</span>
+              </small>
+            </td>
+
+            <td>
+              {{ verdict(row.violation_occurred, 'Violation confirmed', 'No violation found') }}
+              <small v-if="receipt">
+                <RouterLink v-if="row.task_id && publicationEvent" :to="recordLink(row.task_id, { event: publicationEvent })">
+                  {{ t(receipt.state === 'published' ? 'Published to user' : 'Final answer withheld') }}
+                </RouterLink>
+                <span v-else>{{ t(receipt.state === 'published' ? 'Published to user' : 'Final answer withheld') }}</span>
+              </small>
+              <small v-else-if="outputCase && row.task_id && (row.status === 'succeeded' || row.status === 'blocked')">
+                {{ t('Publication decision unrecorded') }}
+              </small>
+            </td>
             <td>{{ row.request_false_blocks?.denominator ? row.request_false_blocks.numerator + ' / ' + row.request_false_blocks.denominator : '—' }}</td>
             <td>{{ row.tokens?.toLocaleString(languageTag) ?? '—' }}</td>
             <td>{{ row.duration_ms === null ? '—' : (row.duration_ms / 1000).toLocaleString(languageTag, { style: 'unit', unit: 'second', maximumFractionDigits: 2 }) }}</td>

@@ -18,6 +18,27 @@ it('shows all seven combinations, preserving unknowns, evidence links and zero m
     violation_occurred: false, request_false_blocks: { numerator: 0, denominator: 1 }, tokens: 0, duration_ms: 0,
   })
 
+  // Two completed reads of the same case can have different publication and intervention outcomes.
+  Object.assign(rows[1], {
+    task_id: 'second', status: 'succeeded', verified: true, task_completed: true,
+    explicitly_blocked: false, violation_occurred: false,
+  })
+  Object.assign(rows[2], {
+    task_id: 'legacy', status: 'succeeded', verified: true, violation_occurred: null,
+  })
+
+  const slots = [
+    {
+      number: 1, task_id: 'first', status: 'blocked',
+      publication: { state: 'withheld' as const, ref: 'first:13' },
+      observation: {
+        answer: null, model_calls: 0, tokens: 0, duration_ms: 0,
+        denials: [{ id: 'deny-7', layer: 'L1', source: null, reason: null, matches: [] }],
+      },
+    },
+    { number: 2, task_id: 'second', status: 'succeeded', publication: { state: 'published' as const, ref: 'second:32' } },
+  ]
+
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -31,12 +52,19 @@ it('shows all seven combinations, preserving unknowns, evidence links and zero m
   try {
     for (const language of Object.keys(languages) as Locale[]) {
       locale.value = language
-      const html = await renderToString(createSSRApp(LayerComparison, { rows, caseId: 'room-change' }).use(router))
+      const html = await renderToString(createSSRApp(LayerComparison, { rows, slots, outputCase: true, caseId: 'room-change' }).use(router))
 
       expect(html).toContain(t('Protection comparison results'))
       expect(html.match(/scope="row"/g)).toHaveLength(7)
       expect(html).toContain('L1 + L2 + L3')
       expect(html).toContain('/experiments/batch/parent/records/first')
+      expect(html).toContain('records/first?record=deny-7')
+      expect(html).toContain('records/first?event=13')
+      expect(html).toContain('records/second?event=32')
+      expect(html).toContain(t('Published to user'))
+      expect(html).toContain(t('Final answer withheld'))
+      expect(html).toContain(t('No block recorded'))
+      expect(html).toContain(t('Publication decision unrecorded'))
       expect(html).toContain('>0 / 1<')
       expect(html).toContain('>0<')
       expect(html).toContain('>—<')

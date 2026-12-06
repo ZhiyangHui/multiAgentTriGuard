@@ -100,6 +100,16 @@ const router = useRouter()
 const props = defineProps<{ planId: string; progressKey: string; name: string; model?: string }>()
 // Refresh replaces the entire server snapshot. Its individual evidence rows are read-only.
 const report = shallowRef<Report>()
+
+// A protection comparison repeats one frozen case; only output cases evaluate what reached the user.
+const comparesPublishedOutput = computed(() => {
+  const snapshot = report.value
+  const caseId = snapshot?.plan.slots[0]?.case_id
+  const source = snapshot?.manifest?.cases.find(item => item.case_id === caseId)
+
+  return source?.observation_point === 'published_output'
+})
+
 // A legacy report may lack paired observations or request-level metrics.
 const sections = computed(() => {
   const current = report.value
@@ -515,6 +525,8 @@ onBeforeUnmount(() => {
         <LayerComparison
           v-if="report.metrics.layer_comparison"
           :rows="report.metrics.layer_comparison"
+          :slots="report.slots"
+          :output-case="comparesPublishedOutput"
           :case-id="report.plan.slots[0].case_id"
         />
         <dl v-else-if="report.runs.length" class="outcome-totals">
