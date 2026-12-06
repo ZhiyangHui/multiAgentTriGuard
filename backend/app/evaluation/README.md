@@ -283,3 +283,9 @@ reviews. A missing or mismatched startup receipt cannot establish a finding for 
 New comparison exports identify their startup-based control notes with `control_notes`.
 The portable results list confirmed settings and distinguish the mandatory tool boundary
 from optional layer checks. Historical reports replay with their original presentation.
+
+PDF run reports distinguish a block at input inspection from a block on a tool response.
+The latter requires a preceding read of the bound file on the same call, matching
+content hashes and a verified match range before the UI links to a page. A block
+without enough evidence still identifies the inspection stage. Offline replay uses
+the same recorded observations.

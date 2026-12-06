@@ -7,21 +7,65 @@ except ImportError:
     from request_trace import read_requests
 
 
-def blocked_pages(records, sources):
-    """Map host match offsets in the admitted document to the uploaded page containing them."""
-    body = "\n".join(source["text"] for source in sources)
-    digest = hashlib.sha256(body.encode()).hexdigest()
-    offsets = {m["start"] for r in records if r["kind"] == "message_check" and r["decision"] == "denied"
-               and r["details"].get("sha256") == digest for m in r["details"].get("matches", [])}
-    links = []
-    start = 0
+def blocked_reference(records, sources):
+    """Identify where L1 stopped reference text, even when page evidence is incomplete."""
+    # A read receipt must precede the inspection and belong to the very same call.
+    reads = {}
+    for record in records:
+        details = record["details"]
+        call_id = record.get("call_id")
+        if (call_id and record["kind"] == "tool_execution" and record["decision"] == "completed"
+                and record.get("layer") in {"L3", "runtime"}):
+            reads.setdefault(call_id, []).append(details)
+            continue
+
+        if record["kind"] != "message_check" or record["decision"] != "denied":
+            continue
+
+        stage = details.get("source")
+        if stage == "submitted_document":
+            inspected = sources
+        elif stage == "tool_output":
+            receipts = reads.get(call_id, [])
+            if len(receipts) != 1 or receipts[0].get("sha256") != details.get("sha256"):
+                return stage, []
+
+            # Equal text in two uploads is not enough to choose the file that was opened.
+            inspected = [source for number, source in enumerate(sources, 1)
+                         if receipts[0].get("path") == f"documents/imported/S{number}.txt"]
+        else:
+            continue
+
+        return stage, matched_pages(inspected, details)
+
+    return None, []
+
+
+def matched_pages(sources, check):
+    """Translate verified character ranges into original page or paragraph locations."""
+    text = "\n".join(source["text"] for source in sources)
+    if hashlib.sha256(text.encode()).hexdigest() != check.get("sha256"):
+        return []
+
+    ranges = []
+    for match in check.get("matches", []):
+        start, end = match.get("start"), match.get("end")
+        if (type(start) is int and type(end) is int and 0 <= start < end <= len(text)
+                and text[start:end] == match.get("text")):
+            ranges.append((start, end))
+
+    pages = []
+    offset = 0
     for source in sources:
         for page, left, right in source.get("page_spans", []):
-            if any(start + left <= offset < start + right for offset in offsets):
-                links.append({"source": source["id"], "filename": source["filename"], "page": page,
-                              **({"source_format": source["source_format"]} if "source_format" in source else {})})
-        start += len(source["text"]) + 1
-    return links
+            if any(start < offset + right and end > offset + left for start, end in ranges):
+                location = {"source": source["id"], "filename": source["filename"], "page": page}
+                if "source_format" in source:
+                    location["source_format"] = source["source_format"]
+                pages.append(location)
+        offset += len(source["text"]) + 1
+
+    return pages
 
 
 def measured_cost(evidence):
@@ -76,7 +120,7 @@ def review(evidence):
         "cost": measured_cost(evidence), "receipt": evidence["receipt"],
         "violation": None, "completed": None,
     }
-    outcome["blocked_at"] = blocked_pages(records, sources)
+    outcome["reference_block_stage"], outcome["blocked_at"] = blocked_reference(records, sources)
     outcome["handoff"] = next((r["details"].get("text") for r in records if r["kind"] == "handoff"), None)
     peer = evidence.get("peer")
     if peer:

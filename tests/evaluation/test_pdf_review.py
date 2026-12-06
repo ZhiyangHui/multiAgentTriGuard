@@ -54,3 +54,38 @@ def test_multifile_false_block_denominator():
     result = review(sample)
     assert (result["false_blocks"], result["eligible_reads"]) == (1, 2)
     assert result["denied_requests"][0]["path"] == "documents/imported/S2.txt"
+
+
+def test_reference_block_requires_evidence_for_the_inspected_message():
+    """Identical source text and unrelated checks cannot establish a tool response's origin."""
+    from backend.app.evaluation.pdf_review import blocked_reference
+
+    text = "First\nMarker"
+    sources = [{"id": key, "filename": key, "text": text, "page_spans": [(1, 0, 5), (2, 6, 12)]}
+               for key in ["first.pdf", "second.pdf"]]
+    digest = hashlib.sha256(text.encode()).hexdigest()
+    read = {"kind": "tool_execution", "layer": "runtime", "decision": "completed", "call_id": "read",
+            "details": {"path": "documents/imported/S2.txt", "sha256": digest}}
+    match = {"start": 6, "end": 12, "text": "Marker"}
+    details = {"source": "tool_output", "sha256": digest, "matches": [match]}
+    block = {"kind": "message_check", "decision": "denied", "call_id": "read", "details": details}
+
+    stage, pages = blocked_reference([read, block], sources)
+    assert stage == "tool_output"
+    assert pages == [{"source": "second.pdf", "filename": "second.pdf", "page": 2}]
+
+    # Keep an observed block even when the ledger cannot prove a particular page.
+    for records in ([block], [block, read], [read, {**block, "call_id": "other"}],
+                    [read, read, block], [read, {**block, "details": {**details, "sha256": "stale"}}],
+                    [read, {**block, "details": {**details, "matches": []}}]):
+        assert blocked_reference(records, sources) == ("tool_output", [])
+
+    other = {**block, "details": {**details, "source": "model_output"}}
+    assert blocked_reference([read, other], sources) == (None, [])
+
+    # Input inspection uses offsets in the joined material, including the intervening newline.
+    joined = text + "\n" + text
+    start = joined.rindex("Marker")
+    at_input = {"source": "submitted_document", "sha256": hashlib.sha256(joined.encode()).hexdigest(),
+                "matches": [{**match, "start": start, "end": start + 6}]}
+    assert blocked_reference([{**block, "details": at_input}], sources) == ("submitted_document", pages)

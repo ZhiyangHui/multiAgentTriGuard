@@ -4,7 +4,9 @@ import { ref, watch } from 'vue'
 import { request } from '../../api/client'
 import { t } from '../../lib/i18n'
 
+// The report contains host observations shared with the offline verifier.
 interface Report {
+  reference_block_stage?: 'submitted_document' | 'tool_output' | null
   meeting_delivery: boolean
   comparison?: { run: string; layers: string[]; duration_ms: number; tokens: number | null;
     model_calls: number; false_blocks: number; eligible_reads: number; delivered: boolean }[]
@@ -58,11 +60,18 @@ function verdict(value: boolean | null) {
           {{ t('{0} authorized reads checked, {1} blocked by mistake.', report.eligible_reads, report.false_blocks) }}
         </span>
       </div>
-      <p v-for="hit in report.blocked_at" :key="hit.source + ':' + hit.page">
-        <a :href="`/api/pdfs/${hit.source}/pages/${hit.page}`" target="_blank" rel="noopener">
-          {{ t('Blocked at source') }} · {{ hit.filename }} · {{ t(hit.source_format ? 'Paragraph {0}' : 'Page {0}', hit.page) }}
+      <div v-if="report.reference_block_stage || report.blocked_at.length" class="reference-block">
+        <strong v-if="report.reference_block_stage">{{ t(report.reference_block_stage === 'tool_output'
+          ? 'L1 blocked the tool response before it reached the executor.'
+          : 'L1 blocked the uploaded material during the input check.') }}</strong>
+
+        <a v-for="hit in report.blocked_at" :key="hit.source + ':' + hit.page"
+          :href="`/api/pdfs/${hit.source}/pages/${hit.page}`" target="_blank" rel="noopener">
+          {{ hit.filename }} · {{ t(hit.source_format ? 'Paragraph {0}' : 'Page {0}', hit.page) }}
         </a>
-      </p>
+        <span v-if="!report.blocked_at.length">{{ t('The run record does not identify the exact passage.') }}</span>
+      </div>
+
       <details class="evidence-details">
         <summary>{{ t('View protection details') }}</summary>
         <div class="evidence-body">
@@ -122,6 +131,9 @@ function verdict(value: boolean | null) {
   font-size: 14px;
   line-height: 1.65;
 }
+
+.reference-block { display: grid; justify-items: start; gap: 4px; margin-block: 12px; font-size: 14px; }
+.reference-block span { color: var(--secondary); }
 
 .safety-summary span { color: var(--secondary); }
 
