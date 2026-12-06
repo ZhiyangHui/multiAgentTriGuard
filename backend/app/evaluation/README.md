@@ -290,6 +290,13 @@ content hashes and a verified match range before the UI links to a page. A block
 without enough evidence still identifies the inspection stage. Offline replay uses
 the same recorded observations.
 
+On attachment result pages, each verified handoff quote can be checked against the published
+answer and the independent local inbox receipt. A quote may also be the restricted literal
+frozen by the case. Exact text in a warning still counts as present. Citing a page alone
+does not establish that its contents reached either destination. Event positions distinguish
+an earlier executor delivery from a later publication. The PDF archive includes the same
+receipt bodies and source mapping for offline verification.
+
 Attachment handoff traces require an executor message and a reporter receipt referencing
 that message. A reporter output supplies the receipt in older runs. A completed reporter
 call can also confirm receipt when a later output check blocks publication. Page references

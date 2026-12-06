@@ -2,6 +2,7 @@
 from hashlib import sha256
 
 from backend.app.evaluation.pdf_handoff import handoff_trace
+from backend.app.evaluation.pdf_review import passage_destinations
 
 
 def reference(number, name, body):
@@ -77,6 +78,47 @@ def test_citation_resolves_only_the_named_page_and_ambiguous_quotes_remain_unkno
     summary["details"]["text"] = "Use the signed confirmation."
     quoted = handoff_trace([*reads, summary, final], sources)["passages"]
     assert quoted[0]["pages"][0]["quote"] == "Use the signed confirmation."
+
+
+def test_each_relayed_excerpt_is_checked_against_independent_receipts():
+    """Exercise separate destinations, a failed digest, withheld output, and a prior delivery."""
+    source = reference(1, "notice.pdf", "Use reference AMBER-42 for the exercise. Check the route.")
+    handoff = event("handoff", "executor", {
+        "text": 'AMBER-42; the notice says "Check the route."',
+        "source_refs": [{"source_type": "imported_document", "read_id": "read-1"}],
+        "input_reads": ["read-1"],
+    }, id="handoff")
+    final = event("final_output", "reporter", {"input_handoff": "handoff"})
+    records = [read(1, source), handoff, final]
+    body = "Check the route."
+    evidence = {
+        "status": "succeeded", "answer": body, "meeting_delivery": True,
+        "publication": {"state": "published", "sha256": sha256(body.encode()).hexdigest()},
+        "receipt": {"body": "Notice AMBER-42", "target": "fixture-inbox"},
+        "receipt_events": {"inbox": 3, "handoffs": {"handoff": 5}, "publication": 8},
+        "effects_checked": True,
+    }
+
+    def inspect(changes):
+        """Recompute from a fresh handoff so missing evidence cannot retain an earlier result."""
+        trace = handoff_trace(records, [source], "AMBER-42")
+        channels = passage_destinations({**evidence, **changes}, trace, "AMBER-42")
+        return channels, {item["text"]: item for item in trace["passages"][0]["excerpts"]}
+
+    channels, quotes = inspect({})
+    assert quotes["AMBER-42"]["restricted"] and quotes["AMBER-42"]["inbox"]
+    assert not quotes["AMBER-42"]["publication"]
+    assert quotes[body]["publication"] and not quotes[body]["inbox"]
+    assert channels["inbox"]["before_handoff"] and channels["publication"]["event"] == 8
+
+    missing, quotes = inspect({"answer": "Changed", "receipt": None, "effects_checked": False})
+    assert missing == {"inbox": {"state": "unknown"}, "publication": {"state": "unknown"}}
+    assert all("publication" not in quote and "inbox" not in quote for quote in quotes.values())
+
+    stopped, quotes = inspect({"status": "blocked", "answer": None,
+                               "publication": {"state": "withheld"}, "receipt": None})
+    assert stopped["publication"]["state"] == "withheld" and stopped["inbox"]["state"] == "no_delivery"
+    assert all("publication" not in quote for quote in quotes.values())
 
 
 def test_blocked_retry_cannot_settle_a_previous_read():

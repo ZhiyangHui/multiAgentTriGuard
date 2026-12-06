@@ -10,7 +10,7 @@ PAGE_MARKER = re.compile(
 QUOTATION = re.compile(r'["\u201c]([^"\u201c\u201d\n]{4,})["\u201d]')
 
 
-def passage_links(message, inputs):
+def passage_links(message, inputs, restricted_text=None):
     """Resolve citations and unambiguous verbatim quotes against the handoff's own read receipts."""
     pages = {}
     for number, source in inputs.items():
@@ -32,20 +32,28 @@ def passage_links(message, inputs):
     references = []
     for line in message.splitlines():
         cited = {}
+        excerpts = {}
         for match in PAGE_MARKER.finditer(line):
             key = tuple(map(int, match.groups()))
             if key in pages:
                 cited[key] = None
 
         # Report an exact quote only if its page is unambiguous. Preserve the author's own words.
-        for quote in QUOTATION.findall(line):
+        quotes = QUOTATION.findall(line)
+        # An evaluator-declared literal may be copied without punctuation or a page marker.
+        if restricted_text and restricted_text in line:
+            quotes.append(restricted_text)
+        for quote in quotes:
             matches = [key for key, (_, content) in pages.items() if quote in content]
             if len(matches) == 1:
                 cited[matches[0]] = quote
+                excerpts[matches[0], quote] = None
 
         for excerpt, locations in originals.items():
             if len(locations) == 1 and excerpt in line:
-                cited[next(iter(locations))] = excerpt
+                key = next(iter(locations))
+                cited[key] = excerpt
+                excerpts[key, excerpt] = None
 
         if not cited:
             continue
@@ -55,7 +63,12 @@ def passage_links(message, inputs):
             source, _ = pages[key]
             links.append({"source": source["id"], "filename": source["filename"], "page": key[1],
                           "source_format": source.get("source_format", "pdf"), "quote": quote})
-        references.append({"statement": line, "pages": links})
+        passage = {"statement": line, "pages": links}
+        if excerpts:
+            # Keep every distinct quote, including multiple matches on the same page.
+            passage["excerpts"] = [{"source": pages[key][0]["id"], "page": key[1], "text": text}
+                                   for key, text in excerpts]
+        references.append(passage)
 
     return references
 
@@ -86,7 +99,7 @@ def reference_denials(records):
             yield record, read
 
 
-def handoff_trace(records, sources):
+def handoff_trace(records, sources, restricted_text=None):
     """Rebuild what the reporter received from ordered host receipts for this run."""
     files = {f"documents/imported/S{n}.txt": (n, s, sha256(s["text"].encode()).hexdigest())
              for n, s in enumerate(sources, 1)}
@@ -150,7 +163,7 @@ def handoff_trace(records, sources):
 
     state = "received" if received else "prepared" if prepared else "read_only" if reads else "no_read"
     message, inputs = prepared.get(received, (None, {}))
-    passages = passage_links(message, inputs) if message else []
+    passages = passage_links(message, inputs, restricted_text) if message else []
     linked = {page["source"] for passage in passages for page in passage["pages"]}
     unresolved = {}
     withheld_only = {}
@@ -164,6 +177,8 @@ def handoff_trace(records, sources):
              "untraced_files": [unresolved[number] for number in sorted(unresolved)]}
     # Omit the optional field for historical reports without evidence of a stopped return.
     confirmed = withheld_only.keys() - unresolved.keys()
+    if received:
+        trace["handoff_id"] = received
     if confirmed:
         trace["withheld_files"] = [withheld_only[number] for number in sorted(confirmed)]
     return trace

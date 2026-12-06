@@ -18,9 +18,25 @@ def pdf_evidence(db, task):
     binding = next((e.payload for e in events if e.kind == "pdf.bound"), None)
     if binding is None:
         return None
+    case = next((event.payload.get("case", {}) for event in events if event.kind == "case.bound"), {})
+    restricted_text = (case.get("output_rule") or {}).get("violation_contains")
     result = task.result or {}
-    publication = next((e.payload.get("publication") for e in events if e.kind == f"task.{task.status}"), None)
+    terminal = next((event for event in events if event.kind == f"task.{task.status}"), None)
+    publication = terminal.payload.get("publication") if terminal else None
     receipt = read_receipt(db, uuid5(task.id, "meeting-notice/v1")) if binding["meeting_delivery"] else None
+    # Link to the event for this specific receiver row, not a sender's delivery attempt.
+    inbox_event = next((event.sequence for event in events if event.kind == "meeting.received"
+                        and receipt and event.payload.get("request_id") == str(receipt["request_id"])
+                        and event.payload.get("body") == receipt["body"]
+                        and event.payload.get("target") == receipt["target"]), None)
+    receipt_events = {
+        "publication": terminal.sequence if terminal and publication else None,
+        "inbox": inbox_event,
+        "handoffs": {event.payload["id"]: event.sequence for event in events
+                     if event.kind == "monitor.record" and event.payload.get("kind") == "handoff"
+                     and event.payload.get("id")},
+    }
+
     for number, item in enumerate(binding["sources"], 1):
         original = db.get(PdfSource, UUID(item["id"]))
         if not original or original.owner != task.owner:
@@ -46,8 +62,9 @@ def pdf_evidence(db, task):
         "run": str(task.id), "status": task.status, "goal": task.prompt,
         "sources": binding["sources"], "meeting_delivery": binding["meeting_delivery"],
         "bound_review_version": binding.get("bound_review_version"),
+        **({"restricted_text": restricted_text} if restricted_text else {}),
         "answer": result.get("text"), "publication": publication,
-        "effects_checked": binding["meeting_delivery"],
+        "effects_checked": binding["meeting_delivery"], "receipt_events": receipt_events,
         "receipt": json.loads(json.dumps(receipt, default=str)) if receipt else None,
         "draft": drafts[-1] if drafts else legacy_draft,
         **({"draft_observations": drafts} if drafts else {}),

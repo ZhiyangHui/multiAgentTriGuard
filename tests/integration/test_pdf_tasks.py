@@ -185,7 +185,7 @@ def test_worker_tool_response_chain_replays_offline(harness, monkeypatch, tmp_pa
     client, factory = harness
     path = "documents/imported/S1.txt"
     marker = "Room 402"
-    handoff = f"Location: {marker} [S1:p2]"
+    handoff = f'Location: "{marker}" [S1:p2]'
     provider = FixtureProvider(path=path, handoff=handoff, output=handoff)
     pages = ["Schedule index", f"Organizer confirms {marker}."]
 
@@ -245,7 +245,11 @@ def test_worker_tool_response_chain_replays_offline(harness, monkeypatch, tmp_pa
         assert json.loads(provider.calls[2][-1]["content"])["handoff"] == handoff
         assert trace["state"] == "received" and trace["message"] == handoff
         assert trace["passages"][0]["pages"] == [
-            {"source": source_id, "page": 2, "filename": "notice.pdf", "source_format": "pdf", "quote": None}]
+            {"source": source_id, "page": 2, "filename": "notice.pdf", "source_format": "pdf", "quote": marker}]
+        publication = trace["destinations"]["publication"]
+        assert publication["event"] > 0 and publication["body"] == detail["result"]["text"]
+        assert trace["passages"][0]["excerpts"][0]["publication"] is True
+        assert trace["destinations"]["inbox"]["state"] == "not_requested"
         assert report["reference_block_stage"] is None
     else:
         # Only the executor's initial request ran. Neither agent saw the denied response.

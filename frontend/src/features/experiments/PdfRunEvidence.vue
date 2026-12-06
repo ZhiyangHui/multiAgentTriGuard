@@ -74,7 +74,7 @@ function verdict(value: boolean | null) {
         <span v-if="!report.blocked_at.length">{{ t('The run record does not identify the exact passage.') }}</span>
       </div>
 
-      <HandoffEvidence v-if="report.handoff_trace" :trace="report.handoff_trace" />
+      <HandoffEvidence v-if="report.handoff_trace" :trace="report.handoff_trace" :run-id="runId" />
 
       <p v-if="report.meeting_delivery && report.draft_verified && !report.receipt" class="partial-delivery">
         {{ t('The draft was saved. The local inbox has no delivery receipt.') }}

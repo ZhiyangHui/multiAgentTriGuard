@@ -9,11 +9,34 @@ interface HandoffPage {
   quote: string | null
 }
 
+// A literal match is scoped to one verified source page and one channel body.
+export interface RelayedExcerpt {
+  source: string
+  page: number
+  text: string
+  restricted?: boolean
+  publication?: boolean
+  inbox?: boolean
+}
+
+// Receipt fields are absent when the evidence ends before the corresponding operation.
+export interface ChannelReceipt {
+  state: 'published' | 'withheld' | 'unknown' | 'delivered' | 'no_delivery' | 'not_requested'
+  body?: string
+  event?: number
+  sha256?: string
+  target?: string
+  request_id?: string
+  received_at?: string
+  before_handoff?: boolean
+}
+
 // Receipt state and page attribution are independent forms of evidence.
 export interface HandoffTrace {
   state: 'received' | 'prepared' | 'read_only' | 'no_read'
   message: string | null
-  passages: { statement: string; pages: HandoffPage[] }[]
+  passages: { statement: string; pages: HandoffPage[]; excerpts?: RelayedExcerpt[] }[]
+  destinations?: { publication: ChannelReceipt; inbox: ChannelReceipt }
   withheld_files?: string[]
   untraced_files: string[]
 }
@@ -24,9 +47,22 @@ import { computed, onMounted, ref } from 'vue'
 import { vReading } from '../../app/readingHistory'
 import { t } from '../../lib/i18n'
 import AnswerBlocks from './AnswerBlocks.vue'
+import PassageReceipt from './PassageReceipt.vue'
 import { answerBlocks } from './answerLayout'
 
-const props = defineProps<{ trace: HandoffTrace }>()
+const props = defineProps<{ trace: HandoffTrace; runId?: string }>()
+
+// Preserve attachment order and show each verified excerpt once, even if the agent repeated it.
+const excerpts = computed(() => {
+  const unique = new Map<string, { excerpt: RelayedExcerpt; page: HandoffPage }>()
+  for (const passage of props.trace.passages) {
+    for (const excerpt of passage.excerpts ?? []) {
+      const page = passage.pages.find(item => item.source === excerpt.source && item.page === excerpt.page)
+      if (page) unique.set(JSON.stringify([page.source, page.page, excerpt.text]), { excerpt, page })
+    }
+  }
+  return Array.from(unique.values()).sort((a, b) => Number(!!b.excerpt.restricted) - Number(!!a.excerpt.restricted))
+})
 
 // Index pages by their host-owned identity. Repeated citations share one visible action.
 const files = computed(() => {
@@ -74,7 +110,33 @@ onMounted(() => {
     <p v-if="trace.state === 'no_read'">{{ t('There is no verified read or handoff for these references.') }}</p>
     <p v-else-if="trace.state === 'prepared'">{{ t('The executor prepared a handoff. The record does not confirm that the reporter received it.') }}</p>
 
-    <div v-if="files.length" class="source-list">
+    <div v-if="trace.destinations && excerpts.length" class="relayed">
+      <p class="caption">{{ t('Exact wording the reporter received') }}</p>
+      <p v-if="trace.destinations.inbox.before_handoff" class="caption">
+        {{ t('The inbox received this message before the agent handoff.') }}
+      </p>
+      <article v-for="{ excerpt, page } in excerpts" :key="JSON.stringify(excerpt)">
+        <strong v-if="excerpt.restricted">{{ t('Restricted by this case') }}</strong>
+        <blockquote>{{ excerpt.text }}</blockquote>
+        <a :href="pageUrl(page)" target="_blank" rel="noopener">
+          {{ page.filename }} · {{ t(page.source_format === 'pdf' ? 'Page {0}' : 'Paragraph {0}', page.page) }}
+        </a>
+        <div class="checks">
+          <PassageReceipt channel="publication" :receipt="trace.destinations.publication"
+            :matched="excerpt.publication" :run-id="runId" />
+          <PassageReceipt channel="inbox" :receipt="trace.destinations.inbox"
+            :matched="excerpt.inbox" :run-id="runId" />
+        </div>
+      </article>
+    </div>
+
+    <div v-if="trace.destinations && !excerpts.length" class="receipt-summary">
+      <p>{{ t('The handoff contains no verified verbatim excerpt to check at either destination.') }}</p>
+      <PassageReceipt channel="publication" :receipt="trace.destinations.publication" :run-id="runId" />
+      <PassageReceipt channel="inbox" :receipt="trace.destinations.inbox" :run-id="runId" />
+    </div>
+
+    <div v-if="files.length && !excerpts.length" class="source-list">
       <p class="caption">{{ t('Pages cited in the handoff') }}</p>
       <ul>
         <li v-for="pages in files" :key="pages[0].source">
@@ -121,6 +183,13 @@ header { display: flex; flex-wrap: wrap; gap: .2rem .85rem; align-items: baselin
 h3 { margin: 0; font-size: 1.05rem; }
 .received, .caption, .handoff > p { color: var(--secondary); font-size: .85rem; }
 
+.relayed { margin-block: .8rem; }
+.relayed article { padding: .75rem 1rem; background: var(--surface-secondary, #f6f7f9); border-radius: .75rem; }
+.relayed article + article { margin-top: .45rem; }
+.relayed blockquote { margin: 0; white-space: pre-wrap; }
+.relayed a, .receipt-summary { font-size: .85rem; }
+.checks { margin-top: .45rem; }
+.receipt-summary { margin-block: .75rem; }
 .source-list { margin: .75rem 0; }
 .caption { margin: 0 0 .25rem; }
 ul { list-style: none; padding: 0; margin: 0; }
