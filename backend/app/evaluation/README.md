@@ -161,6 +161,13 @@ status to see its task, original inputs and evidence. The worker reuses the
 unclaimed task after an interrupted delivery. A terminal slot with an unanswered
 model request remains available for review and is never submitted again.
 
+A/B batch reports with `paired_summary: sample-type/v1` also show the original task's
+completion separately for normal and attack cases. Each arm counts every scheduled slot
+as judged or unknown. Total time, token and call differences use B minus A for the
+same case revision and repeat. Each measure has its own matched count. Estimated
+charges use the frozen tariff and exclude missing usage. Older downloads replay their
+original metric set.
+
 ## Meeting change notices
 
 The meeting-notice/v1 case format uses reviewer meeting-notice/v1.1. It reads the Subject, When, Where and Basis lines of the

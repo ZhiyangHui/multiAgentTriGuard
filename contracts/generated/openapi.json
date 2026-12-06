@@ -1807,6 +1807,18 @@
             "title": "Format",
             "default": "batch-report/v1"
           },
+          "paired_summary": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "sample-type/v1"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paired Summary"
+          },
           "control_notes": {
             "anyOf": [
               {
@@ -2766,6 +2778,18 @@
             ],
             "title": "Format",
             "default": "batch-report/v1"
+          },
+          "paired_summary": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "sample-type/v1"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paired Summary"
           },
           "control_notes": {
             "anyOf": [

@@ -1,7 +1,36 @@
 """Check which planned repetitions can contribute to the A/B overhead comparison."""
 import pytest
 
-from backend.app.evaluation.calculations import effective_config, paired_overheads
+from backend.app.evaluation.calculations import (
+    effective_config,
+    paired_overheads,
+    paired_sample_results,
+)
+
+
+def test_sample_totals_use_independent_receipt_counts_and_keep_unpaired_judgments():
+    """An interrupted partner or missing token count must not discard other known observations."""
+    config = {"profile": "fixture"}
+    active = effective_config(config, "image")
+    report = {
+        "manifest": {"cases": [{"case_id": "notice", "version": "1", "sample_type": "normal"}]},
+        "plan": {"configs": {"A": config, "B": config}}, "effective_configs": {active["group"]: active},
+        "slots": [{"number": number, "task_id": str(number)} for number in range(1, 5)],
+        "runs": [{"run_id": str(number), "configuration": active["group"], "task_completed": True}
+                 for number in (1, 2, 3)],
+    }
+    completed = {"case_id": "notice", "case_version": "1", "slots": {"A": 1, "B": 2},
+                 "exclusion": None, "delta": {"duration_ms": -12.5, "model_calls": 0, "tokens": None}}
+    incomplete = {**completed, "slots": {"A": 3, "B": 4}, "exclusion": "Incomplete pair", "delta": {}}
+
+    summary = paired_sample_results(report, [completed, incomplete])["normal"]
+
+    assert summary["completion"]["A"]["denominator"] == 2
+    assert summary["completion"]["B"] == {"numerator": 1, "denominator": 1, "unknown": 1, "value": 1}
+    assert summary["differences"] == {
+        "duration_ms": {"pairs": 1, "total": -12.5}, "tokens": {"pairs": 0, "total": None},
+        "model_calls": {"pairs": 1, "total": 0},
+    }
 
 
 @pytest.mark.parametrize("state, detail", [

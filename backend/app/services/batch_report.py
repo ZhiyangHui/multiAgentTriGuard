@@ -276,6 +276,7 @@ def build_report(db, plan) -> BatchReport:
 
     report = BatchReport(
         format="batch-report/v10" if pinned_plan else "batch-report/v9",
+        paired_summary="sample-type/v1" if paired else None,
         control_notes="startup/v1" if compared and not paired else None,
         image_pin=plan.image_pin,
         manifest=plan.manifest,

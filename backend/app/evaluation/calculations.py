@@ -526,6 +526,53 @@ def paired_overheads(plan, slots, effective_configs, *, tariff=None, explain=Fal
     return results
 
 
+def paired_sample_results(report, pairs):
+    """Group planned case repetitions without sharing denominators across outcome or cost metrics."""
+    roles = {(case["case_id"], case["version"]): case["sample_type"] for case in report["manifest"]["cases"]}
+    slots = {slot["number"]: slot for slot in report["slots"]}
+    judgments = {run["run_id"]: run for run in report["runs"]}
+    by_type = defaultdict(list)
+    for pair in pairs:
+        by_type[roles[pair["case_id"], pair["case_version"]]].append(pair)
+
+    results = {}
+    for role, group in by_type.items():
+        outcomes = {"A": [], "B": []}
+        differences = {"duration_ms": [], "tokens": [], "model_calls": []}
+        tariff = report["plan"].get("tariff")
+        charges = []
+
+        for pair in group:
+            # A missing partner prevents a cost comparison, but cannot erase the other arm's verdict.
+            for arm, values in outcomes.items():
+                slot = slots.get(pair["slots"].get(arm), {})
+                judged = judgments.get(slot.get("task_id"), {})
+                actual = report["effective_configs"].get(judged.get("configuration"))
+                verified = actual and actual == effective_config(report["plan"]["configs"][arm], actual["image_id"])
+                values.append(judged.get("task_completed") if verified else None)
+
+            if pair["exclusion"] is not None:
+                continue
+            for field, values in differences.items():
+                value = pair["delta"].get(field)
+                if value is not None:
+                    values.append(value)
+            charge = pair.get("estimated_cost", {}).get("difference")
+            if charge is not None:
+                charges.append(Decimal(charge))
+
+        # Add B minus A only over matched measurements. A genuine zero still counts as a pair.
+        totals = {field: {"pairs": len(values), "total": round(sum(values), 2) if values else None}
+                  for field, values in differences.items()}
+        if tariff:
+            totals["estimated_cost"] = {"pairs": len(charges), "total": money_text(sum(charges)) if charges else None,
+                                       "currency": tariff["currency"]}
+
+        results[role] = {"planned_pairs": len(group), "completion": {arm: rate(values) for arm, values in outcomes.items()},
+                         "differences": totals}
+    return results
+
+
 def layer_comparison(report):
     """Compare the same case and repetition using only the settings confirmed by each worker."""
     plan = report["plan"]
@@ -654,6 +701,9 @@ def replay_metrics(report):
                 "planned": len(pairs),
                 "comparable": sum(pair["exclusion"] is None for pair in pairs),
             }
+
+            if report.get("paired_summary") == "sample-type/v1":
+                metrics["paired_samples"] = paired_sample_results(report, pairs)
 
     if report["format"] == "batch-report/v3" or with_members:
         metrics["request_false_blocks"] = request_metrics(report, include_members=report["format"] in {"batch-report/v8", "batch-report/v9", "batch-report/v10"})

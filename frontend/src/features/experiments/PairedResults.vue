@@ -98,6 +98,7 @@ export interface PairMeasurements {
 
 <script setup lang="ts">
 import { hasReadingValue, vReading } from '../../app/readingHistory'
+import PairedSampleSummary, { type PairedSamples } from './PairedSampleSummary.vue'
 import LayerActivityTable from './LayerActivityTable.vue'
 import { tokenUsageLabel } from '../runs/report'
 import ModelUsageDetails from '../runs/ModelUsageDetails.vue'
@@ -115,6 +116,7 @@ const caseHeading = ref<HTMLElement | null>(null)
 
 const props = defineProps<{
   pairs: PairMeasurements[]
+  samples?: PairedSamples
   coverage?: PairCoverage
   slots: PairedSlot[]
   judgments: PairJudgment[]
@@ -304,6 +306,8 @@ function amount(value: number | null | undefined, signed = false) {
         </ul>
       </details>
     </section>
+
+    <PairedSampleSummary v-if="samples" :samples="samples" />
 
     <div class="comparison-filters">
       <label>

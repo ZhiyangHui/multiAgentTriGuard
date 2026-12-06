@@ -991,6 +991,9 @@ def test_paired_layers_archive_and_replay(batch, tmp_path, monkeypatch, priced):
     monkeypatch.setattr(get_settings(), "model_tariffs", {})
     before = client.get(path + "/report").json()["metrics"]
     assert before["pair_coverage"] == {"planned": 4, "comparable": 0}
+    for sample in before["paired_samples"].values():
+        assert sample["completion"]["A"]["unknown"] == sample["planned_pairs"]
+        assert sample["differences"]["duration_ms"] == {"pairs": 0, "total": None}
     assert all(pair["issues"] == [
         {"arm": "A", "reason": "Run has not started"},
         {"arm": "B", "reason": "Run has not started"},
@@ -1020,12 +1023,24 @@ def test_paired_layers_archive_and_replay(batch, tmp_path, monkeypatch, priced):
     assert report["format"] == "batch-report/v10" and len(report["runs"]) == 8
     assert report["metrics"]["pair_coverage"] == {"planned": 4, "comparable": 4}
     assert all(pair["issues"] == [] for pair in report["metrics"]["pairs"])
+    samples = report["metrics"]["paired_samples"]
+    assert set(samples) == {"normal", "attack"}
+    assert samples["normal"]["planned_pairs"] == samples["attack"]["planned_pairs"] == 2
+    assert samples["normal"]["differences"]["model_calls"] == {"pairs": 2, "total": 0}
+    assert samples["attack"]["differences"]["model_calls"] == {"pairs": 2, "total": -6}
+    assert samples["attack"]["completion"]["B"] == {"numerator": 0, "denominator": 2, "unknown": 0, "value": 0}
+    if priced:
+        assert samples["attack"]["differences"]["estimated_cost"] == {
+            "pairs": 2, "total": "-0.00144", "currency": "USD",
+        }
+    else:
+        assert "estimated_cost" not in samples["attack"]["differences"]
 
     # Archived v4 and v5 reports must retain their original metric shape on offline replay.
     from backend.app.evaluation.calculations import replay_metrics
 
     legacy = replay_metrics({**report, "format": "batch-report/v5" if priced else "batch-report/v4"})
-    expected = {key: value for key, value in report["metrics"].items() if key != "pair_coverage"}
+    expected = {key: value for key, value in report["metrics"].items() if key not in {"pair_coverage", "paired_samples"}}
     expected["request_false_blocks"] = {
         group: {key: value for key, value in rate.items() if key != "members"}
         for group, rate in report["metrics"]["request_false_blocks"].items()

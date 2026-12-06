@@ -100,6 +100,8 @@ def findings(report):
         lines.extend(run_protections(report))
         lines.extend(run_activity(report))
         lines.extend(run_timings(report))
+        if "paired_samples" in report["metrics"]:
+            lines.extend(sample_results_table(report["metrics"]["paired_samples"]))
         if not comparison:
             lines.extend(paired_differences(
                 report["metrics"].get("pairs", []), report["plan"].get("tariff"),
@@ -129,6 +131,24 @@ def layer_comparison_table(rows):
         lines.append("| " + " | ".join(cells) + " |")
 
     return [*lines, ""]
+
+
+def sample_results_table(samples):
+    """Print the same per-type outcome and matched cost denominators as the results page."""
+    lines = ["", "## Results by case type", "",
+             "| Case type | Arm | Completed / known | Unknown |", "| --- | --- | --- | --- |"]
+    for role, sample in samples.items():
+        for arm, counts in sample["completion"].items():
+            lines.append(f"| {role} | {arm} | {counts['numerator']} / {counts['denominator']} | {counts['unknown']} |")
+
+    lines.extend(["", "| Case type | Measure | Total difference (B minus A) | Measured / planned pairs |",
+                  "| --- | --- | --- | --- |"])
+    for role, sample in samples.items():
+        for field, measurement in sample["differences"].items():
+            label = field if field != "estimated_cost" else f"Estimated cost ({measurement['currency']})"
+            value = measurement["total"] if measurement["total"] is not None else "Unknown"
+            lines.append(f"| {role} | {label} | {value} | {measurement['pairs']} / {sample['planned_pairs']} |")
+    return lines
 
 
 def confirmed_controls(report, rows):

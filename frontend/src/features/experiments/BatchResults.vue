@@ -11,6 +11,7 @@ import { batchViews, useRecordLink, type BatchSection } from '../../app/experime
 import LayerControlSettings from './LayerControlSettings.vue'
 import LayerComparison, { type LayerComparisonRow } from './LayerComparison.vue'
 import type { PairArchive, FrozenTariff, PairCoverage, PairMeasurements, PairedSlot } from './PairedResults.vue'
+import type { PairedSamples } from './PairedSampleSummary.vue'
 import MetricBreakdown from './MetricBreakdown.vue'
 import type { RateMember } from './metricBreakdown'
 import RequestFindings, { type CallEvidence, type RequestRate } from './RequestFindings.vue'
@@ -89,6 +90,7 @@ interface Report {
     request_false_blocks?: Record<string, RequestRate>
     layer_comparison?: LayerComparisonRow[]
     pairs?: PairMeasurements[]
+    paired_samples?: PairedSamples
     pair_coverage?: PairCoverage
     run_members?: Record<string, Record<keyof typeof measures, RateMember[]>>
     configurations: Record<string, Record<keyof typeof measures, Rate>>
@@ -635,6 +637,7 @@ onBeforeUnmount(() => {
           v-if="activeSection === 'Case comparison' && report.metrics.pairs && report.manifest"
           :pairs="report.metrics.pairs"
           :coverage="report.metrics.pair_coverage"
+          :samples="report.metrics.paired_samples"
           :tariff="report.plan.tariff"
           :judgments="report.runs"
           :slots="report.slots"
