@@ -29,5 +29,12 @@ it.each(['Simplified Chinese', 'Traditional Chinese', 'English'] as const)(
     expect(readOnly).toContain(t('Read {0}. There is no evidence confirming which passages were relayed.', 'notice.pdf'))
     expect(readOnly).not.toContain('/api/pdfs/')
     expect(readOnly).not.toContain(t('Full handoff message'))
+
+    const stopped = await renderToString(createSSRApp(HandoffEvidence, {
+      trace: { state: 'read_only', message: null, passages: [], untraced_files: [], withheld_files: ['notice.pdf'] },
+    }))
+    expect(stopped).toContain(t('L1 stopped the tool response for {0} before it reached the executor.', 'notice.pdf'))
+    expect(stopped).not.toContain(t('Received by reporter'))
+    expect(stopped).not.toContain(t('Full handoff message'))
   },
 )

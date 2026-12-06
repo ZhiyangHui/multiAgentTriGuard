@@ -14,6 +14,7 @@ export interface HandoffTrace {
   state: 'received' | 'prepared' | 'read_only' | 'no_read'
   message: string | null
   passages: { statement: string; pages: HandoffPage[] }[]
+  withheld_files?: string[]
   untraced_files: string[]
 }
 </script>
@@ -87,6 +88,10 @@ onMounted(() => {
         </li>
       </ul>
     </div>
+
+    <p v-if="trace.withheld_files?.length">
+      {{ t('L1 stopped the tool response for {0} before it reached the executor.', trace.withheld_files.join(' · ')) }}
+    </p>
 
     <p v-if="trace.untraced_files.length">
       {{ t('Read {0}. There is no evidence confirming which passages were relayed.', trace.untraced_files.join(' · ')) }}

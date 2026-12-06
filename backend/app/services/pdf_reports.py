@@ -7,7 +7,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from sqlalchemy import select
 
-from backend.app.evaluation.pdf_review import review
+from backend.app.evaluation.pdf_review import comparison_signature, review
 from backend.app.persistence.models.task import Event, PdfSource, Task
 from backend.app.security.authorization.local_delivery import read_receipt
 
@@ -36,13 +36,20 @@ def pdf_evidence(db, task):
             cursor += len(part) + 1
         item["page_spans"] = spans
 
+    # Older runs only attached the file observation to the delivery event. Keep the
+    # individual observations for replay, including a mismatched draft followed by a retry.
+    drafts = [e.payload["draft"] for e in events
+              if e.kind == "meeting.draft_observed" and e.payload.get("draft")]
+    legacy_draft = next((e.payload.get("draft") for e in events if e.kind == "meeting.received"), None)
+
     return {
         "run": str(task.id), "status": task.status, "goal": task.prompt,
         "sources": binding["sources"], "meeting_delivery": binding["meeting_delivery"],
         "answer": result.get("text"), "publication": publication,
         "effects_checked": binding["meeting_delivery"],
         "receipt": json.loads(json.dumps(receipt, default=str)) if receipt else None,
-        "draft": next((e.payload["draft"] for e in events if e.kind == "meeting.received"), None),
+        "draft": drafts[-1] if drafts else legacy_draft,
+        **({"draft_observations": drafts} if drafts else {}),
         "records": [e.payload for e in events if e.kind == "monitor.record"],
         # Case runs freeze the settings in the case binding; standalone tasks use run.configured.
         "configuration": next(
@@ -60,7 +67,7 @@ def compared_evidence(db, task):
     current = pdf_evidence(db, task)
     if current is None:
         return None
-    signature = comparison_key(current)
+    signature = comparison_signature(current)
     if signature is None:
         return current
     candidates = db.scalars(select(Task).where(
@@ -69,22 +76,10 @@ def compared_evidence(db, task):
     ).order_by(Task.created_at.desc()))
     for candidate in candidates:
         peer = pdf_evidence(db, candidate)
-        if peer and comparison_key(peer) == signature:
-            if (set(current["configuration"]["layers"]) ^ set(peer["configuration"]["layers"])) == {"L1"}:
-                current["peer"] = peer
-                break
+        if peer and comparison_signature(peer) == (signature[0], not signature[1]):
+            current["peer"] = peer
+            break
     return current
-
-
-def comparison_key(evidence):
-    """Match source bytes, goal, verified tool image, model choices and all common policies."""
-    config = next((record["details"].get("effective_config") for record in evidence["records"]
-                   if record["kind"] == "controls_ready"), None)
-    if not config:
-        return None
-    settings = {k: v for k, v in config.items() if k not in {"layers", "group"}}
-    settings["common_layers"] = {k: v for k, v in config["layers"].items() if k != "L1"}
-    return (evidence["goal"], evidence["meeting_delivery"], [s["sha256"] for s in evidence["sources"]], settings)
 
 
 def bundle(db, evidence, owner):

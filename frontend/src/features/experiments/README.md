@@ -173,3 +173,10 @@ view. Reads without an attributable message are listed separately.
 For short labeled answers with verified citations, the result shows each value next to
 its original page. The full answer retains any qualifications. The handoff lists each
 cited document once, and its full message keeps links beside individual statements.
+
+The handoff also identifies a file whose verified tool returns were all stopped
+before reaching the executor. A completed read alone cannot establish this outcome.
+
+The PDF comparison lists each measure once, with the verified protection settings
+across the columns. Meeting verdicts use the saved effects, model names come from
+provider responses, and reads without an observed decision are identified separately.

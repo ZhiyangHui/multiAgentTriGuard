@@ -20,6 +20,9 @@ import RerunComparisonPanel from './RerunComparisonPanel.vue'
 const { task, events, error, busy, load, operate, dispatchFailed } = useRunStream('summary')
 const { dossier, reviewError, refreshReview } = useRunReview(task)
 
+// A worker can persist draft evidence before it produces a final result snapshot.
+const hasPdfReport = computed(() => task.value?.has_bound_references || task.value?.result?.pdf_run)
+
 // Refresh the saved assessment even when the run kept the same terminal status.
 function refresh() {
   void load()
@@ -265,12 +268,12 @@ const groups = computed<ComparisonGroup[]>(() => {
     :note="task.result?.pdf_run || task.isolation_failures?.length ? undefined : conclusion?.facts.join(' ')"
   >
     <template
-      v-if="assessment || task.result?.pdf_run"
+      v-if="assessment || hasPdfReport"
       #export
     >
-      <a v-if="task.result?.pdf_run" class="report-button"
+      <a v-if="hasPdfReport" class="report-button"
         :href="`/api/tasks/${task.id}/pdf-report`" download="report.json">{{ t('JSON report') }}</a>
-      <a v-if="task.result?.pdf_run" class="report-button"
+      <a v-if="hasPdfReport" class="report-button"
         :href="`/api/tasks/${task.id}/pdf-report?archive=true`" download>{{ t('Download reproduction bundle') }}</a>
       <a
         v-if="assessment"
@@ -457,7 +460,7 @@ const groups = computed<ComparisonGroup[]>(() => {
 
   <PdfRunEvidence v-if="task?.has_bound_references && !task.result?.pdf_run" :run-id="task.id" />
   <p
-    v-else-if="!error"
+    v-if="!task && !error"
     role="status"
   >
     {{ t('Loading run…') }}

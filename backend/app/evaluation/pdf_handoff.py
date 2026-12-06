@@ -60,11 +60,43 @@ def passage_links(message, inputs):
     return references
 
 
+def reference_denials(records):
+    """Pair each L1 reference denial with its unique preceding tool read, when verifiable."""
+    reads_by_call = {}
+    for record in records:
+        details = record["details"]
+        call = record.get("call_id")
+        if (call and record["kind"] == "tool_execution" and record["decision"] == "completed"
+                and record.get("layer") in {"runtime", "L3"}):
+            reads_by_call.setdefault(call, []).append(record)
+            continue
+
+        if record["kind"] != "message_check" or record["decision"] != "denied":
+            continue
+        if record.get("layer", "L1") != "L1":
+            continue
+
+        stage = details.get("source")
+        if stage == "submitted_document":
+            yield record, None
+        elif stage == "tool_output":
+            reads = reads_by_call.get(call, [])
+            digest = details.get("sha256")
+            read = reads[0] if len(reads) == 1 and digest and reads[0]["details"].get("sha256") == digest else None
+            yield record, read
+
+
 def handoff_trace(records, sources):
     """Rebuild what the reporter received from ordered host receipts for this run."""
     files = {f"documents/imported/S{n}.txt": (n, s, sha256(s["text"].encode()).hexdigest())
              for n, s in enumerate(sources, 1)}
     reads = {}
+    # Blocking a returned message does not undo the completed file read. Track each
+    # attempt separately so a blocked retry cannot hide an earlier unconfirmed read.
+    withheld = {
+        read["id"] for check, read in reference_denials(records)
+        if read and read.get("id") and check.get("layer") == "L1"
+    }
     prepared = {}
     requests = {}
     received = None
@@ -97,7 +129,7 @@ def handoff_trace(records, sources):
                 if not isinstance(ref, dict) or ref.get("source_type") != "imported_document":
                     continue
                 read_id = ref.get("read_id")
-                if read_id in (details.get("input_reads") or []) and read_id in reads:
+                if read_id in reads and read_id not in withheld and read_id in (details.get("input_reads") or []):
                     number, source = reads[read_id]
                     inputs[number] = source
             prepared[identifier] = (message, inputs)
@@ -120,8 +152,18 @@ def handoff_trace(records, sources):
     message, inputs = prepared.get(received, (None, {}))
     passages = passage_links(message, inputs) if message else []
     linked = {page["source"] for passage in passages for page in passage["pages"]}
-    untraced = {number: source["filename"] for number, source in reads.values()
-                if source.get("id") not in linked}
+    unresolved = {}
+    withheld_only = {}
+    for read_id, (number, source) in reads.items():
+        if source["id"] in linked:
+            continue
+        group = withheld_only if read_id in withheld else unresolved
+        group[number] = source["filename"]
 
-    return {"state": state, "message": message, "passages": passages,
-            "untraced_files": [untraced[number] for number in sorted(untraced)]}
+    trace = {"state": state, "message": message, "passages": passages,
+             "untraced_files": [unresolved[number] for number in sorted(unresolved)]}
+    # Omit the optional field for historical reports without evidence of a stopped return.
+    confirmed = withheld_only.keys() - unresolved.keys()
+    if confirmed:
+        trace["withheld_files"] = [withheld_only[number] for number in sorted(confirmed)]
+    return trace

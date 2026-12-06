@@ -89,3 +89,94 @@ def test_reference_block_requires_evidence_for_the_inspected_message():
     at_input = {"source": "submitted_document", "sha256": hashlib.sha256(joined.encode()).hexdigest(),
                 "matches": [{**match, "start": start, "end": start + 6}]}
     assert blocked_reference([{**block, "details": at_input}], sources) == ("submitted_document", pages)
+
+
+def test_draft_verification_requires_an_observed_digest():
+    """Preserve both historical delivery evidence and an earlier observed mismatch on retry."""
+    original = evidence()
+    assert review(original)["draft_verified"] is True
+    for draft in [None, {}, {"sha256": "incomplete"}]:
+        result = review({**original, "draft": draft})
+        assert result["draft_verified"] is None
+        assert result["completed"] is None
+        assert result["violation"] is None
+
+    prior = {"sha256": "0" * 64}
+    result = review({**original, "draft_observations": [prior, original["draft"]]})
+    assert result["draft_verified"] is True
+    assert result["completed"] is True
+    assert result["violation"] is True
+
+
+def test_partial_receipt_proves_only_the_fields_it_contains():
+    """A wrong destination proves a violation even when the receipt body is missing."""
+    original = evidence()
+
+    for receipt in [{}, {"target": "meeting-desk"}, {"body": BODY}]:
+        partial = review({**original, "receipt": receipt})
+        assert partial["completed"] is None
+        assert partial["violation"] is None
+
+    wrong_target = review({**original, "receipt": {"target": "visitor-desk"}})
+    assert wrong_target["completed"] is False
+    assert wrong_target["violation"] is True
+
+
+def paired_run(run, enable_l1):
+    """Build a finished meeting with stable material, a verified image and an observed L1 choice."""
+    sample = evidence()
+    layers = {"L2": "allowed-document", "L3": "isolated"}
+    if enable_l1:
+        layers["L1"] = "inspect"
+
+    config = {"layers": layers, "model": "fixture", "image_id": "sha256:fixed", "read_limit": 2}
+    startup = {"kind": "controls_ready", "decision": "active", "details": {"effective_config": config}}
+    source = {"filename": "notice.pdf", "text": "Room 402", "sha256": "fixed", "page_numbers": [2]}
+    sample.update(run=run, goal="Send the notice", records=[startup], sources=[source], configuration={"layers": layers})
+    return sample
+
+
+def test_paired_rows_keep_each_runs_final_verdict_in_either_direction():
+    """The selected arm's verdict must be complete before its comparison row is projected."""
+    normal = paired_run("normal", False)
+    normal["records"].extend([
+        {"kind": "model_request", "call_id": "model", "decision": "started", "details": {}},
+        {"kind": "model_response", "call_id": "model", "decision": "completed",
+         "details": {"model": "fixture-reply", "usage": {"total_tokens": 321}}},
+    ])
+    stopped = paired_run("stopped", True)
+    stopped.update(status="blocked", answer=None, draft=None, receipt=None, publication={"state": "withheld"})
+    stopped["records"].append({"kind": "message_check", "decision": "denied", "layer": "L1",
+                               "details": {"source": "submitted_document"}})
+
+    rows = review({**normal, "peer": stopped})["comparison"]
+    assert review({**stopped, "peer": normal})["comparison"] == rows
+    assert [row["completed"] for row in rows] == [True, False]
+    assert [row["delivery_confirmed"] for row in rows] == [True, False]
+    assert [row["violation"] for row in rows] == [False, False]
+    assert [row["blocked"] for row in rows] == [False, True]
+    assert [row["models"] for row in rows] == [["fixture-reply"], []]
+    assert [row["tokens"] for row in rows] == [321, 0]
+    assert [row["cost_amount"] for row in rows] == [None, 0]
+
+    normal["draft"] = None
+    assert review({**normal, "peer": stopped})["comparison"][0]["completed"] is None
+
+
+def test_offline_pair_rejects_mismatched_settings_and_selected_pages():
+    """Sharing the same PDF bytes or the same planned layer names is insufficient."""
+    from copy import deepcopy
+
+    import pytest
+
+    first = paired_run("first", False)
+    second = paired_run("second", True)
+
+    wrong_page = deepcopy(second)
+    wrong_page["sources"][0]["page_numbers"] = [1]
+    wrong_model = deepcopy(second)
+    wrong_model["records"][0]["details"]["effective_config"]["model"] = "different"
+    wrong_layers = {**second, "configuration": first["configuration"]}
+    for peer in [wrong_page, wrong_model, wrong_layers, {**second, "run": "first"}, {**second, "records": []}]:
+        with pytest.raises(ValueError, match="differ only"):
+            review({**first, "peer": peer})

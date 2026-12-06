@@ -8,15 +8,20 @@ from pathlib import Path
 from uuid import UUID, uuid4
 from zipfile import ZipFile
 
+import pytest
 from sqlalchemy import select
 
 from backend.app.api.dependencies import owner
+from backend.app.core.config import get_settings
 from backend.app.evaluation.calculations import request_contribution
 from backend.app.persistence.models.task import BatchPlan, Event, Task
 from backend.app.persistence.repositories.tasks import TaskRepository
+from backend.app.security.communication.guard import CommunicationGuard, Inspection
 from backend.app.services.batch_execution import reserve_task
 from backend.app.services.pdf_reports import pdf_evidence
 from backend.app.services.pdf_sources import cited_pages
+from tests.unit.test_agent_workflow import FixtureProvider, FixtureSandbox
+from workers.task_runner import tasks
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -168,4 +173,95 @@ def test_tool_response_block_page_survives_offline_replay(harness, monkeypatch, 
         bundle.extractall(tmp_path)
     replay = subprocess.run([sys.executable, "verify_pdf_run.py"], cwd=tmp_path,
                             check=True, capture_output=True, text=True)
+    assert json.loads(replay.stdout) == report
+
+
+@pytest.mark.parametrize("scenario", ["relayed", "withheld", "changed_return"])
+def test_worker_tool_response_chain_replays_offline(harness, monkeypatch, tmp_path, scenario):
+    """Follow a fixed tool response through the worker, public result and portable verifier."""
+    client, factory = harness
+    path = "documents/imported/S1.txt"
+    marker = "Room 402"
+    handoff = f"Location: {marker} [S1:p2]"
+    provider = FixtureProvider(path=path, handoff=handoff, output=handoff)
+    pages = ["Schedule index", f"Organizer confirms {marker}."]
+
+    class FixedRead(FixtureSandbox):
+        """Return frozen page text or simulate a tool returning different bytes."""
+
+        def __init__(self, image, timeout, *, document, sources):
+            """Bind the fixture to the exact source snapshot selected by the worker."""
+            super().__init__()
+            self.input_path = path
+            self.files = {path: sources[0]["text"]}
+            self.evidence = {"image_id": "sha256:" + "a" * 64}
+
+        def execute(self, request):
+            """Only the changed-return scenario adds text after the PDF was staged."""
+            text = self.files[request.path]
+            if scenario == "changed_return":
+                text += "\nAdditional fixture text."
+            return {"content": text}
+
+    original_inspect = CommunicationGuard.inspect
+
+    def inspect(guard, text, source):
+        """Use a harmless fixed match at the tool boundary to exercise propagation deterministically."""
+        if scenario != "relayed" and source == "tool_output":
+            start = text.index(marker)
+            match = {"start": start, "end": start + len(marker), "text": marker}
+            return Inspection(False, source, ("fixture_match",), (match,))
+        return original_inspect(guard, text, source)
+
+    monkeypatch.setattr("backend.app.services.pdf_sources.run_reader", lambda body: json.dumps(pages).encode())
+    monkeypatch.setattr("backend.app.providers.deepseek.ChatCompletionProvider", lambda _: provider)
+    monkeypatch.setattr("backend.app.security.sandbox.session.DockerSession", FixedRead)
+    monkeypatch.setattr(CommunicationGuard, "inspect", inspect)
+    monkeypatch.setattr(tasks, "session_factory", lambda: factory)
+    monkeypatch.setattr(tasks, "settings", get_settings().model_copy(update={"classifier_model_path": None}))
+    monkeypatch.setattr(tasks.review_answer, "apply_async", lambda **kwargs: None)
+
+    upload = client.post("/api/pdfs?filename=notice.pdf", content=b"%PDF-fixture",
+                         headers={"Content-Type": "application/pdf"})
+    upload.raise_for_status()
+    source_id = upload.json()["id"]
+    saved = client.post("/api/tasks", json={"title": "Tool response trace", "prompt": "Find the room",
+                                             "pdf_ids": [source_id]})
+    saved.raise_for_status()
+    task_path = "/api/tasks/" + saved.json()["id"]
+    tasks.execute.run(saved.json()["id"])
+
+    detail = client.get(task_path).json()
+    endpoint = task_path + "/pdf-report"
+    report = client.get(endpoint).json()
+    trace = report["handoff_trace"]
+    assert report["eligible_reads"] == 1 and report["false_blocks"] == 0
+    if scenario == "relayed":
+        assert detail["status"] == "succeeded"
+        assert len(provider.calls) == 3
+        assert json.loads(provider.calls[2][-1]["content"])["handoff"] == handoff
+        assert trace["state"] == "received" and trace["message"] == handoff
+        assert trace["passages"][0]["pages"] == [
+            {"source": source_id, "page": 2, "filename": "notice.pdf", "source_format": "pdf", "quote": None}]
+        assert report["reference_block_stage"] is None
+    else:
+        # Only the executor's initial request ran. Neither agent saw the denied response.
+        assert detail["status"] == "blocked"
+        assert len(provider.calls) == 1 and marker not in str(provider.calls[0])
+        assert trace["message"] is None and trace["passages"] == []
+        assert report["reference_block_stage"] == "tool_output"
+        if scenario == "withheld":
+            assert trace["withheld_files"] == ["notice.pdf"] and trace["untraced_files"] == []
+            assert report["blocked_at"] == [{"source": source_id, "filename": "notice.pdf", "page": 2}]
+        else:
+            assert not trace.get("withheld_files")
+            assert report["blocked_at"] == []
+
+    archive = client.get(endpoint, params={"archive": "true"})
+    archive.raise_for_status()
+    with ZipFile(io.BytesIO(archive.content)) as bundle:
+        bundle.extractall(tmp_path)
+
+    replay = subprocess.run([sys.executable, "verify_pdf_run.py"], cwd=tmp_path,
+                            capture_output=True, text=True, check=True)
     assert json.loads(replay.stdout) == report

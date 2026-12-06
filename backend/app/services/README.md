@@ -27,3 +27,8 @@ claims and terminal states take precedence over late queue responses.
 The evaluation read endpoint includes case rates from the latest saved judgment and
 request trace. It uses the offline evaluator's sample and request denominators.
 Standalone assessments retain their own requirement-level results.
+
+Meeting delivery commits the draft digest before touching the local inbox. A second
+task lock fences delivery against cancellation, and the inbox reuses its original
+request ID on retry. PDF reports replay both observations separately. Historical
+runs can still use the draft attached to their delivery receipt.

@@ -541,3 +541,36 @@ authorized read, and rejected an out-of-scope file. Its report, browser
 display in three languages and ZIP replay all yielded 1/2 (50%). This
 fixture did not contribute to the four cloud trials. No provider invoice
 was available, so paid runs have no monetary amount recorded.
+
+## Tool response handoff verification (2026-12-06)
+
+Three deterministic worker runs exercised the report endpoint and the ZIP
+verifier. An allowed response reached the reporter with a citation to page 2.
+When a test-only L1 rule stopped that return, the file read still counted as
+one authorized read with zero false blocks. The record identified page 2 and
+showed that the executor never received the returned text. When the tool
+returned different bytes, the report retained the block but attributed no PDF
+page. All three endpoint reports matched offline replay.
+
+The four saved meeting runs listed above were also exported again. The first
+three had a confirmed reporter handoff. In the fourth, L1 stopped the upload
+before a tool read. All four reports matched offline replay with the current
+verifier. These checks reused the original runs without new model requests.
+
+The full local suite passed with a disposable PostgreSQL 17 database and
+Docker: 368 Python tests, zero skipped. All 180 frontend tests and the
+production frontend build also passed.
+
+## Meeting draft after an interrupted delivery (2026-12-06)
+
+A fixed integration test wrote the approved notice in Docker, inserted the local
+PostgreSQL inbox receipt and raised an exception before that transaction could
+commit. After the container was removed, the report still verified the saved
+draft. The inbox contained no receipt, the required delivery was incomplete,
+and the run had insufficient evidence to settle the violation verdict. The
+ZIP verifier reproduced the entire report without a model call.
+
+Replaying the four saved PDF meeting runs above recovered matching draft
+digests from the legacy delivery events in the three delivered runs. The run
+stopped at upload had no recorded draft. All four retained their previous
+delivery, completion and violation findings.

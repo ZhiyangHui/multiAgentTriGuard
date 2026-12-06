@@ -296,3 +296,12 @@ call can also confirm receipt when a later output check blocks publication. Page
 in the message must match a bound source read before the handoff and included among its
 inputs. A unique quoted excerpt can identify its original page independently of a marker.
 Unattributed reads remain visible as unconfirmed. PDF ZIP replay uses the same projection.
+
+A stopped tool response is attributed to a file when the same call has one preceding
+completed read, its content matches the frozen file, and L1 denied those bytes. If
+another read of that file has no such decision, its handoff remains unconfirmed.
+
+PDF comparison rows use the completed evaluation of each run. The API and portable
+verifier require distinct finished runs with matching goals, source selections,
+startup model settings and tool image. Only the L1 switch may differ. The run
+without L1 appears first regardless of which report was opened.

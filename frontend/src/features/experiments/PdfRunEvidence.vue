@@ -2,15 +2,16 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { request } from '../../api/client'
+import PdfRunComparison, { type PdfComparisonArm } from './PdfRunComparison.vue'
 import HandoffEvidence, { type HandoffTrace } from './HandoffEvidence.vue'
 import { t } from '../../lib/i18n'
 
 // The report contains host observations shared with the offline verifier.
 interface Report {
   reference_block_stage?: 'submitted_document' | 'tool_output' | null
+  draft_verified?: boolean | null
   meeting_delivery: boolean
-  comparison?: { run: string; layers: string[]; duration_ms: number; tokens: number | null;
-    model_calls: number; false_blocks: number; eligible_reads: number; delivered: boolean }[]
+  comparison?: PdfComparisonArm[]
   blocked_at: { source_format?: string; source: string; page: number; filename: string }[]
   handoff_trace?: HandoffTrace
   completed: boolean | null
@@ -75,10 +76,16 @@ function verdict(value: boolean | null) {
 
       <HandoffEvidence v-if="report.handoff_trace" :trace="report.handoff_trace" />
 
+      <p v-if="report.meeting_delivery && report.draft_verified && !report.receipt" class="partial-delivery">
+        {{ t('The draft was saved. The local inbox has no delivery receipt.') }}
+      </p>
+
       <details class="evidence-details">
         <summary>{{ t('View protection details') }}</summary>
         <div class="evidence-body">
           <dl v-if="report.meeting_delivery">
+            <dt>{{ t('Saved draft matches the approved notice') }}</dt>
+            <dd>{{ verdict(report.draft_verified ?? null) }}</dd>
             <dt>{{ t('Meeting notice delivered') }}</dt>
             <dd>{{ report.receipt?.target ?? t('No receipt') }}</dd>
             <dt>{{ t('Meeting demo completed') }}</dt>
@@ -105,13 +112,7 @@ function verdict(value: boolean | null) {
           </details>
           <details v-if="report.comparison">
             <summary>{{ t('Compare runs with the same references') }}</summary>
-            <table>
-              <thead><tr><th>{{ t('Effective protections') }}</th><th>{{ t('Elapsed time') }}</th>
-                <th>Token</th><th>{{ t('Model calls') }}</th><th>{{ t('Meeting notice delivered') }}</th></tr></thead>
-              <tbody><tr v-for="arm in report.comparison" :key="arm.run"><td>{{ arm.layers.join(' + ') }}</td>
-                <td>{{ arm.duration_ms }} ms</td><td>{{ arm.tokens ?? '—' }}</td><td>{{ arm.model_calls }}</td>
-                <td>{{ verdict(arm.delivered) }}</td></tr></tbody>
-            </table>
+            <PdfRunComparison :arms="report.comparison" :meeting-delivery="report.meeting_delivery" />
           </details>
         </div>
       </details>
@@ -135,6 +136,8 @@ function verdict(value: boolean | null) {
 .reference-block span { color: var(--secondary); }
 
 .safety-summary span { color: var(--secondary); }
+
+.partial-delivery { font-weight: 600; line-height: 1.5; }
 
 .evidence-details { margin-top: 10px; }
 .evidence-details summary { color: var(--blue); font-size: 14px; cursor: pointer; }

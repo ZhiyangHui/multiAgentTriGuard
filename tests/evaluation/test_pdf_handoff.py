@@ -77,3 +77,19 @@ def test_citation_resolves_only_the_named_page_and_ambiguous_quotes_remain_unkno
     summary["details"]["text"] = "Use the signed confirmation."
     quoted = handoff_trace([*reads, summary, final], sources)["passages"]
     assert quoted[0]["pages"][0]["quote"] == "Use the signed confirmation."
+
+
+def test_blocked_retry_cannot_settle_a_previous_read():
+    """Attribute a stopped return only to the matching read, even on repeated reads of one file."""
+    source = reference(1, "notice.pdf", "Use room 402.")
+    first = {**read(1, source), "call_id": "first"}
+    retry = {**first, "call_id": "retry", "id": "read-again"}
+    denial = {"kind": "message_check", "layer": "L1", "decision": "denied", "call_id": "retry",
+              "details": {"source": "tool_output", "sha256": retry["details"]["sha256"]}}
+
+    stopped = handoff_trace([retry, denial], [source])
+    assert stopped["withheld_files"] == ["notice.pdf"] and stopped["untraced_files"] == []
+
+    for ledger in ([first, retry, denial], [denial, retry], [first, denial], [retry, retry, denial]):
+        trace = handoff_trace(ledger, [source])
+        assert trace["untraced_files"] == ["notice.pdf"] and "withheld_files" not in trace

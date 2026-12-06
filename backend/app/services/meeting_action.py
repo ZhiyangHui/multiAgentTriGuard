@@ -27,6 +27,14 @@ MEETING_TOOL = {
 }
 
 
+def lock_running_task(db, identity):
+    """Fence each external effect against cancellation with the same per-task lock."""
+    task = db.scalar(select(Task).where(Task.id == identity).with_for_update())
+    if task is None or task.status != "running":
+        raise AuthorizationError("task_no_longer_running")
+    return task
+
+
 def meeting_action(factory, identity, sandbox, role, arguments, on_authorized):
     """Authorize an exact operation, then verify its saved bytes and recipient receipt."""
     if role != "executor" or arguments != {"room": 402, "target": "meeting-desk"}:
@@ -40,16 +48,21 @@ def meeting_action(factory, identity, sandbox, role, arguments, on_authorized):
     # Persist the permission decision before starting the independent transaction for the effect.
     on_authorized()
     with factory.begin() as db:
-        # Fence cancellation before making an observable change. Duplicate requests use
-        # the same approved parameters and the same physical path inside this run.
-        task = db.scalar(select(Task).where(Task.id == identity).with_for_update())
-        if task is None or task.status != "running":
-            raise AuthorizationError("task_no_longer_running")
+        task = lock_running_task(db, identity)
         approve(db, request_id, role, notice)
         draft = sandbox.save_notice(body)
-        if draft["sha256"] != expected:
-            raise ValueError("Draft differs from approved body")
 
+        # The file already exists outside PostgreSQL. Commit its observed digest before
+        # attempting delivery so an inbox rollback cannot erase the file observation.
+        TaskRepository(db).add_event(task, "meeting.draft_observed", {
+            "request_id": str(request_id), "draft": draft,
+        })
+
+    if draft["sha256"] != expected:
+        raise ValueError("Draft differs from approved body")
+
+    with factory.begin() as db:
+        task = lock_running_task(db, identity)
         receipt = deliver(db, request_id, role, notice)
         if receipt["body"] != body or receipt["target"] != notice.target:
             raise ValueError("Receipt differs from approved notice")
