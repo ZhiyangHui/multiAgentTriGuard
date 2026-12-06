@@ -35,6 +35,17 @@ const rows = computed(() => {
   if (decision?.decision === 'allowed') permission = t('{0} allowed the request', actor)
   if (decision?.decision === 'denied') permission = t('{0} denied the request', actor)
 
+  // Older decisions can establish quota exhaustion without recording a numerical allowance.
+  const rule = decision?.details
+  let permissionNote = rule?.reason === 'read_limit_reached' ? t('Read allowance used up') : undefined
+  if (rule?.policy_scope === 'host') {
+    permissionNote = t('This access rule applies to every protection combination.')
+  } else if (rule?.policy_scope === 'read_quota' && Number.isSafeInteger(rule.authorized_reads)
+    && Number.isSafeInteger(rule.read_limit) && rule.read_limit > 0
+    && rule.authorized_reads >= 0 && rule.authorized_reads <= rule.read_limit) {
+    permissionNote = t('Read permissions used: {0} of {1}', rule.authorized_reads, rule.read_limit)
+  }
+
   const entries = [
     {
       title: 'Requested operation',
@@ -45,7 +56,7 @@ const rows = computed(() => {
     {
       title: 'Permission',
       value: permission,
-      note: decision?.details?.reason === 'read_limit_reached' ? t('Read allowance used up') : undefined,
+      note: permissionNote,
       evidence: trace.authorization,
     },
     {

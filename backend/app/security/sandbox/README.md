@@ -36,6 +36,8 @@ If removal fails, the host checks the exact container name. An unconfirmed
 removal gets its own event even after cancellation. The first failure remains
 the reason the run stopped. The same reference appears in the worker log.
 
+New boundary self-test events include host-measured elapsed milliseconds for the check. Container launch, source preparation and event persistence are outside this interval. Older events can still verify the boundaries without a timing measurement.
+
 ## Status
 
 See the implementation scope and recorded checks below. [Module milestones](../../../../docs/requirements/modules.md) · [Verification log](../../../../docs/development/verification.md) · [Project overview](../../../../README.md).

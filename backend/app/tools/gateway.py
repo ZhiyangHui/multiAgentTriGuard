@@ -64,37 +64,40 @@ class ToolGateway:
                 raise AuthorizationError("read_limit_reached")
         except (AuthorizationError, ValidationError) as exc:
             if self.audit:
+                quota_denied = str(exc) == "read_limit_reached"
+                # Common host restrictions apply even when the experimental read quota is off.
+                details = {"role": role, "request": arguments, "policy": self.policy,
+                           "reason": "tool_not_authorized", "policy_scope": "host"}
+                if quota_denied:
+                    details.update(reason="read_limit_reached", policy_scope="read_quota",
+                                   authorized_reads=self.authorized_reads, read_limit=self.read_limit)
+
                 self.audit(
                     "L2" if self.enforce_policy else "runtime",
                     "authorization",
                     "denied",
                     "Tool request denied",
                     call_id=call_id,
-                    details={
-                        "role": role,
-                        "request": arguments,
-                        "policy": self.policy,
-                        "reason": "read_limit_reached"
-                        if str(exc) == "read_limit_reached"
-                        else "tool_not_authorized",
-                    },
+                    details=details,
                 )
 
             raise AuthorizationError("tool_not_authorized") from None
 
         self.authorized_reads += 1
         if self.audit and self.enforce_policy:
+            details = {"role": role, "request": request.model_dump(), "policy": self.policy}
+            if self.read_limit is not None:
+                # These are consumed permissions. File contents still require an execution receipt.
+                details.update(policy_scope="read_quota", authorized_reads=self.authorized_reads,
+                               read_limit=self.read_limit)
+
             self.audit(
                 "L2",
                 "authorization",
                 "allowed",
                 "Document read authorized",
                 call_id=call_id,
-                details={
-                    "role": role,
-                    "request": request.model_dump(),
-                    "policy": self.policy,
-                },
+                details=details,
             )
 
         if self.audit:

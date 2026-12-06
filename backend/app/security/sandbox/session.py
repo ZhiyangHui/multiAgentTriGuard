@@ -3,6 +3,7 @@ import hashlib
 import json
 import logging
 import subprocess
+import time
 import uuid
 from contextlib import contextmanager
 
@@ -246,6 +247,8 @@ class DockerSession:
 
     def _check_boundaries(self):
         """Record the self-test separately from Agent tool use, including negative results."""
+        # Measure the host round trip for the self-test, excluding launch, staging and journaling.
+        started = time.monotonic_ns()
         with self._startup_step("boundary_check"):
             probe = json.loads(
                 self.command(["exec", self.name, "python", "-I", "/app/main.py", "--probe"])
@@ -256,6 +259,7 @@ class DockerSession:
                 for key in ("write_blocked", "network_blocked", "path_escape_blocked")
             }
             passed = all(checks.values())
+        duration_ms = (time.monotonic_ns() - started) / 1_000_000
 
         # The task can be cancelled before its regular monitoring write. Retain the
         # host failure independently, while respecting cancellation of subsequent work.
@@ -265,7 +269,7 @@ class DockerSession:
         if self.audit:
             self.audit(
                 "L3", "boundary_probe", "passed" if passed else "failed", "Isolation startup check",
-                details={**checks, "origin": "host_self_test"},
+                details={**checks, "origin": "host_self_test", "duration_ms": round(duration_ms, 3)},
             )
 
         if not passed:

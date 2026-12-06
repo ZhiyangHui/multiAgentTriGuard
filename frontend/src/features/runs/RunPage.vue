@@ -887,6 +887,10 @@ function explain(codes: string[]) {
                       }}
                     </dd>
                   </template>
+                  <template v-if="record.kind === 'boundary_probe' && Number.isFinite(record.details.duration_ms) && record.details.duration_ms >= 0">
+                    <dt>{{ t('Startup self-check time') }}</dt>
+                    <dd>{{ record.details.duration_ms.toLocaleString(languageTag, { style: 'unit', unit: 'millisecond', maximumFractionDigits: 3 }) }}</dd>
+                  </template>
                   <template v-if="record.details.reason === 'read_limit_reached'">
                     <dt>{{ t('Authorization decision') }}</dt>
                     <dd>{{ t('Read allowance used up') }}</dd>

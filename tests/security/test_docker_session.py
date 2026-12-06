@@ -40,6 +40,7 @@ def test_real_container_authorization_and_runtime_boundaries():
         probe = next(record for record in evidence if record["kind"] == "boundary_probe")
 
         assert probe["decision"] == "passed"
+        assert probe["details"]["duration_ms"] > 0
         assert all(
             probe["details"][key] is True
             for key in ["network_blocked", "write_blocked", "path_escape_blocked"]

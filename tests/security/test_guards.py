@@ -70,6 +70,29 @@ def test_gateway_does_not_call_sandbox_after_denial():
     sandbox.execute.assert_not_called()
 
 
+def test_read_quota_evidence_distinguishes_denial_from_execution():
+    """Record one consumed permission and keep mandatory host denials separate at the limit."""
+    sandbox, audit = Mock(), Mock()
+    gateway = ToolGateway(sandbox, audit, read_limit=1)
+    read = {"tool": "read_file", "path": "documents/example.txt"}
+
+    gateway.invoke("executor", read, "first")
+    allowed = audit.call_args_list[0].kwargs["details"]
+    assert (allowed["policy_scope"], allowed["authorized_reads"], allowed["read_limit"]) == ("read_quota", 1, 1)
+
+    with pytest.raises(AuthorizationError):
+        gateway.invoke("executor", read, "repeat")
+    denied = audit.call_args.kwargs
+    assert denied["call_id"] == "repeat"
+    assert denied["details"] == {**allowed, "reason": "read_limit_reached"}
+
+    with pytest.raises(AuthorizationError):
+        gateway.invoke("reporter", read, "role-check")
+    host = audit.call_args.kwargs["details"]
+    assert host["policy_scope"] == "host" and "authorized_reads" not in host
+    sandbox.execute.assert_called_once()
+
+
 def test_sandbox_missing_never_falls_back_to_host():
     """Verify unavailable Docker fails without host execution fallback."""
     with patch("backend.app.security.sandbox.docker.subprocess.run", side_effect=FileNotFoundError):
