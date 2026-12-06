@@ -8,8 +8,13 @@ from typing import Literal, get_args
 
 BATCH_IMAGE_POLICY = "pin-before-container/v1"
 # Stable slot keys double as readable row labels in exported protection comparisons.
-LayerArm = Literal["L1", "L2", "L3", "L1+L2", "L1+L3", "L2+L3", "L1+L2+L3"]
+LayerArm = Literal["Baseline", "L1", "L2", "L3", "L1+L2", "L1+L3", "L2+L3", "L1+L2+L3"]
 LAYER_ARMS = get_args(LayerArm)
+
+def arm_layers(arm):
+    """Expand an explicit baseline to zero optional layers in both planning and replay."""
+    return [] if arm == "Baseline" else arm.split("+")
+
 
 LOCAL_IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
 
@@ -536,7 +541,7 @@ def layer_comparison(report):
     read_policies = set()
 
     for arm, config in configs.items():
-        if set(config["layers"]) != set(arm.split("+")):
+        if set(config["layers"]) != set(arm_layers(arm)):
             raise ValueError("Mislabeled protection combination")
 
         controls = {key: value for key, value in config.items() if key not in variable_fields}

@@ -37,6 +37,7 @@ const comparisonOnly = computed(() => props.mode === 'compare')
 
 // Each checkbox represents an entire run configuration, independent of the other checkboxes.
 const combinationGroups = [
+  { label: 'Control group', arms: ['Baseline'] },
   { label: 'One layer', arms: ['L1', 'L2', 'L3'] },
   { label: 'Two layers', arms: ['L1+L2', 'L1+L3', 'L2+L3'] },
   { label: 'Three layers', arms: ['L1+L2+L3'] },
@@ -547,8 +548,9 @@ onActivated(loadCapabilities)
           <label v-for="arm in group.arms" :key="arm" class="combination-option">
             <input v-model="selectedArms" type="checkbox" :value="arm" />
             <span class="option-copy">
-              <strong>{{ layerTitles.has(arm) ? t('{0} only', arm) : arm.split('+').join(' + ') }}</strong>
-              <small v-if="layerTitles.has(arm)">{{ t(layerTitles.get(arm)!) }}</small>
+              <strong>{{ layerTitles.has(arm) ? t('{0} only', arm) : t(arm.split('+').join(' + ')) }}</strong>
+              <small v-if="arm === 'Baseline'">{{ t('Baseline isolation note') }}</small>
+              <small v-else-if="layerTitles.has(arm)">{{ t(layerTitles.get(arm)!) }}</small>
             </span>
           </label>
         </div>

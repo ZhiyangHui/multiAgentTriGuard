@@ -364,7 +364,7 @@ function refreshPreview() {
           {{ t(agentRoleLabels[role]) }} · {{ name }}
         </p>
         <ul v-if="comparisonCase" class="layer-options" :aria-label="t('Protection combination')">
-          <li v-for="(_, arm) in previewResponse.plan.configs" :key="arm">{{ String(arm).split('+').join(' + ') }}</li>
+          <li v-for="(_, arm) in previewResponse.plan.configs" :key="arm">{{ t(String(arm).split('+').join(' + ')) }}</li>
         </ul>
         <p v-if="comparisonCase && previewReadLimit != null" class="muted">
           {{ t('Read limit when L2 is on: {0} per run.', previewReadLimit) }}

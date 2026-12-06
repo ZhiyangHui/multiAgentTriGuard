@@ -52,7 +52,7 @@ const difference = computed(() => {
     <h4>{{ difference ? t('Different settings: {0}', difference) : t('Protection settings by run') }}</h4>
     <ul>
       <li v-for="{ row, controls, startup } in visible" :key="row.number">
-        <strong>{{ row.arm.split('+').join(' + ') }}</strong>
+        <strong>{{ t(row.arm.split('+').join(' + ')) }}</strong>
         <template v-if="controls">
           <dl>
             <div>

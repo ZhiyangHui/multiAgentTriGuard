@@ -3612,6 +3612,7 @@
                 "items": {
                   "type": "string",
                   "enum": [
+                    "Baseline",
                     "L1",
                     "L2",
                     "L3",
@@ -3622,7 +3623,7 @@
                   ]
                 },
                 "type": "array",
-                "maxItems": 7,
+                "maxItems": 8,
                 "minItems": 1
               },
               {
@@ -4507,6 +4508,7 @@
               {
                 "type": "string",
                 "enum": [
+                  "Baseline",
                   "L1",
                   "L2",
                   "L3",

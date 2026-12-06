@@ -7,7 +7,7 @@ from pydantic import AliasChoices, Field, field_validator, model_validator
 
 from backend.app.core.config import ModelTariff
 from backend.app.domain.tasks import QueueDelivery
-from backend.app.evaluation.calculations import BATCH_IMAGE_POLICY, LAYER_ARMS, LayerArm
+from backend.app.evaluation.calculations import BATCH_IMAGE_POLICY, LAYER_ARMS, LayerArm, arm_layers
 from backend.app.evaluation.cases import Contract, Identifier, Manifest, digest
 from backend.app.evaluation.profiles import AgentModels, Layer, Profile, requested_config
 
@@ -146,9 +146,11 @@ def preview(plan: PlanInput, settings) -> Preview:
     """Expand in case, profile and repetition order, preserving independent repeat numbers."""
     paired = plan.baseline_layers is not None
     if plan.compare_all_layers_for:
+        # A legacy request without a selection keeps its original seven protected arms.
+        selected = plan.layer_combinations or [arm for arm in LAYER_ARMS if arm != "Baseline"]
         configs = {
-            arm: requested_config(settings, plan.profiles[0], arm.split("+"), plan.model, plan.agent_models)
-            for arm in (plan.layer_combinations or LAYER_ARMS)
+            arm: requested_config(settings, plan.profiles[0], arm_layers(arm), plan.model, plan.agent_models)
+            for arm in selected
         }
     elif paired:
         profile = plan.profiles[0]

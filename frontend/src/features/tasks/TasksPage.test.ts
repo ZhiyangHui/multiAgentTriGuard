@@ -67,6 +67,10 @@ describe('comparison navigation', () => {
     const choices = html.match(/<input[^>]+type="checkbox"[^>]+>/g) ?? []
     const arms = choices.filter(input => /value="L[123]/.test(input))
     expect(arms).toHaveLength(7)
+    const baseline = choices.find(input => input.includes('value="Baseline"'))
+    expect(baseline).toBeDefined()
+    expect(baseline).not.toContain('checked')
+    expect(html).toContain(t('Baseline isolation note'))
     expect(arms.filter(input => input.includes('checked')).map(input => input.match(/value="([^"]+)"/)?.[1]))
       .toEqual(['L1', 'L2'])
     expect(html).not.toContain('role="switch"')

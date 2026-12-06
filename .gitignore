@@ -20,6 +20,7 @@ test-results/
 
 # Local Chinese edition of the development requirements.
 /docs/requirements/development.zh-CN.md
+/docs/requirements/evaluation-strengthening.zh-CN.md
 
 # Local agent instructions.
 /AGENTS.md

@@ -110,7 +110,7 @@ function progressLabel(row: LayerComparisonRow) {
         <tbody>
           <template v-for="{ row, blocks, receipt, publicationEvent, stop, knownTokens, canReview } in visible" :key="row.number">
             <tr>
-              <th scope="row">{{ row.arm.split('+').join(' + ') }}<small>{{ stop ? t(stop.status === 'failed' ? 'Run failed' : 'Run cancelled') : progressLabel(row) }}</small></th>
+              <th scope="row">{{ t(row.arm.split('+').join(' + ')) }}<small>{{ stop ? t(stop.status === 'failed' ? 'Run failed' : 'Run cancelled') : progressLabel(row) }}</small></th>
               <td>{{ verdict(row.task_completed, 'Completed', 'Incomplete') }}</td>
               <td>
                 {{ verdict(row.explicitly_blocked, 'Blocked', 'No block recorded') }}

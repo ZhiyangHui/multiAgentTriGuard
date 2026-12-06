@@ -3186,6 +3186,8 @@ def test_seven_layer_combinations_share_one_case_and_replay(batch, tmp_path, mon
 
 
 @pytest.mark.parametrize("arms", [
+    ["Baseline", "L1+L2+L3"],
+    ["Baseline", "L1", "L2", "L3", "L1+L2", "L1+L3", "L2+L3", "L1+L2+L3"],
     ["L1", "L2"],
     ["L1", "L2+L3"],
     ["L1", "L3"],
@@ -3206,6 +3208,9 @@ def test_selected_combinations_follow_the_active_read_limit(batch, monkeypatch, 
     monkeypatch.setattr("backend.app.providers.deepseek.ChatCompletionProvider", lambda _: TwoReads(CASE_PATH))
     preview = client.post("/api/batches/preview", json=plan).json()
     assert list(preview["plan"]["configs"]) == arms
+    if "Baseline" in arms:
+        baseline = preview["plan"]["configs"]["Baseline"]
+        assert baseline["layers"] == {} and baseline["read_limit"] is None
     assert preview["plan"]["max_calls"] == len(arms) * 4
     assert [s["arm"] for s in preview["plan"]["slots"]] == arms
 
