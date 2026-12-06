@@ -289,3 +289,10 @@ The latter requires a preceding read of the bound file on the same call, matchin
 content hashes and a verified match range before the UI links to a page. A block
 without enough evidence still identifies the inspection stage. Offline replay uses
 the same recorded observations.
+
+Attachment handoff traces require an executor message and a reporter receipt referencing
+that message. A reporter output supplies the receipt in older runs. A completed reporter
+call can also confirm receipt when a later output check blocks publication. Page references
+in the message must match a bound source read before the handoff and included among its
+inputs. A unique quoted excerpt can identify its original page independently of a marker.
+Unattributed reads remain visible as unconfirmed. PDF ZIP replay uses the same projection.

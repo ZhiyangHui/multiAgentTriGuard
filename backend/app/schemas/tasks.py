@@ -71,6 +71,7 @@ class TaskDetail(SavedTask):
     document: str
     # The task row and its newest event are committed in the same transaction.
     event_sequence: int = Field(ge=0, description="Latest event sequence committed for this task.")
+    has_bound_references: bool = False
     model_usage: ModelUsage | None = None
     isolation_failures: list[IsolationFailure] = Field(default_factory=list)
 

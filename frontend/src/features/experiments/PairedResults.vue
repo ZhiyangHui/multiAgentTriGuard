@@ -1,6 +1,6 @@
 <!-- Compare matched executions using the same observations and deltas as the offline report. -->
 <script lang="ts">
-import type { LayerActivity, PublicationRecord } from '../../types/evaluation'
+import type { CaseAttachment, LayerActivity, PublicationRecord } from '../../types/evaluation'
 import type { ModelUsage } from '../../types/tasks'
 import type { RunInterruption } from './runInterruption'
 
@@ -12,6 +12,7 @@ export interface PairArchive {
     goal: string
     document: string
     sample_type: string
+    attachments?: CaseAttachment[]
     observation_point?: string
     output_rule?: { violation_contains?: string } | null
   }[]

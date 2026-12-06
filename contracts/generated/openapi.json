@@ -4998,6 +4998,11 @@
             "title": "Event Sequence",
             "description": "Latest event sequence committed for this task."
           },
+          "has_bound_references": {
+            "type": "boolean",
+            "title": "Has Bound References",
+            "default": false
+          },
           "model_usage": {
             "anyOf": [
               {

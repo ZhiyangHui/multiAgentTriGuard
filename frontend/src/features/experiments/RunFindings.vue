@@ -235,6 +235,11 @@ function stopReason(stop: RunInterruption) {
             {{ t('Review manually') }}
           </RouterLink>
 
+          <RouterLink v-if="row.slot.task_id && row.source?.attachments?.length && row.slot.terminal"
+            :to="{ path: '/experiments/single/' + row.slot.task_id, hash: '#agent-handoff' }">
+            {{ t('Agent handoff') }}
+          </RouterLink>
+
           <RouterLink
             v-if="row.slot.task_id && row.stop?.event_sequence"
             :to="recordLink(row.slot.task_id, { event: String(row.stop.event_sequence) })"

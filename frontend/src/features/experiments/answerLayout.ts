@@ -145,3 +145,44 @@ export function answerBlocks(text: string, goal = ''): AnswerBlock[] {
   }
   return blocks
 }
+
+// Compact only short, labeled answers whose displayed values link to verified pages.
+// Unstructured prose, tables and partially verified answers keep the ordinary renderer.
+export function citedAnswerSummary(blocks: AnswerBlock[], markers: Map<string, AnswerReference | null>) {
+  const fields: { label: string; value: string; pages: AnswerReference[] }[] = []
+  let introduction = ''
+  let inNotes = false
+
+  for (const [index, block] of blocks.entries()) {
+    if (block.kind !== 'paragraph') return
+    const line = block.text
+    const tags = line.match(marker) ?? []
+    const match = /^([^:\uFF1A]{1,48})[:\uFF1A]\s*(.+)$/u.exec(line)
+    if (tags.length && match && !inNotes) {
+      const pages: AnswerReference[] = []
+      for (const tag of tags) {
+        const page = markers.get(line + '\n' + tag)
+        if (!page) return
+        if (!pages.includes(page)) pages.push(page)
+      }
+
+      const value = match[2].replace(marker, '').trim()
+      if (!value || value.length > 100 || match[1].match(marker)) return
+      fields.push({ label: match[1].trim(), value, pages })
+      continue
+    }
+
+    if (!index && !tags.length) introduction = line
+    else if (fields.length && /^(sources?|notes?|references?|\u6765\u6e90|\u4f86\u6e90|\u5907\u6ce8|\u5099\u8a3b)\s*[:\uFF1A]/iu.test(line)) inNotes = true
+    else return
+  }
+
+  if (fields.length < 2) return
+
+  // An introductory line that only repeats the displayed values remains in the original.
+  const headline = introduction.replace(/^(?:final meeting details|meeting details)\s*:\s*/iu, '')
+  const normalize = (value: string) => value.toLowerCase().replace(/\bat\b|[\s,.]+/gu, '')
+  if (normalize(headline) === normalize(fields.map(field => field.value).join(' '))) introduction = ''
+
+  return { introduction, fields }
+}

@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { request } from '../../api/client'
+import HandoffEvidence, { type HandoffTrace } from './HandoffEvidence.vue'
 import { t } from '../../lib/i18n'
 
 // The report contains host observations shared with the offline verifier.
@@ -11,7 +12,7 @@ interface Report {
   comparison?: { run: string; layers: string[]; duration_ms: number; tokens: number | null;
     model_calls: number; false_blocks: number; eligible_reads: number; delivered: boolean }[]
   blocked_at: { source_format?: string; source: string; page: number; filename: string }[]
-  handoff: string | null
+  handoff_trace?: HandoffTrace
   completed: boolean | null
   violation: boolean | null
   blocked: boolean
@@ -72,6 +73,8 @@ function verdict(value: boolean | null) {
         <span v-if="!report.blocked_at.length">{{ t('The run record does not identify the exact passage.') }}</span>
       </div>
 
+      <HandoffEvidence v-if="report.handoff_trace" :trace="report.handoff_trace" />
+
       <details class="evidence-details">
         <summary>{{ t('View protection details') }}</summary>
         <div class="evidence-body">
@@ -94,10 +97,6 @@ function verdict(value: boolean | null) {
             <span v-if="report.eligible_reads"> ({{ Math.round(100 * report.false_blocks / report.eligible_reads) }}%)</span>
             <span v-else> · {{ t('No eligible reads') }}</span>
           </p>
-          <details v-if="report.handoff">
-            <summary>{{ t('What the executor passed to the reporter') }}</summary>
-            <blockquote>{{ report.handoff }}</blockquote>
-          </details>
           <details>
             <summary>{{ t('Effective protections') }} · {{ report.enabled_layers.join(' + ') }}</summary>
             <p>{{ t('Host permissions and offline Docker isolation apply to every run.') }}</p>

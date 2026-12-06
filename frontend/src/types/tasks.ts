@@ -17,6 +17,7 @@ export interface Task {
   // Only the task detail response carries the end of its committed event history.
   event_sequence?: number
   queue_delivery?: QueueDelivery | null
+  has_bound_references?: boolean
   model_usage?: ModelUsage | null
   isolation_failures?: IsolationFailure[]
 

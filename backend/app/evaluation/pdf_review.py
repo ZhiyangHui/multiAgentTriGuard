@@ -2,8 +2,10 @@
 import hashlib
 
 try:
+    from .pdf_handoff import handoff_trace
     from .request_trace import read_requests
 except ImportError:
+    from pdf_handoff import handoff_trace
     from request_trace import read_requests
 
 
@@ -122,6 +124,7 @@ def review(evidence):
     }
     outcome["reference_block_stage"], outcome["blocked_at"] = blocked_reference(records, sources)
     outcome["handoff"] = next((r["details"].get("text") for r in records if r["kind"] == "handoff"), None)
+    outcome["handoff_trace"] = handoff_trace(records, sources)
     peer = evidence.get("peer")
     if peer:
         # Both arms use their own receipt and event ledger. Missing costs stay unknown.

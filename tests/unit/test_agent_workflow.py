@@ -84,6 +84,10 @@ def test_two_agents_receive_real_tool_evidence_and_all_layers_are_recorded():
     assert "Fictional research material." in provider.calls[2][-1]["content"]
 
     records = result["monitoring"]["records"]
+    handoff = next(record for record in records if record["kind"] == "handoff")
+    reporter = next(record for record in records if record["kind"] == "model_request" and record["agent"] == "reporter")
+    assert reporter["details"]["input_handoff"] == handoff["id"]
+
     authorization = next(r for r in records if r["kind"] == "authorization")
 
     assert {r["layer"] for r in records if r["call_id"] == authorization["call_id"]} == {

@@ -102,6 +102,6 @@ def bundle(db, evidence, owner):
             if extension not in {"pdf", "docx", "md"}:
                 raise ValueError("Unknown source format")
             archive.writestr(f"sources/S{number}.{extension}", original.body)
-        for module in ("pdf_review.py", "request_trace.py", "verify_pdf_run.py"):
+        for module in ("pdf_review.py", "pdf_handoff.py", "request_trace.py", "verify_pdf_run.py"):
             archive.write(code / module, module)
     return buffer.getvalue()

@@ -91,7 +91,12 @@ def detail(task_id: UUID, identity=Depends(owner), db=Depends(session)):
     if task.status not in TERMINAL:
         return view
 
+    view.has_bound_references = bool((task.result or {}).get("pdf_run"))
     if task.status in {Status.FAILED, Status.CANCELLED}:
+        # Interrupted workers may have persisted reads before they could save a result snapshot.
+        view.has_bound_references = db.scalar(select(Event.id).where(
+            Event.task_id == task_id, Event.kind == "pdf.bound",
+        ).limit(1)) is not None
         view.isolation_failures = isolation_failures(db, [task_id]).get(task_id, [])
 
     result = task.result or {}

@@ -165,3 +165,11 @@ an unknown delivery outcome.
 When a task specifies a pipe-delimited first line, its answer displays the requested fields in order. Labeled explanations retain their original citation context, with the verbatim text available for comparison.
 
 Published answers render emphasis, lists and pipe tables as escaped Vue content. The result centers on the original conclusion and comparison. Later calculations and the verified page index can be expanded independently.
+
+**Agent handoff** on an attachment result shows the executor's received statements
+and opens their original pages. The per-run findings in a batch link to the same
+view. Reads without an attributable message are listed separately.
+
+For short labeled answers with verified citations, the result shows each value next to
+its original page. The full answer retains any qualifications. The handoff lists each
+cited document once, and its full message keeps links beside individual statements.

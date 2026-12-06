@@ -454,6 +454,8 @@ const groups = computed<ComparisonGroup[]>(() => {
       <p v-else>{{ t('Not recorded') }}</p>
     </template>
   </ExperimentReport>
+
+  <PdfRunEvidence v-if="task?.has_bound_references && !task.result?.pdf_run" :run-id="task.id" />
   <p
     v-else-if="!error"
     role="status"

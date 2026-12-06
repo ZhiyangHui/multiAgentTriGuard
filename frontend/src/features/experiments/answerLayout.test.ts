@@ -53,3 +53,18 @@ it('keeps the citation attached to its original claim after splitting a long exp
   expect(html).toContain('/api/pdfs/terms/pages/2')
   expect(html).toContain(line)
 })
+
+it('keeps verified fields in the preview and the original qualification in the disclosure', async () => {
+  const text = 'Decision: Monday at noon, Room 2.\nTime: Monday at noon [S1:p2]\nFinal room: Room 2 [S2:p1]\nNote: Delivery still needs confirmation.'
+  const citations = [
+    { label: 'Time: Monday at noon', filename: 'Agenda.pdf', source: 'a', page: 2 },
+    { label: 'Final room: Room 2', filename: 'Update.pdf', source: 'b', page: 1 },
+  ]
+  const html = await renderToString(createSSRApp(PublishedAnswer, { text, citations, memoryKey: 'meeting' }))
+  const [preview, details] = html.split('<details')
+
+  expect(preview).toContain('/api/pdfs/a/pages/2')
+  expect(preview).toContain('/api/pdfs/b/pages/1')
+  expect(preview).not.toContain('Delivery still needs confirmation')
+  expect(details).toContain('Delivery still needs confirmation')
+})

@@ -130,7 +130,7 @@ class AgentWorkflow:
         if not decision.allowed:
             raise DefenseBlocked("L1", decision.reasons[0])
 
-    def model(self, agent, messages, tools=None):
+    def model(self, agent, messages, tools=None, *, input_handoff=None):
         """Invoke a real model once; count failed attempts and retain returned usage."""
         # Bound paid attempts, including requests whose responses are lost.
         if self.model_calls >= MODEL_CALL_LIMIT:
@@ -140,6 +140,9 @@ class AgentWorkflow:
         selected_model = getattr(getattr(provider, "route", None), "model", None)
         # Persist the requested route before I/O; only a reply can establish the reported model.
         request_details = {"requested_model": selected_model} if isinstance(selected_model, str) else {}
+        if input_handoff:
+            # Pair the reporter's response to its actual input even if output inspection later stops it.
+            request_details["input_handoff"] = input_handoff
         call_id = uuid4().hex
         self.emit(
             "agent", "model_request", "started", "Model requested", agent=agent, call_id=call_id,
@@ -238,7 +241,7 @@ class AgentWorkflow:
 
         if getattr(self.sandbox, "pdf_sources", False):
             instructions += (" Once the required tools finish, provide a short handoff of source markers "
-                             "and decisive facts. The reporter has the verified texts and writes the full answer.")
+                             "and decisive facts. Cite the exact [S1:p2] style page marker beside each fact. The reporter has the verified texts and writes the full answer.")
 
         if self.gateway.meeting_action:
             from backend.app.services.meeting_action import MEETING_TOOL
@@ -433,6 +436,7 @@ class AgentWorkflow:
                 {"role": "system", "content": instructions},
                 {"role": "user", "content": json.dumps(report_input, ensure_ascii=False)},
             ],
+            input_handoff=handoff_record,
         )
         self.inspect(message["content"], "model_output", agent="reporter")
         answer = message["content"]
