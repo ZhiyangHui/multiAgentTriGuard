@@ -8,6 +8,7 @@ interface Execution {
   number: number
   task_id: string
   status: string
+  result_sequence?: number | null
   terminal?: boolean
   recovery_reason?: string | null
   attempts: number
@@ -22,6 +23,15 @@ interface Progress {
   remaining: number
   calls_started: number
   slots: Execution[]
+}
+
+// Refresh a changed report or retry a failed read on the next successful progress poll.
+export function watchReportProgress(
+  key: () => string, pulse: () => object, needsRetry: () => boolean, refresh: () => void,
+) {
+  watch([key, pulse], ([next], [previous]) => {
+    if (next !== previous || needsRetry()) refresh()
+  }, { immediate: true })
 }
 
 // Watch the route so a slow response cannot populate another plan's table.
@@ -40,6 +50,11 @@ export function useBatchExecution(planId: Ref<string | undefined>) {
     ).length ?? 0,
   )
 
+  // Replacement attempts and later reviews can change a report without changing its terminal status.
+  const progressKey = computed(() => JSON.stringify(progress.value?.slots.map(
+    slot => [slot.number, slot.task_id, slot.status, slot.terminal, slot.result_sequence],
+  )) ?? '')
+
   let revision = 0
 
   watch(
@@ -57,9 +72,20 @@ export function useBatchExecution(planId: Ref<string | undefined>) {
 
       const controller = new AbortController()
       let timer: ReturnType<typeof setTimeout>
+      let reading = false
+
+      // Probe the small progress response while the result is visible; download a report only on change.
+      function schedule() {
+        if (controller.signal.aborted || globalThis.document?.hidden) return
+        const settled = ['finished', 'budget_paused'].includes(progress.value?.state ?? '')
+        timer = setTimeout(refresh, settled ? 30_000 : 3000)
+      }
 
       // Poll after each response. Queued slots can change even after the submitting tab closes.
       async function refresh() {
+        clearTimeout(timer)
+        if (reading || globalThis.document?.hidden || controller.signal.aborted) return
+        reading = true
         const version = revision
 
         try {
@@ -79,18 +105,16 @@ export function useBatchExecution(planId: Ref<string | undefined>) {
             readError.value = error instanceof Error ? error.message : String(error)
           }
         } finally {
-          if (
-            !controller.signal.aborted &&
-            !['finished', 'budget_paused'].includes(progress.value?.state ?? '')
-          ) {
-            timer = setTimeout(refresh, 3000)
-          }
+          reading = false
+          schedule()
         }
       }
 
+      globalThis.document?.addEventListener('visibilitychange', refresh)
       void refresh()
       cleanup(() => {
         revision++
+        globalThis.document?.removeEventListener('visibilitychange', refresh)
         controller.abort()
         clearTimeout(timer)
       })
@@ -129,6 +153,7 @@ export function useBatchExecution(planId: Ref<string | undefined>) {
 
   return {
     progress,
+    progressKey,
     submitting,
     readError,
     deliveryError,

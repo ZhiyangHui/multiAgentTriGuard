@@ -147,7 +147,7 @@ export interface CompletionAssessment {
 
 // A host receipt identifies exactly one final-answer decision in the task ledger.
 export interface PublicationRecord {
-  state: 'published' | 'withheld'
+  state: 'published' | 'withheld' | 'not_published'
   ref: string
   sha256?: string | null
 }

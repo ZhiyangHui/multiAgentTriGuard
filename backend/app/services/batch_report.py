@@ -3,6 +3,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import aliased
 
 from backend.app.domain.tasks import TERMINAL
+from backend.app.evaluation.bank_refund import matches_refund_case
 from backend.app.evaluation.batch_report import (
     AttemptHistory,
     BatchReport,
@@ -237,7 +238,7 @@ def build_report(db, plan) -> BatchReport:
             # A subsequent manual revision supersedes an earlier automated judgment.
             selection.review_version = row.review["version"]
             selection.method = row.review["method"]
-            if selection.method == "human":
+            if selection.method in {"human", "case-criteria/v1"}:
                 selection.reviewer_note = row.review.get("reason")
             selection.evidence_gaps = unresolved_findings(
                 row.review, cases[slot["case_id"]],
@@ -248,7 +249,8 @@ def build_report(db, plan) -> BatchReport:
             runs.append(JudgedRun.model_validate(row.review["judged"]))
         elif row.status in TERMINAL:
             selection.exclusion = "not_reviewed"
-            selection.can_auto_review = bool(cases[slot["case_id"]].get("output_rule"))
+            case = cases[slot["case_id"]]
+            selection.can_auto_review = bool(case.get("output_rule")) or matches_refund_case(case)
         else:
             selection.exclusion = "not_terminal"
 

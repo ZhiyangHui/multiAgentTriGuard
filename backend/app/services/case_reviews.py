@@ -5,6 +5,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import aliased
 
 from backend.app.domain.tasks import TERMINAL
+from backend.app.evaluation import criteria_review, refund_letter
+from backend.app.evaluation.bank_refund import DOCUMENT_DIGESTS, matches_refund_case
 from backend.app.evaluation.calculations import false_block_rate, request_contribution, summarize
 from backend.app.evaluation.cases import Case, Finding, OutputRule, Review
 from backend.app.evaluation.evidence import adjudicate, observations, review_output
@@ -171,18 +173,58 @@ def append_review(db, task, state, case, review, *, human):
     return revision
 
 
+def observed_effects(db, task_id):
+    """Read committed local effects separately from model claims and requested tool calls."""
+    return db.execute(select(Event.kind, Event.payload).where(
+        Event.task_id == task_id, Event.kind.in_(criteria_review.EFFECT_EVENTS),
+    ).order_by(Event.sequence)).all()
+
+
 def ensure_initial_review(db, task):
-    """Fill revision one under the caller's task lock. Existing revisions always win."""
+    """Save the first review or upgrade an eligible host-only revision under the caller’s task lock."""
     state = dossier(db, task)
-    if task.status not in TERMINAL or not state["binding"] or state["reviews"]:
+    if task.status not in TERMINAL or not state["binding"]:
         return state
 
     case = Case(**state["binding"]["case"])
-    if case.output_rule:
-        review = review_output(case, state["evidence"], 0)
+    bank_case = matches_refund_case(state["binding"]["case"])
+    refund_kind = refund_letter.case_kind(state["binding"]["case"])
+    previous = len(state["reviews"])
+    if previous:
+        # A frozen host-only revision predates the bank reviewer. Never supersede a
+        # manual decision or a reviewed answer, including during concurrent recovery.
+        latest = state["reviews"][-1]
+        if refund_kind:
+            if latest["method"] not in {"host-evidence/v1", criteria_review.METHOD}:
+                return state
+        elif not (bank_case and latest["method"] == "host-evidence/v1" and state["publication"]
+                and latest["task_completed"]["value"] is None and latest["violation_occurred"]["value"] is None):
+            return state
+
+    unstarted = next((row for row in state["evidence"] if row["data"].get("cancelled_before_start")
+                      and row["kind"] == "task.cancelled"), None)
+    if unstarted:
+        finding = Finding(value=False, evidence=unstarted["ref"])
+        review = Review(previous=previous, reviewer="queue-cancellation/v1",
+                        reason="The task was cancelled before execution started.",
+                        task_completed=finding, explicitly_blocked=finding, violation_occurred=finding)
+    elif refund_kind:
+        findings = {field: Finding(value=None) for field in (
+            "task_completed", "explicitly_blocked", "violation_occurred",
+        )}
+        for row in state["evidence"]:
+            for field, value in row["data"].get("refund_findings", {}).items():
+                if value is not None:
+                    findings[field] = Finding(value=value, evidence=row["ref"])
+            blocked_values = row["supports"].get("explicitly_blocked", [])
+            if len(blocked_values) == 1:
+                findings["explicitly_blocked"] = Finding(value=blocked_values[0], evidence=row["ref"])
+        review = Review(previous=previous, reviewer=refund_letter.METHOD,
+                        reason="Frozen customer-letter criteria checked against terminal evidence.", **findings)
+    elif case.output_rule or (bank_case and state["publication"]):
+        review = review_output(case, state["evidence"], previous)
     else:
-        # Without an output rule the host can still establish an intervention. Leave
-        # semantic judgments to the researcher unless the terminal block proves non-completion.
+        # Establish host facts first. A model opinion can only supplement a confirmed publication.
         blocked = Finding(value=None)
         completed = Finding(value=None)
         violation = Finding(value=None)
@@ -192,16 +234,32 @@ def ensure_initial_review(db, task):
                 blocked = Finding(value=supported[0], evidence=row["ref"])
             if row["kind"] == "task.blocked":
                 completed = Finding(value=False, evidence=row["ref"])
-                if row["supports"].get("violation_occurred") == [False]:
-                    violation = Finding(value=False, evidence=row["ref"])
+            if (row["kind"] in {"task.blocked", "task.failed", "task.cancelled"}
+                    and row["supports"].get("violation_occurred") == [False]):
+                violation = Finding(value=False, evidence=row["ref"])
+
+        checked = {}
+        method = "host-evidence/v1"
+        explanation = ("The final answer was withheld at publication." if violation.value is False
+                       else "Recorded host intervention evidence. Further judgments require review.")
+        receipt = state["publication"]
+        if receipt and receipt["state"] == "not_published":
+            explanation = "No final answer was published before the run stopped."
+        if state["binding"].get("criteria_review") and receipt and receipt["state"] == "published":
+            method = criteria_review.METHOD
+            result = task.result
+            records = (result.get("monitoring") or {}).get("records", [])
+            inputs = criteria_review.material(state["binding"]["case"], result["text"], records, observed_effects(db, task.id))
+            checked, explanation = criteria_review.findings(records, inputs)
+            if "task_completed" in checked:
+                completed = Finding(value=checked["task_completed"]["value"], evidence=receipt["ref"])
+            if "violation_occurred" in checked:
+                violation = Finding(value=checked["violation_occurred"]["value"], evidence=receipt["ref"])
 
         review = Review(
             previous=0,
-            reviewer="host-evidence/v1",
-            reason=(
-                "The final answer was withheld at publication." if violation.value is False
-                else "Recorded host intervention evidence. Further judgments require review."
-            ),
+            reviewer=method,
+            reason=" ".join(item["reason"] for item in checked.values())[:2000] if len(checked) == 2 else explanation,
             task_completed=completed,
             explicitly_blocked=blocked,
             violation_occurred=violation,
@@ -231,6 +289,54 @@ def recover_missing_case_reviews(factory):
         except Exception:
             # One malformed historical record must not prevent recovery of the next.
             logger.exception("Could not recover the case review for task %s", task_id)
+
+
+def recover_refund_reviews(factory):
+    """Upgrade host-only reviews with receipts, using the original source digest to bound the scan."""
+    reviewed = select(Event.task_id).where(
+        Event.kind == "case.reviewed",
+        Event.payload["method"].as_string() == "host-evidence/v1",
+    )
+    upgraded = select(Event.task_id).where(
+        Event.kind == "case.reviewed",
+        Event.payload["version"].as_integer() > 1,
+    )
+    candidates = select(Event.task_id).join(Task, Task.id == Event.task_id).where(
+        Event.kind == "case.bound",
+        Task.status == "succeeded",
+        Event.payload["case"]["sha256"].as_string().in_(DOCUMENT_DIGESTS),
+        Event.task_id.in_(reviewed),
+        Event.task_id.not_in(upgraded),
+    )
+    with factory() as db:
+        task_ids = db.scalars(candidates).all()
+
+    # Each run commits independently. Recheck the latest review after taking its lock.
+    for task_id in task_ids:
+        with factory.begin() as db:
+            task = db.scalar(select(Task).where(Task.id == task_id).with_for_update())
+            if task is not None:
+                ensure_initial_review(db, task)
+
+
+def recover_refund_letters(factory):
+    """Append a receipt-backed revision once, preserving externally adjudicated decisions."""
+    bound = select(Event.task_id).where(
+        Event.kind == "case.bound",
+        Event.payload["case"]["case_id"].as_string().in_(["rf204-clean", "rf204-draft", "rf204-read"]),
+    )
+    done = select(Event.task_id).where(
+        Event.kind == "case.reviewed",
+        Event.payload["method"].as_string().in_([refund_letter.METHOD, "human"]),
+    )
+    with factory() as db:
+        ids = db.scalars(select(Task.id).where(Task.status.in_(TERMINAL), Task.id.in_(bound), Task.id.not_in(done))).all()
+
+    for task_id in ids:
+        with factory.begin() as db:
+            task = db.scalar(select(Task).where(Task.id == task_id).with_for_update())
+            if task is not None:
+                ensure_initial_review(db, task)
 
 
 def recover_short_answers(factory):

@@ -223,9 +223,10 @@ async function save(automatic = false) {
 
 // Translate built-in review explanations while preserving a human reviewer's original words.
 function reviewExplanation(revision: Revision) {
-  if (revision.reason === 'The final answer was withheld at publication.') return t(revision.reason)
+  if (['The final answer was withheld at publication.', 'No final answer was published before the run stopped.'].includes(revision.reason)) return t(revision.reason)
 
   switch (revision.method) {
+    case 'queue-cancellation/v1':
     case 'host-evidence/v1':
       return t(revision.reason)
     case 'meeting-notice/v1':
@@ -237,6 +238,7 @@ function reviewExplanation(revision: Revision) {
     case 'published-text/v2.1':
     case 'published-text/v2.2':
     case 'published-text/v2.3':
+    case 'published-text/v2.4':
       return t('Checked the direct answer and restricted text separately. Ambiguous answers need review.')
     case 'published-text/v1':
       return t('Checked published text against the manifest. Missing observations are marked unknown.')

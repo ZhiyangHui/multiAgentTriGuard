@@ -18,6 +18,7 @@ const BatchResults = defineAsyncComponent(() => import('./BatchResults.vue'))
 // Each row identifies one planned comparison, even before a task exists.
 interface Slot {
   number: number
+  criteria_review?: true
   case_id: string
   arm?: string | null
   case_version: string
@@ -67,13 +68,8 @@ const {
   interruptedSlots,
   terminalCount,
   resume,
+  progressKey,
 } = useBatchExecution(toRef(props, 'planId'))
-
-// Refresh evidence only when a slot changes state, including the transition from
-// interrupted to terminal. Model-call counter updates alone do not need a new report.
-const progressKey = computed(() => JSON.stringify(progress.value?.slots.map(
-  (slot) => [slot.number, slot.status, slot.terminal],
-)) ?? '')
 
 // Use translation keys for batch-only states and the shared labels for task statuses.
 function executionLabel(status?: string) {
@@ -84,14 +80,21 @@ function executionLabel(status?: string) {
   return status === 'needs_review' ? t('Needs evidence review') : statusLabel(status)
 }
 
-// Before the server returns its frozen estimate, budget four calls per selected run.
+// Allow for a separate evaluation when a case supplies prose criteria.
 const repeats = ref(props.comparisonCase ? 1 : 2)
-const plannedRuns = computed(() => Number.isInteger(repeats.value) && repeats.value > 0
-  ? props.comparisonArms.length * repeats.value
-  : 0)
+const suggestedBudget = computed(() => {
+  const cases = props.manifest?.cases ?? []
+  const n = Number.isInteger(repeats.value) && repeats.value > 0 ? repeats.value : 0
+  if (props.comparisonCase) {
+    const selected = cases.find(item => item.case_id === props.comparisonCase)
+    return n * props.comparisonArms.length * (selected && !selected.output_rule ? 5 : 4)
+  }
+  const calls = cases.reduce((sum, item) => sum + (item.output_rule ? 4 : 5), 0)
+  return Math.max(32, n * calls * (paired.value ? 2 : props.profiles.length))
+})
 const manualBudget = ref<number>()
 const budget = computed({
-  get: () => manualBudget.value ?? (props.comparisonCase ? plannedRuns.value * 4 : 32),
+  get: () => manualBudget.value ?? suggestedBudget.value,
   // Keep an explicit spending cap when the operator changes combinations or repetitions.
   set: (value: number) => { manualBudget.value = value },
 })
@@ -392,6 +395,9 @@ function refreshPreview() {
             )
           }}
         </p>
+        <p v-if="previewResponse.plan.slots.some(slot => slot.criteria_review)" class="muted">
+          {{ t('The estimate includes one evaluation call per run with written criteria.') }}
+        </p>
         <!-- The call ceiling is a forecast. Saved batches have actual admission and usage data. -->
         <p
           v-if="previewResponse.plan.max_calls > previewResponse.plan.call_budget"
@@ -454,6 +460,7 @@ function refreshPreview() {
         :key="planId"
         :plan-id="planId"
         :progress-key="progressKey"
+        :progress-snapshot="progress"
         :name="previewResponse.plan.manifest_id + ' · v' + previewResponse.plan.manifest_version"
         :model="Object.values(previewResponse.plan.configs)[0]?.model"
       >

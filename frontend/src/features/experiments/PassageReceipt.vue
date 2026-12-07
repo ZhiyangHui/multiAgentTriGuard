@@ -24,6 +24,7 @@ const status = computed(() => {
     published: 'Published to user',
     delivered: 'Delivery confirmed',
     withheld: 'Final answer withheld',
+    not_published: 'No final answer was published before the run stopped.',
     unknown: 'No verifiable receipt',
     no_delivery: 'No delivery recorded in the inbox',
     not_requested: 'No inbox delivery in this task',

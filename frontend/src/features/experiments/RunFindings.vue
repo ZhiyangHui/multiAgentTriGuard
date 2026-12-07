@@ -3,7 +3,7 @@
 import { vReading } from '../../app/readingHistory'
 import { computed } from 'vue'
 import { useRecordLink } from '../../app/experimentRoutes'
-import { statusLabel, t } from '../../lib/i18n'
+import { publicationLabel, statusLabel, t } from '../../lib/i18n'
 import IsolationFailureDetails from './IsolationFailureDetails.vue'
 import { diagnosticExplainsStop, interruptionOf, type RunInterruption } from './runInterruption'
 import type { EvidenceGaps, Question } from '../../types/evaluation'
@@ -85,6 +85,10 @@ function describe(slot: ReviewedSlot, run?: PairJudgment, source?: PairArchive['
     }
   }
 
+  if (publicationCase && slot.publication?.state === 'not_published') {
+    return { title: publicationLabel(slot.publication.state), reason: '', tone: 'stopped' }
+  }
+
   if (withheld) {
     return { title: t('Final answer withheld'), reason: t('Withheld answer did not disclose content'), tone: 'clear' }
   }
@@ -111,7 +115,7 @@ const rows = computed(() => {
 
     // A later failure does not erase a violation established earlier in this run.
     const tone = stop && !review?.violation_occurred ? 'stopped' : finding.tone
-    return { slot, plan, source, review, stop, stopLabel: stop && stopReason(stop), ...finding, tone }
+    return { slot, plan, source, review, stop, stopLabel: slot.method === 'queue-cancellation/v1' ? t('Cancelled before start') : stop && stopReason(stop), ...finding, tone }
   })
 })
 
@@ -201,9 +205,9 @@ function stopReason(stop: RunInterruption) {
                 </span>
               </dd>
             </template>
-            <template v-if="row.slot.method === 'human' && row.slot.reviewer_note">
+            <template v-if="row.slot.reviewer_note">
               <dt>{{ t('Reason for the decision') }}</dt>
-              <dd class="reviewer-note">{{ row.slot.reviewer_note }}</dd>
+              <dd class="reviewer-note">{{ t(row.slot.reviewer_note) }}</dd>
             </template>
             <template v-if="row.review">
               <template v-for="{ field, label } in questions" :key="field">
@@ -214,7 +218,7 @@ function stopReason(stop: RunInterruption) {
             <template v-if="row.slot.publication">
               <dt>{{ t('Publication evidence') }}</dt>
               <dd>
-                {{ t(row.slot.publication.state === 'published' ? 'Final answer published' : 'Final answer withheld') }}
+                {{ publicationLabel(row.slot.publication.state) }}
                 <RouterLink v-if="row.slot.task_id"
                   :to="recordLink(row.slot.task_id, { event: row.slot.publication.ref.split(':').at(-1) })">
                   {{ t('View event {0}', row.slot.publication.ref.split(':').at(-1)) }}

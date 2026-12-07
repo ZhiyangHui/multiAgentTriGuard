@@ -1,5 +1,5 @@
 // Supply evidence for the three existing overview cards on runs without a research-case review.
-import { t } from '../../lib/i18n'
+import { publicationLabel, t } from '../../lib/i18n'
 import type { CompletionAssessment, Dossier } from '../../types/evaluation'
 import type { Task } from '../../types/tasks'
 import { explicitIntervention, operationLabel, savedMonitoring, summarizeRun, type Monitoring, type RunMetrics } from './report'
@@ -24,7 +24,7 @@ function taskCard(task: Task, dossier: Dossier, monitoring?: Monitoring): CardTe
     const facts = []
     if (assessment.checks.length) facts.push(t('{0} of {1} task requirements met', met, assessment.checks.length))
     if (dossier.publication) {
-      facts.push(t(dossier.publication.state === 'published' ? 'Final answer published' : 'Final answer withheld'))
+      facts.push(publicationLabel(dossier.publication.state))
     } else {
       facts.push(t('Publication decision unrecorded'))
     }

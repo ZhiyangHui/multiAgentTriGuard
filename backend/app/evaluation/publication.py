@@ -5,6 +5,11 @@ from hashlib import sha256
 
 def make_receipt(status, text):
     """Describe only the public final-answer field, never a private candidate or browser read."""
+    if status in {"failed", "cancelled"}:
+        if text is not None:
+            raise ValueError("A stopped run cannot commit a public final answer")
+        return {"state": "not_published"}
+
     if status == "blocked":
         if text is not None:
             raise ValueError("A withheld final answer must not contain public text")

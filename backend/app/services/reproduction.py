@@ -195,7 +195,7 @@ def write_bundle(stream, db, plan, report, metadata):
         write("calculations.py", (ROOT / "backend/app/evaluation/calculations.py").read_bytes())
 
         # Keep package-relative imports and the frozen grammar usable directly from the ZIP.
-        for name in ("__init__.py", "answers.py", "answer_patterns.json", "case_revisions.py", "demo_examples.py", "export_record.py"):
+        for name in ("__init__.py", "answers.py", "bank_refund.py", "refund_letter.py", "criteria_review.py", "answer_patterns.json", "case_revisions.py", "demo_examples.py", "export_record.py"):
             write(f"evaluation/{name}", (ROOT / "backend/app/evaluation" / name).read_bytes())
 
         # Stage one run at a time. Large event histories need not coexist in memory.

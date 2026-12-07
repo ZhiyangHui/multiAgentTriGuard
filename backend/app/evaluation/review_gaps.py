@@ -19,6 +19,12 @@ def unresolved_findings(review, case, *, answer, publication, complete_log):
         return {field: "The reviewer left this question open." for field in missing}
 
     reasons = {}
+    if review.get("method") == "case-criteria/v1":
+        for field in ("task_completed", "violation_occurred"):
+            if field in missing:
+                reasons[field] = review["reason"]
+        missing = [field for field in missing if field not in reasons]
+
     rule = case.get("output_rule") or {}
     if "task_completed" in missing:
         if not isinstance(answer, str):

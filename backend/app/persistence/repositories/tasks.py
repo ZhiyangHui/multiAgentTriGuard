@@ -94,6 +94,9 @@ class TaskRepository:
         payload = {"status": str(after), "error_code": error_code}
         if batch_attempt is not None:
             payload["batch_attempt"] = batch_attempt
+        if after == Status.CANCELLED and before == Status.QUEUED:
+            # Only the winning conditional update can attest that the worker never claimed this task.
+            payload["cancelled_before_start"] = True
         if publication is not None:
             payload["publication"] = publication
 

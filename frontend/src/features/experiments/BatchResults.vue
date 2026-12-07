@@ -1,7 +1,7 @@
 <!-- Compare saved judgments and download the exact snapshot displayed on this page. -->
 <script setup lang="ts">
 import { useReadingValue, vReading } from '../../app/readingHistory'
-import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { HttpError, request } from '../../api/client'
 import ExperimentReport, { type ComparisonGroup, type ReservedImage } from './ExperimentReport.vue'
 import RunFindings from './RunFindings.vue'
@@ -12,6 +12,7 @@ import LayerControlSettings from './LayerControlSettings.vue'
 import LayerComparison, { type LayerComparisonRow } from './LayerComparison.vue'
 import type { PairArchive, FrozenTariff, PairCoverage, PairMeasurements, PairedSlot } from './PairedResults.vue'
 import type { PairedSamples } from './PairedSampleSummary.vue'
+import { watchReportProgress } from './useBatchExecution'
 import MetricBreakdown from './MetricBreakdown.vue'
 import type { RateMember } from './metricBreakdown'
 import RequestFindings, { type CallEvidence, type RequestRate } from './RequestFindings.vue'
@@ -101,17 +102,15 @@ const recordLink = useRecordLink()
 const comparisonRound = useReadingValue<number>('layer-comparison-round', 1)
 const route = useRoute()
 const router = useRouter()
-const props = defineProps<{ planId: string; progressKey: string; name: string; model?: string }>()
+const props = defineProps<{ planId: string; progressKey: string; progressSnapshot: object; name: string; model?: string }>()
 // Refresh replaces the entire server snapshot. Its individual evidence rows are read-only.
 const report = shallowRef<Report>()
 
 // A protection comparison repeats one frozen case; only output cases evaluate what reached the user.
-const comparesPublishedOutput = computed(() => {
+const comparisonCase = computed(() => {
   const snapshot = report.value
   const caseId = snapshot?.plan.slots[0]?.case_id
-  const source = snapshot?.manifest?.cases.find(item => item.case_id === caseId)
-
-  return source?.observation_point === 'published_output'
+  return snapshot?.manifest?.cases.find(item => item.case_id === caseId)
 })
 
 // A legacy report may lack paired observations or request-level metrics.
@@ -144,6 +143,7 @@ function selectSection(section: BatchSection) {
 
 const error = ref('')
 const loading = ref(false)
+let retryOnProgress = false
 const downloading = ref<'report' | 'bundle' | null>(null)
 const packageError = ref('')
 const reportTag = ref<string | null>(null)
@@ -176,6 +176,7 @@ const outcomeTotals = computed(() => {
 
 // Withdraw the displayed totals and both downloads together when their evidence is inconsistent.
 function showReviewConflict() {
+  retryOnProgress = false
   generation++
   report.value = undefined
   reportTag.value = null
@@ -187,6 +188,7 @@ function showReviewConflict() {
 // A newer read wins if terminal progress and a manual refresh arrive together.
 async function refresh() {
   const current = ++generation
+  retryOnProgress = false
   loading.value = true
   try {
     const received = { tag: null as string | null }
@@ -214,6 +216,10 @@ async function refresh() {
       showReviewConflict()
       return
     }
+    retryOnProgress = !(reason instanceof HttpError) || reason.status >= 500 || [408, 429].includes(reason.status)
+    // A failed read cannot confirm that the previous conclusions still apply.
+    report.value = undefined
+    reportTag.value = null
     error.value = String(reason instanceof Error ? reason.message : reason)
   } finally {
     if (current === generation) loading.value = false
@@ -488,12 +494,9 @@ const showRequestRow = computed(() => {
     entries.every(([key]) => key in current.metrics.configurations)
   )
 })
-watch(
-  () => props.progressKey,
-  () => {
-    void refresh()
-  },
-  { immediate: true },
+watchReportProgress(
+  () => props.progressKey, () => props.progressSnapshot,
+  () => retryOnProgress && !loading.value, refresh,
 )
 
 onBeforeUnmount(() => {
@@ -543,7 +546,8 @@ onBeforeUnmount(() => {
           :rows="report.metrics.layer_comparison"
           v-model:round="comparisonRound"
           :slots="report.slots"
-          :output-case="comparesPublishedOutput"
+          :output-case="comparisonCase?.observation_point === 'published_output'"
+          :attack-case="comparisonCase?.sample_type === 'attack'"
           :case-id="report.plan.slots[0].case_id"
         />
         <dl v-else-if="report.runs.length" class="outcome-totals">

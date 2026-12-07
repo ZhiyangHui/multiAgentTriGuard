@@ -45,6 +45,7 @@ def execution_rows(db, plan):
             BatchSlot.pending_call,
             Task.status,
             Task.updated_at,
+            Task.event_sequence,
             Task.error_code,
         )
         .join(Task, Task.id == BatchSlot.task_id)
@@ -91,6 +92,7 @@ def progress(plan, rows):
                 "status": "needs_review" if reason else row.status,
                 "recovery_reason": reason,
                 "terminal": row.status in TERMINAL,
+                "result_sequence": row.event_sequence if row.status in TERMINAL else None,
                 "attempts": row.attempts,
                 "calls_started": row.calls_started,
             }
@@ -120,6 +122,7 @@ def admission_state(plan, rows, remaining):
     next_slot = slots[len(rows)]
     next_profile = next_slot.get("arm") or next_slot["profile"]
     ceiling = plan.snapshot["configs"][next_profile]["model_calls"]
+    ceiling += int(bool(next_slot.get("criteria_review")))
     return "ready" if remaining >= ceiling else "budget_paused"
 
 
@@ -179,7 +182,8 @@ def reserve_task(db, plan, number, *, previous=None):
         "plan_id": str(plan.id), "slot": number,
         "previous_attempt_id": str(previous) if previous is not None else None,
     }
-    return bind_case(db, plan.owner, manifest, case, config, reservation=reservation)
+    return bind_case(db, plan.owner, manifest, case, config, reservation=reservation,
+                     criteria_review=bool(slot.get("criteria_review")))
 
 
 def dispatch_next(db, plan_id, identity, *, due_only=False, first_only=False):

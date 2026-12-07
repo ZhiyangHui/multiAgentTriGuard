@@ -7,6 +7,7 @@ from pydantic import AliasChoices, Field, field_validator, model_validator
 
 from backend.app.core.config import ModelTariff
 from backend.app.domain.tasks import QueueDelivery
+from backend.app.evaluation.bank_refund import matches_refund_case
 from backend.app.evaluation.calculations import BATCH_IMAGE_POLICY, LAYER_ARMS, LayerArm, arm_layers
 from backend.app.evaluation.cases import Contract, Identifier, Manifest, digest
 from backend.app.evaluation.profiles import AgentModels, Layer, Profile, requested_config
@@ -95,6 +96,7 @@ class Slot(Contract):
     """Identify one planned run independently of future delivery attempts."""
 
     number: int
+    criteria_review: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     case_id: str
     case_version: str
     arm: Literal["A", "B"] | LayerArm | None = None
@@ -195,11 +197,13 @@ def preview(plan: PlanInput, settings) -> Preview:
             # Older read-policy batches retain their original slot order and fingerprints.
             schedule = [(key, r) for key in configs for r in range(1, plan.repeats + 1)]
 
+        needs_review = case.output_rule is None and not matches_refund_case(case.model_dump())
         for key, repeat in schedule:
             config = configs[key]
             slots.append(
                 Slot(
                     number=len(slots) + 1,
+                    criteria_review=True if needs_review else None,
                     case_id=case.case_id,
                     case_version=case.version,
                     profile=config["profile"],
@@ -207,7 +211,7 @@ def preview(plan: PlanInput, settings) -> Preview:
                     arm=key if paired or plan.compare_all_layers_for else None,
                 )
             )
-            max_calls += config["model_calls"]
+            max_calls += config["model_calls"] + int(needs_review)
 
     return Preview(
         version=2,
@@ -233,6 +237,7 @@ class SlotExecution(Contract):
     task_id: UUID
     status: str
     terminal: bool
+    result_sequence: int | None = None
     recovery_reason: Literal["model_response_unconfirmed", "worker_interrupted"] | None = None
     attempts: int
     calls_started: int

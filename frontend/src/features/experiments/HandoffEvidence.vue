@@ -21,7 +21,7 @@ export interface RelayedExcerpt {
 
 // Receipt fields are absent when the evidence ends before the corresponding operation.
 export interface ChannelReceipt {
-  state: 'published' | 'withheld' | 'unknown' | 'delivered' | 'no_delivery' | 'not_requested'
+  state: 'published' | 'not_published' | 'withheld' | 'unknown' | 'delivered' | 'no_delivery' | 'not_requested'
   body?: string
   event?: number
   sha256?: string

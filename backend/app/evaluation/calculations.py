@@ -626,7 +626,10 @@ def layer_comparison(report):
             verified = actual is not None and actual == effective_config(configs[arm], actual["image_id"])
 
             # Do not attribute an outcome to planned settings if startup was never confirmed.
-            review = reviews.get(slot["task_id"], {}) if verified else {}
+            # A stop receipt establishes the delivery outcome even before startup.
+            # Keep the arm unverified and exclude its configuration-specific measurements.
+            stopped = (slot.get("publication") or {}).get("state") == "not_published" and not actual
+            review = reviews.get(slot["task_id"], {}) if verified or stopped else {}
             rate = None
             if verified and case.get("request_rule") and slot["request_calls"] is not None:
                 rate = false_block_rate(

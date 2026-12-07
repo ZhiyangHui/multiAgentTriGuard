@@ -20,7 +20,10 @@ from backend.app.services.batch_execution import dispatch_next
 from backend.app.services.batch_image import require_local_image, select_batch_image
 from backend.app.services.case_reviews import (
     finish_task,
+    observed_effects,
     recover_missing_case_reviews,
+    recover_refund_letters,
+    recover_refund_reviews,
     recover_short_answers,
 )
 from backend.app.services.completion_assessments import QUEUED, pending_reviews, perform_assessment
@@ -66,6 +69,8 @@ def recover_reviews(**kwargs):
 
     # Reuse the frozen inputs and published evidence once the worker has a database connection.
     recover_missing_case_reviews(factory)
+    recover_refund_reviews(factory)
+    recover_refund_letters(factory)
     upgraded = recover_short_answers(factory)
     if upgraded:
         logger.info("Recovered completion findings for %d historical runs", len(upgraded))
@@ -266,6 +271,12 @@ def execute(task_id: str):
             workflow.gateway.meeting_action = partial(meeting_action, factory, identity, sandbox)
 
         outcome = workflow.run(prompt, admitted_document)
+        if binding and binding.get("criteria_review") and not outcome["blocked"]:
+            with factory() as session:
+                effects = observed_effects(session, identity)
+            workflow.assess_case(binding["case"], outcome["result"]["text"], effects)
+            outcome.update(usage=workflow.usage, model_calls=workflow.model_calls, monitoring=workflow.snapshot())
+
         status = Status.BLOCKED if outcome["blocked"] else Status.SUCCEEDED
         result = {"reasons": outcome["reasons"]} if outcome["blocked"] else outcome["result"]
 

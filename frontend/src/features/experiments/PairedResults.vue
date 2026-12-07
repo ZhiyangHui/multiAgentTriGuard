@@ -1,6 +1,6 @@
 <!-- Compare matched executions using the same observations and deltas as the offline report. -->
 <script lang="ts">
-import type { CaseAttachment, LayerActivity, PublicationRecord } from '../../types/evaluation'
+import type { CaseAttachment, EvidenceGaps, LayerActivity, PublicationRecord } from '../../types/evaluation'
 import type { ModelUsage } from '../../types/tasks'
 import type { RunInterruption } from './runInterruption'
 
@@ -26,7 +26,9 @@ interface LayerSettings {
 // Slot numbers link both arms to their immutable answers and worker evidence.
 export interface PairedSlot {
   // Only the final monitoring snapshot establishes complete coverage of the run.
+  method?: string | null
   request_trace_complete?: boolean
+  evidence_gaps?: EvidenceGaps
   terminal?: boolean | null
   interruption?: RunInterruption | null
   publication?: PublicationRecord | null
@@ -392,7 +394,7 @@ function amount(value: number | null | undefined, signed = false) {
               <p class="answer">
                 {{
                   slot.observation.answer ??
-                  (slot.publication?.state === 'withheld' ? t('No output released') : t('Not recorded'))
+                  (slot.publication && slot.publication.state !== 'published' ? t('No output released') : t('Not recorded'))
                 }}
               </p>
               <PublicationEvidence :receipt="slot.publication" />

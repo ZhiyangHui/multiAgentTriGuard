@@ -67,7 +67,7 @@ class RunObservation(Contract):
 class PublicationRecord(Contract):
     """Point to the terminal event and fingerprint the exact published text when present."""
 
-    state: Literal["published", "withheld"]
+    state: Literal["published", "withheld", "not_published"]
     ref: str
     sha256: str | None = None
 

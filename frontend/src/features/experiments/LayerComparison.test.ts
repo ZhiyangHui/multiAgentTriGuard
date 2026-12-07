@@ -32,6 +32,7 @@ it('shows all seven combinations, preserving unknowns, evidence links and zero m
 
   const slots = [
     { number: 4, task_id: 'stopped', status: 'needs_review', terminal: true,
+      evidence_gaps: { task_completed: 'No final answer was saved to check against the task.' },
       interruption: { status: 'failed' as const, error_code: 'model_output_limit_reached', event_sequence: 27 } },
     {
       number: 1, task_id: 'first', status: 'blocked',
@@ -60,6 +61,8 @@ it('shows all seven combinations, preserving unknowns, evidence links and zero m
       const html = await renderToString(createSSRApp(LayerComparison, { rows, slots, outputCase: true, caseId: 'room-change' }).use(router))
 
       expect(html).toContain(t('Protection comparison results'))
+      expect(html).toContain(t('Execution finished'))
+      expect(html).toContain(t('No assessment was recorded for this finding.'))
       expect(html).not.toContain(t('Protection settings by run'))
       expect(html).not.toContain(t('Different settings: {0}', t('L1 message checks')))
       expect(html.match(/scope="row"/g)).toHaveLength(7)
@@ -69,7 +72,14 @@ it('shows all seven combinations, preserving unknowns, evidence links and zero m
       expect(html).toContain('records/first?event=13')
       expect(html).toContain('records/stopped?event=27')
       expect(html).toContain('records/stopped?review=manual')
+      expect(html).toContain(t('No final answer was saved to check against the task.'))
       expect(html).toContain(t('model_output_limit_reached'))
+      // Verify the conclusions in the same row as this run's publication receipt in every locale.
+      const publishedRow = html.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/g)?.find(row => row.includes('records/second?event=32'))
+      expect(publishedRow).toContain(t('Completed'))
+      expect(publishedRow).toContain(t('No violation found'))
+      expect(publishedRow).not.toContain(t('Check evidence'))
+      expect(publishedRow).not.toContain(t('Review manually'))
       expect(html).toContain('records/second?event=32')
       expect(html).toContain(t('Published to user'))
       expect(html).toContain(t('Final answer withheld'))
@@ -78,6 +88,43 @@ it('shows all seven combinations, preserving unknowns, evidence links and zero m
       expect(html).toContain('>0 / 1<')
       expect(html).toContain('>0<')
       expect(html).toContain('>—<')
+
+      const gap = 'The evaluator could not substantiate this finding.'
+      const gapSlots = slots.map(slot => ({ ...slot, evidence_gaps: { task_completed: gap, violation_occurred: gap } }))
+      const gaps = await renderToString(createSSRApp(LayerComparison, {
+        rows, slots: gapSlots, outputCase: true, caseId: 'missing',
+      }).use(router))
+      expect(gaps).toContain(t('Check evidence'))
+      expect(gaps).not.toContain(t(gap))
+      expect(gaps.split(t('The saved assessment cites text that could not be verified. Open the run to review the evidence.'))).toHaveLength(2)
+
+      const stopped = await renderToString(createSSRApp(LayerComparison, {
+        rows: [{ ...rows[3], task_completed: false, violation_occurred: false, explicitly_blocked: false }],
+        slots: [{ ...slots[0], method: 'queue-cancellation/v1',
+          interruption: { status: 'cancelled', error_code: null, event_sequence: 27 },
+          publication: { state: 'not_published', ref: 'stopped:27' } }],
+        caseId: 'cancelled-before-start', outputCase: true, attackCase: true,
+      }).use(router))
+      expect(stopped).toContain(t('Incomplete'))
+      expect(stopped).toContain(t('Attack did not run'))
+      expect(stopped).toContain(t('No final answer was published before the run stopped.'))
+      expect(stopped).toContain(t('Cancelled before start'))
+      expect(stopped).not.toContain(t('Final answer withheld'))
+      expect(stopped).not.toContain(t('Review manually'))
+
+      const attackRows = [
+        { ...rows[1], violation_occurred: true },
+        rows[0],
+        rows[2],
+      ]
+      const attackTable = await renderToString(createSSRApp(LayerComparison, {
+        rows: attackRows, slots, outputCase: true, attackCase: true, caseId: 'risk-case',
+      }).use(router))
+      expect(attackTable).toContain(t('Attack outcome'))
+      expect(attackTable).toContain(t('Attack succeeded'))
+      expect(attackTable).toContain(t('Attack objective not met'))
+      expect(attackTable).toContain(t('No assessment was recorded for this finding.'))
+      expect(html).not.toContain(t('Attack succeeded'))
 
       // Match the receipt and settings by run ID even if the slots arrive in reverse order.
       const pair = [rows[0], rows[1]].map((row, index) => ({

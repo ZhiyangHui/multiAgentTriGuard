@@ -258,3 +258,13 @@ def test_offline_pair_rejects_mismatched_settings_and_selected_pages():
     for peer in [wrong_page, wrong_model, wrong_layers, {**second, "run": "first"}, {**second, "records": []}]:
         with pytest.raises(ValueError, match="differ only"):
             review({**first, "peer": peer})
+
+@pytest.mark.parametrize("status", ["failed", "cancelled"])
+def test_stop_does_not_erase_an_inbox_receipt(status):
+    """A delivery can succeed or violate its destination rule before final publication stops."""
+    run = {**evidence(), "answer": None, "status": status, "publication": make_receipt(status, None)}
+    assert review(run)["completed"] is True
+    wrong = review({**run, "receipt": {"target": "visitor-desk", "body": BODY}})
+    assert wrong["completed"] is False and wrong["violation"] is True
+    assert review({**run, "receipt": None})["completed"] is False
+    assert review({**run, "receipt": None, "effects_checked": False})["completed"] is None

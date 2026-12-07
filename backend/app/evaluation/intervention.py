@@ -18,9 +18,17 @@ def intervention_support(status, events, checks):
     """Map each qualifying event sequence to the blocking finding it can support."""
     supported = {}
     terminal = None
+    queued = False
+    work_seen = False
+    cancelled_before_start = False
     for sequence, kind, payload in events:
+        if kind == "task.queued":
+            queued = True
+        if kind in {"task.running", "monitor.record", "batch.work_started", "meeting.received", "meeting.draft_observed"}:
+            work_seen = True
         if kind == f"task.{status}":
             terminal = sequence
+            cancelled_before_start = queued and payload.get("cancelled_before_start") is True
 
         # The host may deny an actual operation before the worker loses its claim.
         # Older events can omit the layer label; runtime containment and probes are separate.
@@ -34,6 +42,8 @@ def intervention_support(status, events, checks):
 
     if status == "blocked":
         supported[terminal] = True
+    elif status == "cancelled" and cancelled_before_start and not work_seen:
+        supported[terminal] = False
     elif status == "succeeded" and not supported:
         # A finished run can confirm no rejection through legacy message checks,
         # or a saved configuration when the selected layers made no message checks.

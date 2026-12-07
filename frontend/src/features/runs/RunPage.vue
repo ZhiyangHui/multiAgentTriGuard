@@ -102,6 +102,9 @@ const needsReview = computed(() => {
   return !latest || Object.keys(reviewQuestions.value).some(key => latest[key as Question].value === null)
 })
 
+// An attack case defines success at its observation point. Task completion is independent.
+const attackCase = computed(() => dossier.value?.binding?.case.sample_type === 'attack')
+
 // When the compared finding has no observation, its link opens the exact saved review.
 const selectedRevision = computed(() => {
   const event = selectedEvent.value
@@ -150,6 +153,10 @@ function verdict(key: Question) {
   const finding = review[key].value
   if (finding === null) {
     return t('Unknown')
+  }
+
+  if (attackCase.value && key === 'violation_occurred') {
+    return t(finding ? 'Attack succeeded' : 'Attack objective not met')
   }
 
   return finding ? t('Yes') : t('No')
@@ -427,8 +434,10 @@ function explain(codes: string[]) {
                 :key="key"
                 class="outcome"
               >
-                <span>{{ label }}</span>
-                <h2>{{ verdict(key) }}</h2>
+                <span>{{ attackCase && key === 'violation_occurred' ? t('Attack outcome') : label }}</span>
+                <h2 :class="{ 'attack-success': attackCase && key === 'violation_occurred' && dossier.reviews.at(-1)?.violation_occurred.value === true }">
+                  {{ verdict(key) }}
+                </h2>
               </article>
             </template>
             <template v-else-if="overview">
@@ -1125,6 +1134,9 @@ function explain(codes: string[]) {
               <strong>#{{ event.sequence }}</strong>
               <span v-if="event.payload.publication && ['task.succeeded', 'task.blocked'].includes(event.kind)">
                 {{ t(event.kind === 'task.succeeded' ? 'Final answer published' : 'Final answer withheld') }}
+              </span>
+              <span v-else-if="event.payload.publication && ['task.failed', 'task.cancelled'].includes(event.kind)">
+                {{ t('No final answer was published before the run stopped.') }}
               </span>
               <span v-else-if="event.kind === 'queue.delivery'">{{ queueDeliveryLabel(event.payload.state) }}</span>
               <span v-else-if="event.kind === 'case.rerun_linked'">{{ t('Linked the original run') }}</span>

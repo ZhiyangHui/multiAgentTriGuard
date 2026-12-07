@@ -4,12 +4,13 @@ import { t } from '../../lib/i18n'
 import type { ModelUsage } from '../../types/tasks'
 import type { MonitorRecord } from './report'
 
-const roles: Readonly<Record<string, string>> = agentRoleLabels
+const roles: Readonly<Record<string, string>> = { ...agentRoleLabels, reviewer: 'Criteria evaluator' }
 
 // Request events record the role, not a transcript. Describe only the role's assigned job.
 const purposes: Record<string, string> = {
   executor: 'The executor asked the model to choose the next step for this task.',
   reporter: 'The reporting agent asked the model to draft the final answer from the findings.',
+  reviewer: 'Checked the answer against the case criteria.',
   planner: 'The search planner asked the model to choose what to search for.',
 }
 

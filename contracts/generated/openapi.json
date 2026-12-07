@@ -3776,7 +3776,8 @@
             "type": "string",
             "enum": [
               "published",
-              "withheld"
+              "withheld",
+              "not_published"
             ],
             "title": "State"
           },
@@ -4512,6 +4513,18 @@
             "type": "integer",
             "title": "Number"
           },
+          "criteria_review": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "const": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Criteria Review"
+          },
           "case_id": {
             "type": "string",
             "title": "Case Id"
@@ -4593,6 +4606,17 @@
           "terminal": {
             "type": "boolean",
             "title": "Terminal"
+          },
+          "result_sequence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Sequence"
           },
           "recovery_reason": {
             "anyOf": [

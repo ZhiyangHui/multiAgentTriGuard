@@ -288,6 +288,7 @@ const groups = computed<ComparisonGroup[]>(() => {
     <template v-if="task.isolation_failures?.length" #overview>
       <h3>{{ t(task.status === 'cancelled' ? 'Run cancelled' : 'Run failed') }}</h3>
       <p v-if="task.error_code && !diagnosticExplainsStop(task.error_code, task.isolation_failures)">{{ t(task.error_code) }}</p>
+      <p v-if="publication === 'not_published'">{{ t('No final answer was published before the run stopped.') }}</p>
       <IsolationFailureDetails :run-id="task.id" :failures="task.isolation_failures" />
     </template>
 

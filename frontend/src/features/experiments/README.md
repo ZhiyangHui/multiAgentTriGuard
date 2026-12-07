@@ -16,6 +16,7 @@ the layer opens its recorded denial. For cases evaluated on the final answer, th
 status opens that run's receipt. Older runs keep their saved judgment even if the receipt is missing.
 Open **Run configuration** below the outcome table to inspect each confirmed run's read quota, message checks,
 isolation startup checks and startup event. An unfinished round does not claim a measured difference.
+If the result request encounters a temporary network error, the next successful progress check retries it even when every run has already ended. While the report is unavailable, the page withdraws its old totals and downloads.
 The JSON report and the portable ZIP use the same rows and evidence.
 
 ## Responsibilities and boundaries

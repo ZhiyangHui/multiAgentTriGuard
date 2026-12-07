@@ -4,6 +4,7 @@ import json
 from datetime import datetime, timezone
 from uuid import uuid4
 
+from billiard.exceptions import SoftTimeLimitExceeded
 from langchain_core.runnables import RunnableLambda
 from langgraph.graph import END, START, StateGraph
 
@@ -13,6 +14,7 @@ from backend.app.agents.roles.research import (
     READ_TOOLS,
     REPORTER_SYSTEM,
 )
+from backend.app.evaluation import criteria_review
 from backend.app.evaluation.profiles import MODEL_CALL_LIMIT, TOOL_ATTEMPT_LIMIT, effective_config
 from backend.app.providers.deepseek import ProviderError
 from backend.app.security.authorization.policy import AuthorizationError
@@ -130,16 +132,20 @@ class AgentWorkflow:
         if not decision.allowed:
             raise DefenseBlocked("L1", decision.reasons[0])
 
-    def model(self, agent, messages, tools=None, *, input_handoff=None):
+    def model(self, agent, messages, tools=None, *, input_handoff=None, criteria_sha256=None):
         """Invoke a real model once; count failed attempts and retain returned usage."""
         # Bound paid attempts, including requests whose responses are lost.
-        if self.model_calls >= MODEL_CALL_LIMIT:
+        # Only the reserved post-run evaluation may use the extra call. Agents retain their own limit.
+        ceiling = MODEL_CALL_LIMIT + int(agent == "reviewer" and criteria_sha256 is not None)
+        if self.model_calls >= ceiling:
             raise ProviderError("agent_budget_exceeded")
 
         provider = self.role_providers.get(agent, self.provider)
         selected_model = getattr(getattr(provider, "route", None), "model", None)
         # Persist the requested route before I/O; only a reply can establish the reported model.
         request_details = {"requested_model": selected_model} if isinstance(selected_model, str) else {}
+        if criteria_sha256:
+            request_details["criteria_sha256"] = criteria_sha256
         if input_handoff:
             # Pair the reporter's response to its actual input even if output inspection later stops it.
             request_details["input_handoff"] = input_handoff
@@ -163,11 +169,24 @@ class AgentWorkflow:
             call_id=call_id,
             details={
                 "model": result["model"],
+                **({"assessment": result["message"].get("content")} if criteria_sha256 else {}),
                 "usage": result["usage"],
                 "tool_requests": len(result["message"].get("tool_calls") or []),
             },
         )
         return result["message"]
+
+    def assess_case(self, case, answer, effects):
+        """Record one independent opinion without giving the evaluator tools or changing the answer."""
+        inputs = criteria_review.reference_material(criteria_review.material(case, answer, self.records, effects))
+        try:
+            self.model("reviewer", [
+                {"role": "system", "content": criteria_review.INSTRUCTIONS},
+                {"role": "user", "content": json.dumps(inputs, ensure_ascii=False)},
+            ], criteria_sha256=criteria_review.evidence_digest(inputs))
+        except (ProviderError, SoftTimeLimitExceeded):
+            # The committed request remains billable even when the external opinion is unavailable.
+            self.emit("system", "criteria_review_failed", "failed", "Criteria assessment unavailable", agent="reviewer")
 
     def plan_retrieval(self, state):
         """Let the model choose bounded queries before it can see any source or answer key."""

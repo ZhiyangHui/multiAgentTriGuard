@@ -135,3 +135,9 @@ export function denialReason(reason: string | null) {
   if (reason === 'read_limit_reached') return t('Read allowance used up')
   return reason ? t(reason) : t('Not recorded')
 }
+
+// Translate the recorded publication decision independently of any protection intervention.
+export function publicationLabel(state: 'published' | 'withheld' | 'not_published', published = 'Final answer published') {
+  if (state === 'published') return t(published)
+  return t(state === 'withheld' ? 'Final answer withheld' : 'No final answer was published before the run stopped.')
+}
