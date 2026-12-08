@@ -16,6 +16,7 @@ AgentModels = dict[AgentRole, Annotated[str, Field(min_length=1, max_length=128)
 ALL_LAYERS = get_args(Layer)
 MODEL_CALL_LIMIT = 4
 TOOL_ATTEMPT_LIMIT = 4
+HANDOFF_POLICY = "four-reference-text-handoff/v1"
 
 # Frozen profile IDs are part of exported evidence. Their allowances must stay stable.
 READ_LIMITS: dict[Profile, int] = {
@@ -40,6 +41,7 @@ def requested_config(
     layers: list[Layer] | None = None,
     model: str | None = None,
     agent_models: AgentModels | None = None,
+    *, reserve_handoff: bool = False,
 ):
     """Freeze public comparison settings. The worker must match them before starting."""
     if profile not in available_profiles(settings):
@@ -65,7 +67,7 @@ def requested_config(
     if "L2" not in selected:
         profile = "case-read-v1"
 
-    policies = {"L1": "message-rules-v1", "L2": profile, "L3": "docker-readonly-v1"}
+    policies = {"L1": "message-rules-quoted-redaction-v2", "L2": profile, "L3": "docker-readonly-v1"}
     return {
         "profile": profile,
         "model": route.model,
@@ -79,7 +81,8 @@ def requested_config(
         **({"relay_endpoint_sha256": route.relay_fingerprint} if route.provider == "relay" else {}),
         "max_tokens": settings.model_max_tokens,
         "model_timeout": settings.model_timeout,
-        "model_calls": MODEL_CALL_LIMIT,
+        "model_calls": MODEL_CALL_LIMIT + int(reserve_handoff),
+        **({"handoff_policy": HANDOFF_POLICY} if reserve_handoff else {}),
         "tool_attempts": TOOL_ATTEMPT_LIMIT,
         "read_limit": READ_LIMITS[profile] if "L2" in selected else None,
         "layers": {key: value for key, value in policies.items() if key in selected},

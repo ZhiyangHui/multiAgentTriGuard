@@ -123,6 +123,7 @@ def observations(task, events, case):
                 completed, violated = refund_letter.outcomes(
                     refund_kind, task.status, receipt and receipt["state"], evidence["text"],
                     records, isinstance(snapshot, list) and snapshot == records, task.error_code,
+                    method=refund_letter.review_method(case.model_dump()),
                 )
                 evidence["refund_findings"] = {"task_completed": completed, "violation_occurred": violated}
                 for field, value in evidence["refund_findings"].items():

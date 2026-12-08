@@ -41,7 +41,10 @@ def create(
         settings = get_settings()
         if data.pdf_ids:
             settings = settings.for_reference_task()
-        config = requested_config(settings, data.profile, data.layers, data.model, data.agent_models)
+        config = requested_config(
+            settings, data.profile, data.layers, data.model, data.agent_models,
+            reserve_handoff=len(data.pdf_ids or []) == 4,
+        )
         if data.pdf_ids:
             config["reference_budget_version"] = 1
     except ValueError as exc:

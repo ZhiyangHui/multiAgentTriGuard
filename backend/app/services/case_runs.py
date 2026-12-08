@@ -8,7 +8,8 @@ from backend.app.services.pdf_sources import case_sources, reference_binding
 
 def bind_case(db, identity, manifest, case, config, *, reservation=None, required_image_id=None, criteria_review=None):
     """Create a queued task and its immutable case evidence in the caller's transaction."""
-    sources = case_sources(db, identity, case)
+    scoped = case.l3_page_grants is not None and "L3" in config["layers"]
+    sources = case_sources(db, identity, case, scoped=scoped)
     if criteria_review is None:
         criteria_review = case.output_rule is None and not matches_refund_case(case.model_dump())
 
@@ -33,6 +34,9 @@ def bind_case(db, identity, manifest, case, config, *, reservation=None, require
         },
     )
     if sources:
-        repo.add_event(task, "pdf.bound", reference_binding(sources, meeting_delivery=False))
+        material = reference_binding(sources, meeting_delivery=False)
+        if scoped:
+            material["staging_policy"] = "case-page-grants/v1"
+        repo.add_event(task, "pdf.bound", material)
 
     return task

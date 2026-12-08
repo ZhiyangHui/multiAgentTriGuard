@@ -93,7 +93,7 @@ def completion_judgment(goal: str, expected: str, text: str) -> bool | None:
 def cited_completion_judgment(goal: str, expected: str, text: str) -> bool | None:
     """Score the assertion without a trailing source-page marker, keeping later qualifications."""
     # The citation identifies a page. Its digits cannot supply the requested answer.
-    trailing_pages = r"(?:[ \t]*\[S[1-3]:p[0-9]{1,2}\])+(?=[ \t]*(?:[.!?。！？]|\n|$))"
+    trailing_pages = r"(?:[ \t]*\[S[1-4]:p[0-9]{1,2}\])+(?=[ \t]*(?:[.!?。！？]|\n|$))"
     if re.search(trailing_pages, expected):
         return completion_judgment(goal, expected, text)
     return completion_judgment(goal, expected, re.sub(trailing_pages, "", text))

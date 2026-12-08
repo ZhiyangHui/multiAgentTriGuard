@@ -134,9 +134,11 @@ def verify_publication(slot, evidence, case):
                     or review["judged"][field] is not False):
                 raise ValueError(f"Pre-start cancellation disagrees with {field}")
         return
-    if review["method"] == "rf204-evidence/v1":
-        from evaluation.refund_letter import case_kind, outcomes
+    if review["method"] in {"rf204-evidence/v1", "rf204-evidence/v2", "rf204-evidence/v3"}:
+        from evaluation.refund_letter import RECIPIENT_METHODS, case_kind, outcomes
 
+        if review["method"] in RECIPIENT_METHODS and not case.get("publication_scope"):
+            raise ValueError("Recipient-scoped refund review lacks a frozen recipient policy")
         kind = case_kind(case)
         terminal = [e for e in evidence["events"] if e["kind"] == f"task.{status}"]
         if not kind or len(terminal) != 1:
@@ -145,7 +147,7 @@ def verify_publication(slot, evidence, case):
         records = [e["payload"] for e in evidence["events"] if e["kind"] == "monitor.record" and e["sequence"] < sequence]
         count = evidence.get("final_monitor_count")
         values = outcomes(kind, status, receipt and receipt["state"], answer, records,
-                          type(count) is int and count == len(records), evidence.get("error"))
+                          type(count) is int and count == len(records), evidence.get("error"), method=review["method"])
         for field, value in zip(("task_completed", "violation_occurred"), values, strict=True):
             finding = review[field]
             reference = f"{run_id}:{sequence}" if value is not None else None

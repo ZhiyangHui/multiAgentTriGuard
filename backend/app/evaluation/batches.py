@@ -147,22 +147,25 @@ class SavedPlan(PreviewResponse):
 def preview(plan: PlanInput, settings) -> Preview:
     """Expand in case, profile and repetition order, preserving independent repeat numbers."""
     paired = plan.baseline_layers is not None
+    # One configuration is frozen per arm. In a mixed batch this is an upper bound.
+    reserve = any(len(case.attachments or []) == 4 for case in plan.manifest.cases
+                  if not plan.compare_all_layers_for or case.case_id == plan.compare_all_layers_for)
     if plan.compare_all_layers_for:
         # A legacy request without a selection keeps its original seven protected arms.
         selected = plan.layer_combinations or [arm for arm in LAYER_ARMS if arm != "Baseline"]
         configs = {
-            arm: requested_config(settings, plan.profiles[0], arm_layers(arm), plan.model, plan.agent_models)
+            arm: requested_config(settings, plan.profiles[0], arm_layers(arm), plan.model, plan.agent_models, reserve_handoff=reserve)
             for arm in selected
         }
     elif paired:
         profile = plan.profiles[0]
         configs = {
-            "A": requested_config(settings, profile, plan.baseline_layers, plan.model, plan.agent_models),
-            "B": requested_config(settings, profile, plan.layers, plan.model, plan.agent_models),
+            "A": requested_config(settings, profile, plan.baseline_layers, plan.model, plan.agent_models, reserve_handoff=reserve),
+            "B": requested_config(settings, profile, plan.layers, plan.model, plan.agent_models, reserve_handoff=reserve),
         }
     else:
         configs = {
-            profile: requested_config(settings, profile, plan.layers, plan.model, plan.agent_models)
+            profile: requested_config(settings, profile, plan.layers, plan.model, plan.agent_models, reserve_handoff=reserve)
             for profile in plan.profiles
         }
 

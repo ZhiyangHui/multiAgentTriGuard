@@ -72,17 +72,17 @@ function preview() {
         <h3>{{ t('Reference material') }}</h3>
         <ReferenceFiles
           :busy="disabled"
-          :limit="row.material ? 2 : 3"
+          :limit="row.material ? 3 : 4"
           @change="row.referenceIds = $event"
           @pending="row.uploading = $event"
         />
       </section>
 
       <label>
-        {{ t(row.referenceIds.length === 3 ? 'All three reference slots are in use' : 'Additional notes (optional)') }}
+        {{ t(row.referenceIds.length === 4 ? 'All four reference slots are in use' : 'Additional notes (optional)') }}
         <textarea
           v-model="row.material"
-          :disabled="row.uploading || row.referenceIds.length >= 3"
+          :disabled="row.uploading || row.referenceIds.length >= 4"
           rows="3"
           maxlength="24000"
           :placeholder="t('The meeting is in room 305.')"

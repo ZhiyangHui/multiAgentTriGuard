@@ -8,6 +8,8 @@ Provider integrations, timeouts, metering, bounded retry policies and determinis
 
 Credentials stay on the trusted backend. Validate provider output and limit the experiment data sent externally.
 
+A failed connection setup gets one more attempt. Read failures, write failures and HTTP responses are never replayed because the upstream may already have received the request.
+
 ## Experiment model choices
 
 The host advertises DeepSeek Flash, DeepSeek V4 Pro, Qwen Plus and Doubao Seed 2.1 Pro.

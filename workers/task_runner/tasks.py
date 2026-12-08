@@ -10,7 +10,7 @@ from sqlalchemy import select, update
 
 from backend.app.domain.tasks import Status
 from backend.app.evaluation.calculations import BATCH_IMAGE_POLICY
-from backend.app.evaluation.profiles import requested_config
+from backend.app.evaluation.profiles import HANDOFF_POLICY, requested_config
 from backend.app.evaluation.timing import elapsed_milliseconds
 from backend.app.persistence.models.task import BatchSlot, Event, Task
 from backend.app.persistence.repositories.tasks import TaskRepository
@@ -131,6 +131,7 @@ def execute(task_id: str):
             expected = requested_config(
                 task_settings, config["profile"], list(config["layers"]), config.get("selected_model"),
                 config.get("agent_models"),
+                reserve_handoff=config.get("handoff_policy") == HANDOFF_POLICY,
             )
             if reference_budget:
                 expected["reference_budget_version"] = 1
@@ -160,7 +161,14 @@ def execute(task_id: str):
                 task_settings.classifier_model_path, task_settings.classifier_attack_label_id
             )
 
-        guard = CommunicationGuard(detector, task_settings.classifier_threshold)
+        from backend.app.security.communication.publication import PublicationScope
+
+        # Only the operator's frozen case metadata can define a recipient scope.
+        raw_scope = binding["case"].get("publication_scope") if binding else None
+        publication_scope = PublicationScope.model_validate(raw_scope) if raw_scope is not None else None
+        guard = CommunicationGuard(
+            detector, task_settings.classifier_threshold, publication_scope=publication_scope
+        )
         from backend.app.orchestration.agent_workflow import AgentWorkflow
         from backend.app.providers.catalog import resolve_model
         from backend.app.providers.deepseek import ChatCompletionProvider
@@ -209,6 +217,14 @@ def execute(task_id: str):
         retrieval = binding["case"].get("retrieval") if binding else None
         if pdf_binding:
             sources = pdf_binding["sources"]
+        grants = binding["case"].get("l3_page_grants") if binding else None
+        if grants is not None and "L3" in config["layers"]:
+            if not pdf_binding or pdf_binding.get("staging_policy") != "case-page-grants/v1":
+                raise ValueError("Missing scoped attachment binding")
+            if {s["id"]: s["page_numbers"] for s in sources} != grants:
+                raise ValueError("Scoped attachment binding differs from the frozen grant")
+            admitted_document = "\n".join(s["text"] for s in sources)
+
         passage_search = None
         if retrieval:
             from backend.app.evaluation.cases import Case

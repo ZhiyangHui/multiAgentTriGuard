@@ -34,3 +34,5 @@ An interrupted claim retains its calls and evidence. The batch can then admit
 the next affordable slot. Unstarted plans and older standalone tasks have no
 deadline. Queued standalone assessments can be recovered; a provider call
 that has already started is never automatically repeated.
+
+Frozen manifest cases may include a versioned recipient publication scope in their case hash. The task worker applies it to final replies only when L1 is enabled.

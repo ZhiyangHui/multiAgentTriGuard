@@ -11,13 +11,13 @@ const props = defineProps<{
 
 // Never pass published text to an HTML renderer. Links can only refer to a resolved local page.
 function Inline({ text, line }: { text: string; line: string }) {
-  const parts = text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`|\[S[1-3]:p\d{1,2}\])/gu)
+  const parts = text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`|\[S[1-4]:p\d{1,2}\])/gu)
   return parts.map(part => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) return h('strong', part.slice(2, -2))
     if (part.startsWith('`') && part.endsWith('`') && part.length > 2) return h('code', part.slice(1, -1))
 
     const page = props.markers.get(line + '\n' + part)
-    if (!page) return /^\[S[1-3]:p\d+\]$/.test(part) ? h('sup', { class: 'source-tag' }, part) : part
+    if (!page) return /^\[S[1-4]:p\d+\]$/.test(part) ? h('sup', { class: 'source-tag' }, part) : part
 
     const label = page.filename + ' · ' + t(page.source_format ? 'Paragraph {0}' : 'Page {0}', page.page)
     return h('sup', h('a', {

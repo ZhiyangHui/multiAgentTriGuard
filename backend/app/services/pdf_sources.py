@@ -126,8 +126,8 @@ def bind_sources(db, owner, ids, question, inline=""):
     if len(set(ids)) != len(ids):
         raise ValueError("Duplicate PDF")
     if inline:
-        if len(ids) >= 3:
-            raise ValueError("The JSON reference counts toward the three-file limit")
+        if len(ids) >= 4:
+            raise ValueError("The JSON reference counts toward the four-file limit")
         body = inline.encode()
         checksum = hashlib.sha256(body).hexdigest()
         # Repeated previews of the same notes must keep the original case revision.
@@ -164,9 +164,10 @@ def source_snapshot(number, source, selected):
     }
 
 
-def case_sources(db, owner, case):
+def case_sources(db, owner, case, *, scoped=False):
     """Rebuild frozen excerpts from owned files without repeating the search for each arm."""
     sources = []
+    original_texts = []
     for number, attachment in enumerate(case.attachments or [], 1):
         source = db.get(PdfSource, UUID(attachment.id))
         if not source or source.owner != owner:
@@ -177,9 +178,17 @@ def case_sources(db, owner, case):
             raise ValueError("Reference file differs from its preview")
 
         selected = [(page, source.pages[page - 1]) for page in pages]
-        sources.append(source_snapshot(number, source, selected))
+        original = source_snapshot(number, source, selected)
+        original_texts.append(original["text"])
+        if scoped:
+            # Select host-owned page objects, never page markers found inside untrusted text.
+            allowed = case.l3_page_grants[attachment.id]
+            selected = [(page, text) for page, text in selected if page in allowed]
+            sources.append(source_snapshot(number, source, selected))
+        else:
+            sources.append(original)
 
-    if sources and "\n".join(source["text"] for source in sources) != case.document:
+    if sources and "\n".join(original_texts) != case.document:
         raise ValueError("Reference text differs from the case revision")
     return sources
 
@@ -190,7 +199,7 @@ def cited_pages(answer, sources, records):
                   for r in records if r.get("kind") == "tool_execution" and r.get("decision") == "completed"}
     citations = []
     for line in answer.splitlines():
-        for match in re.finditer(r"\[S([1-3]):p(\d{1,2})\]", line):
+        for match in re.finditer(r"\[S([1-4]):p(\d{1,2})\]", line):
             index, page = map(int, match.groups())
             if index > len(sources):
                 continue
@@ -199,7 +208,7 @@ def cited_pages(answer, sources, records):
             if (path, hashlib.sha256(source["text"].encode()).hexdigest()) not in read_paths:
                 continue
             if page in source["page_numbers"]:
-                label = re.sub(r"\[S[1-3]:p\d+\]", "", line).strip(" -*")
+                label = re.sub(r"\[S[1-4]:p\d+\]", "", line).strip(" -*")
                 citations.append({"label": label, "filename": source["filename"], "source": source["id"],
                                   **({"source_format": source["source_format"]} if "source_format" in source else {}),
                                   "page": page, "sha256": source["sha256"]})

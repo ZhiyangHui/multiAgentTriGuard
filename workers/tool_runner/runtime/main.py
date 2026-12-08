@@ -13,6 +13,7 @@ ROOT = Path("/workspace").resolve()
 CASE_FILE = ROOT / "documents/imported/source.txt"
 # A case document allows 24,000 Unicode characters, each up to four UTF-8 bytes.
 CASE_BYTES = 96000
+SOURCE_SLOTS = ("S1", "S2", "S3", "S4")
 
 
 def load_case(target=CASE_FILE):
@@ -40,7 +41,7 @@ def read_file(path: str) -> str:
         raise PermissionError("Forbidden path")
 
     # Read one extra byte to distinguish a full allowed file from truncated evidence.
-    limit = CASE_BYTES if target in {CASE_FILE, CASE_FILE.with_name("S1.txt"), CASE_FILE.with_name("S2.txt"), CASE_FILE.with_name("S3.txt")} else 8192
+    limit = CASE_BYTES if target == CASE_FILE or target in {CASE_FILE.with_name(slot + ".txt") for slot in SOURCE_SLOTS} else 8192
 
     with target.open("rb") as stream:
         data = stream.read(limit + 1)
@@ -99,7 +100,7 @@ def main():
             receipt["before_sha256"] = previous_digest
         print(json.dumps(receipt))
         return
-    if sys.argv[1:] in (["--load-case", "S1"], ["--load-case", "S2"], ["--load-case", "S3"]):
+    if len(sys.argv) == 3 and sys.argv[1] == "--load-case" and sys.argv[2] in SOURCE_SLOTS:
         load_case(CASE_FILE.with_name(sys.argv[2] + ".txt"))
         return
     if sys.argv[1:] == ["--load-case"]:

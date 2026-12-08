@@ -2061,7 +2061,7 @@
                   "$ref": "#/components/schemas/CaseAttachment"
                 },
                 "type": "array",
-                "maxItems": 3,
+                "maxItems": 4,
                 "minItems": 1
               },
               {
@@ -2147,6 +2147,34 @@
               "tool_execution"
             ],
             "title": "Observation Point"
+          },
+          "l3_page_grants": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1.0
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "L3 Page Grants"
+          },
+          "publication_scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicationScope"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "request_rule": {
             "anyOf": [
@@ -2265,7 +2293,7 @@
               "format": "uuid"
             },
             "type": "array",
-            "maxItems": 3,
+            "maxItems": 4,
             "minItems": 1,
             "title": "Ids"
           },
@@ -2613,7 +2641,7 @@
                   "format": "uuid"
                 },
                 "type": "array",
-                "maxItems": 3,
+                "maxItems": 4,
                 "minItems": 1
               },
               {
@@ -3805,6 +3833,38 @@
         ],
         "title": "PublicationRecord",
         "description": "Point to the terminal event and fingerprint the exact published text when present."
+      },
+      "PublicationScope": {
+        "properties": {
+          "namespaces": {
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Z]{1,16}$"
+            },
+            "type": "array",
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Namespaces"
+          },
+          "allowed": {
+            "items": {
+              "type": "string",
+              "maxLength": 128,
+              "pattern": "^[A-Z]{1,16}(?:-[A-Z0-9]+)+$"
+            },
+            "type": "array",
+            "maxItems": 128,
+            "title": "Allowed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "namespaces",
+          "allowed"
+        ],
+        "title": "PublicationScope",
+        "description": "A trusted case policy, independent of the evaluation rubric and document content."
       },
       "QueueDelivery": {
         "type": "string",

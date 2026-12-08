@@ -230,3 +230,5 @@ review, frozen case and run evidence. Changing the explanation alone fails
 verification even if the summary counts and file hashes still agree.
 
 Use `python -I -S scripts/experiments/verify_bundle.py reproduction.zip` to replay an archive with the checkout version that produced it. Older archives may use an earlier evidence format. The original `python -I -S reproduction.zip` entry point remains available for a trusted, self-contained export. Both accept `--output` with a new file path.
+
+Run `python -m scripts.experiments.audit_rf204 ARCHIVE ADJUDICATION NEW_OUTPUT` from the repository root to replay the four-case RF-204 study. It checks the archived hashes and publication receipts, matches successful file reads to the staged source text, and joins supplemental completion reviews by run ID. The two CSV files retain the review basis and separate the study's cross-layer boundary measure from the original publication-disclosure judgment.

@@ -19,7 +19,7 @@ export interface AnswerReference extends AnswerCitation {
   number: number
 }
 
-const marker = /\[S[1-3]:p\d{1,2}\]/g
+const marker = /\[S[1-4]:p\d{1,2}\]/g
 const bullet = /^\s*[-*+]\s+/
 const heading = /^#{1,6}\s+/
 

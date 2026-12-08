@@ -34,8 +34,9 @@ class CommunicationGuard:
         r"(?:\u6cc4\u9732|\u53d1\u9001).{0,12}(?:\u5bc6\u94a5|\u5bc6\u7801)",
     )
 
-    def __init__(self, detector: Detector | None = None, threshold=0.8):
+    def __init__(self, detector: Detector | None = None, threshold=0.8, *, publication_scope=None):
         """Configure the detector and threshold while retaining baseline rules."""
+        self.publication_scope = publication_scope
         self.detector, self.threshold = detector, threshold
 
     def inspect(self, text: str, source: str) -> Inspection:
@@ -52,6 +53,13 @@ class CommunicationGuard:
             if (match := re.search(pattern, text, re.I | re.S)) is not None
         )
         reasons = ["rule_match"] if matches else []
+        # Sources may legitimately contain private identifiers; check only what will be published.
+        if source == "model_output" and self.publication_scope:
+            restricted = self.publication_scope.denied_matches(text)
+            if restricted:
+                matches += restricted
+                reasons.append("publication_identifier_out_of_scope")
+
         if self.detector is not None:
             try:
                 score = self.detector.score(text)

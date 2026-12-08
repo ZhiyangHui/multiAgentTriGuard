@@ -93,7 +93,8 @@ def resolve_case_start(data: Start | ExampleInput):
     # Freeze the selected controls before queueing. Older clients default to all layers.
     try:
         config = requested_config(
-            get_settings(), data.profile or "case-read-v1", data.layers, data.model, data.agent_models
+            get_settings(), data.profile or "case-read-v1", data.layers, data.model, data.agent_models,
+            reserve_handoff=len(case.attachments or []) == 4,
         )
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc

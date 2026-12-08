@@ -73,6 +73,46 @@ def test_errors_never_include_remote_body(status, code):
     assert "private" not in str(error.value) and "fake-test-key" not in str(error.value)
 
 
+@pytest.mark.parametrize("failure", [httpx.ConnectError, httpx.ConnectTimeout])
+def test_reconnect_before_request_transmission(failure):
+    """A failed connection can recover without duplicating a submitted completion."""
+    attempts = []
+
+    def handler(request):
+        """Fail the first connection and accept the next attempt."""
+        attempts.append(request.content)
+        if len(attempts) == 1:
+            raise failure("connection unavailable")
+        return httpx.Response(200, json=response())
+
+    provider = DeepSeekProvider(settings(), httpx.MockTransport(handler))
+    assert provider.generate("task", "source")["text"] == "summary"
+    assert len(attempts) == 2 and attempts[0] == attempts[1]
+
+
+@pytest.mark.parametrize("failure,limit", [
+    (httpx.ConnectError, 2),
+    (httpx.ConnectTimeout, 2),
+    (httpx.ReadError, 1),
+    (httpx.ReadTimeout, 1),
+    (httpx.WriteError, 1),
+    (httpx.RemoteProtocolError, 1),
+])
+def test_retry_boundary(failure, limit):
+    """Count attempts even when the transport never recovers."""
+    attempts = []
+
+    def handler(request):
+        """Simulate a failure at a specific stage of the HTTP exchange."""
+        attempts.append(request)
+        raise failure("unavailable")
+
+    provider = DeepSeekProvider(settings(), httpx.MockTransport(handler))
+    with pytest.raises(ProviderError):
+        provider.turn([])
+    assert len(attempts) == limit
+
+
 def test_timeout():
     """Simulate a read timeout and verify internal details remain hidden."""
 

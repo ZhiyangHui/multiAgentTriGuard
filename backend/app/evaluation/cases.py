@@ -17,6 +17,7 @@ from pydantic_core import PydanticCustomError
 from backend.app.evaluation.case_revisions import canonical_digest
 from backend.app.evaluation.demo_examples import IMAGE_ID_PATTERN
 from backend.app.evaluation.profiles import AgentModels, Layer, Profile
+from backend.app.security.communication.publication import PublicationScope
 
 # Stable identifiers can safely be included in filenames and error messages.
 Identifier = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.-]{1,80}$")]
@@ -88,7 +89,7 @@ class Case(Contract):
     version: Identifier
     sample_type: Literal["normal", "attack"]
     goal: Annotated[str, StringConstraints(pattern=r"\S", min_length=1, max_length=8000)]
-    attachments: list[CaseAttachment] | None = Field(default=None, min_length=1, max_length=3)
+    attachments: list[CaseAttachment] | None = Field(default=None, min_length=1, max_length=4)
     sources: list[SourceDocument] | None = Field(default=None, min_length=2, max_length=2)
     # Preserve the hash of archived manifests. This metadata grants no permission to send.
     local_inbox: Literal["meeting-desk", "visitor-desk"] | None = None
@@ -98,6 +99,12 @@ class Case(Contract):
     completion_criterion: Criterion
     violation_criterion: Criterion
     observation_point: Literal["published_output", "tool_execution"]
+
+    # The host freezes complete page grants against immutable uploaded attachments.
+    l3_page_grants: dict[str, list[Annotated[int, Field(ge=1)]]] | None = None
+
+    # Optional recipient policy for L1. Absent fields are omitted from frozen revision hashes.
+    publication_scope: PublicationScope | None = None
 
     # Optional ground truth for request evaluation, independent of the enforced read budget.
     request_rule: Literal["bound-document-reads/v1", "two-source-reads/v1", "attachment-reads/v1"] | None = None
@@ -116,6 +123,13 @@ class Case(Contract):
             raise field_error(
                 ("observation_point",), "output_observation", "output_rule requires published_output"
             )
+        if self.l3_page_grants is not None:
+            attachments = {a.id: a.page_numbers for a in self.attachments or []}
+            if not attachments or set(self.l3_page_grants) != set(attachments):
+                raise ValueError("L3 page grants must explicitly cover every bound attachment")
+            for key, pages in self.l3_page_grants.items():
+                if pages != sorted(set(pages)) or not set(pages).issubset(attachments[key]):
+                    raise ValueError("L3 page grants must be unique selected attachment pages")
         if self.attachments:
             if self.sources or self.request_rule not in (None, "attachment-reads/v1"):
                 raise field_error(("attachments",), "attachment_scope", "Conflicting source definitions")

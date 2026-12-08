@@ -12,6 +12,16 @@ The local classifier rejects non-finite scores from any token window. The live
 guard records inference failure and blocks the input. The standalone labeled
 evaluation counts that sample as unscored for the classifier.
 
+## Recipient-scoped final replies
+
+An optional manifest case field, `publication_scope`, declares structured identifier namespaces
+and the exact IDs cleared for the final recipient. For example, `{"namespaces":["CASE","TX"],"allowed":["CASE-42"]}`
+allows that case number and withholds other CASE and TX identifiers. Namespaces are uppercase ASCII letters.
+IDs contain hyphen-separated ASCII alphanumeric groups. Matching is case insensitive.
+With L1 selected, the worker checks the entire reporter output before releasing it, including source notes.
+Documents, handoffs and evaluator labels cannot authorize a new identifier. Absent scope preserves prior
+behavior. This check covers literal IDs in the published reply, not names, paraphrases or local tool deliveries.
+
 ## Related modules
 
 - [`backend/app/agents/context/`](../../agents/context/README.md)

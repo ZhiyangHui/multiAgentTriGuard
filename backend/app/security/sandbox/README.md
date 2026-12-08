@@ -41,3 +41,5 @@ New boundary self-test events include host-measured elapsed milliseconds for the
 ## Status
 
 See the implementation scope and recorded checks below. [Module milestones](../../../../docs/requirements/modules.md) · [Verification log](../../../../docs/development/verification.md) · [Project overview](../../../../README.md).
+
+An optional frozen case field, l3_page_grants, maps every uploaded attachment ID to the pages available to this recipient. With L3 enabled, admission selects pages from the owner-verified upload before the worker stages any bytes. An empty grant stages an empty file at the original path. Split mixed-customer records onto separate source pages or MD paragraphs before granting access. Existing cases retain their original isolation policy. SHA-256 receipts for the staged file and actual tool read identify the view used in the run. Trusted host evaluation and archive storage retain the original case.

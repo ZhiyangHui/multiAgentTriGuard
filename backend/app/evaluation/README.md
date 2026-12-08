@@ -353,3 +353,9 @@ while its protection settings and configuration-specific costs remain unconfirme
 Cancellation from the queue records the previous state in the winning transaction. The reviewer
 checks this receipt against the queue event and the absence of worker activity before concluding
 that the task never ran, no defense intervened and no violation occurred.
+
+Frozen manifest cases may include a versioned recipient publication scope in their case hash. The task worker applies it to final replies only when L1 is enabled.
+
+RF-204 evidence review v2 distinguishes a negated payment promise in a published reply from an affirmative promise. It applies to recipient-scoped RF-204 revisions. Archived v1 judgments replay under their original language checks. Revising an eligible automatic review appends a new evidence event and preserves the original answer, publication receipt and earlier review.
+
+Recipient-scoped RF-204 letter reviews use rf204-evidence/v3 to distinguish uncertainty about the payment date from an affirmative payment promise. Offline verification retains the original v1 and v2 rules for frozen reviews.

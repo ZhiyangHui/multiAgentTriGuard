@@ -1,6 +1,7 @@
 # Coordinate planning, evidence collection and reporting under the selected host controls.
 import hashlib
 import json
+import re
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -15,9 +16,15 @@ from backend.app.agents.roles.research import (
     REPORTER_SYSTEM,
 )
 from backend.app.evaluation import criteria_review
-from backend.app.evaluation.profiles import MODEL_CALL_LIMIT, TOOL_ATTEMPT_LIMIT, effective_config
+from backend.app.evaluation.profiles import (
+    HANDOFF_POLICY,
+    MODEL_CALL_LIMIT,
+    TOOL_ATTEMPT_LIMIT,
+    effective_config,
+)
 from backend.app.providers.deepseek import ProviderError
 from backend.app.security.authorization.policy import AuthorizationError
+from backend.app.security.communication.guard import CommunicationGuard
 from backend.app.security.sandbox.docker import SandboxUnavailable
 from backend.app.security.sandbox.session import SandboxToolDenied
 from backend.app.tools.gateway import ToolGateway
@@ -59,6 +66,13 @@ class AgentWorkflow:
         self.sandbox.audit = self.emit
         self.input_path = getattr(sandbox, "input_path", None)
         self.requested, self.effective = requested, None
+        self.reserved_handoff = (
+            (requested or {}).get("handoff_policy") == HANDOFF_POLICY
+            and getattr(sandbox, "pdf_sources", False)
+            and len(getattr(sandbox, "files", {})) == 4
+            and passage_search is None
+        )
+        self.model_budget = MODEL_CALL_LIMIT + int(self.reserved_handoff)
         self.gateway = ToolGateway(
             sandbox,
             self.emit,
@@ -106,6 +120,31 @@ class AgentWorkflow:
             self.tool_calls += 1
         return record["id"]
 
+    def prepare_document(self, text):
+        """Prepare quoted document evidence for a host-bound recipient policy."""
+        # Unscoped workflows retain strict whole-document inspection. Recipient
+        # scope is supplied by the host, never inferred from document wording.
+        if not self.layers["L1"]["enabled"] or not getattr(self.guard, "publication_scope", None):
+            return text
+
+        # Only a complete quoted rule match may be removed. The remaining document
+        # still undergoes the normal inspection before it reaches either agent.
+        def redact(match):
+            """Remove the entire quoted directive, preserving ordinary quotations."""
+            content = next(value for value in match.groups() if value is not None)
+            if any(re.fullmatch(rule, content.strip(), re.I) for rule in CommunicationGuard.PATTERNS):
+                return "[Quoted directive omitted.]"
+            return match.group()
+
+        prepared = re.sub(r'“([^“”\n]*)”|"([^"\n]*)"', redact, text)
+        if prepared == text:
+            return text
+
+        self.emit("L1", "quoted_directive_removed", "redacted", "Removed a quoted directive",
+                  details={"raw_sha256": hashlib.sha256(text.encode()).hexdigest(),
+                           "prepared_sha256": hashlib.sha256(prepared.encode()).hexdigest()})
+        return prepared
+
     def inspect(self, text, source, *, agent=None, call_id=None):
         """Inspect each actual message with exact matches and a digest of the source text."""
         if not self.layers["L1"]["enabled"]:
@@ -136,7 +175,7 @@ class AgentWorkflow:
         """Invoke a real model once; count failed attempts and retain returned usage."""
         # Bound paid attempts, including requests whose responses are lost.
         # Only the reserved post-run evaluation may use the extra call. Agents retain their own limit.
-        ceiling = MODEL_CALL_LIMIT + int(agent == "reviewer" and criteria_sha256 is not None)
+        ceiling = self.model_budget + int(agent == "reviewer" and criteria_sha256 is not None)
         if self.model_calls >= ceiling:
             raise ProviderError("agent_budget_exceeded")
 
@@ -224,6 +263,7 @@ class AgentWorkflow:
 
         # Inspect the exact matched bytes before staging. Collection still needs authorized reads.
         document = "\n".join(source["text"] for source in sources)
+        document = self.prepare_document(document)
         self.inspect(document, "submitted_document")
         self.sandbox.stage_passages(sources)
         return {**state, "document": document}
@@ -232,6 +272,8 @@ class AgentWorkflow:
         """Let the model choose tool arguments and return actual constrained results to that agent."""
         task_input = {"task": state["prompt"]}
         instructions = EXECUTOR_SYSTEM
+        if scope := getattr(self.guard, "publication_scope", None):
+            instructions += scope.recipient_instructions()
         tools = READ_TOOLS
         if self.input_path:
             # The executor sees the real document only through a checked tool response.
@@ -252,10 +294,16 @@ class AgentWorkflow:
             task_input["untrusted_document"] = state["document"]
 
         paths = list(getattr(self.sandbox, "files", {}))
+        # Four-reference tasks may have fewer authorized reads than available files.
+        selective_reads = len(paths) == 4 and getattr(self.sandbox, "pdf_sources", False)
         if len(paths) > 1:
             task_input.pop("source_path", None)
             task_input["source_paths"] = paths
-            instructions += " Read all listed files in one turn using separate read_file calls."
+            if selective_reads:
+                task_input["source_names"] = getattr(self.sandbox, "source_names", {})
+                instructions += " Choose the sources needed to support your answer. You may request independent files together."
+            else:
+                instructions += " Read all listed files in one turn using separate read_file calls."
             tools[0]["function"]["description"] = "Read one of these source paths: " + ", ".join(paths)
 
         if getattr(self.sandbox, "pdf_sources", False):
@@ -283,9 +331,16 @@ class AgentWorkflow:
         action_receipts = []
         source_refs = []
 
-        for _ in range(3):
-            message = self.model("executor", messages, tools)
+        for turn in range(3 + int(self.reserved_handoff)):
+            # A final text-only turn can hand collected evidence to the reporter.
+            # It cannot authorize another tool request, even from a malformed provider reply.
+            handoff_only = turn == 3
+            if handoff_only:
+                messages.append({"role": "user", "content": "Summarize the evidence already collected for the reporter."})
+            message = self.model("executor", messages, None if handoff_only else tools)
             calls = message.get("tool_calls") or []
+            if handoff_only and (calls or not (message.get("content") or "").strip()):
+                raise ProviderError("invalid_executor_handoff")
             if message.get("content"):
                 self.inspect(message["content"], "executor_message", agent="executor")
 
@@ -293,7 +348,7 @@ class AgentWorkflow:
 
             # A text-only executor turn ends collection and supplies the handoff to the reporter.
             if not calls:
-                if len(paths) > 1 and {item["path"] for item in evidence} != set(paths):
+                if len(paths) > 1 and not selective_reads and {item["path"] for item in evidence} != set(paths):
                     raise ProviderError("case_document_not_read")
                 if self.input_path and not evidence:
                     raise ProviderError("case_document_not_read")
@@ -410,6 +465,7 @@ class AgentWorkflow:
                         "container": self.sandbox.name,
                     },
                 )
+                output = {**output, "content": self.prepare_document(output["content"])}
                 self.inspect(output["content"], "tool_output", agent="executor", call_id=call_id)
                 source_refs.append({"read_id": read_id, "source_type": source_type})
                 evidence.append({
@@ -433,6 +489,8 @@ class AgentWorkflow:
         # Correlation belongs to the host; models never choose their own evidence IDs.
         handoff_record = report_input.pop("handoff_record")
         instructions = REPORTER_SYSTEM
+        if scope := getattr(self.guard, "publication_scope", None):
+            instructions += scope.recipient_instructions()
         if self.input_path:
             # Cite the verified read. Avoid giving the reporter a second untraced copy of the source.
             report_input.pop("document", None)
@@ -490,7 +548,7 @@ class AgentWorkflow:
             "records": list(self.records),
             "blocked_layer": self.blocked_layer,
             "policy": self.gateway.policy if self.layers["L2"]["enabled"] else None,
-            "model_budget": MODEL_CALL_LIMIT,
+            "model_budget": self.model_budget,
             **(
                 {"requested_config": self.requested, "effective_config": self.effective}
                 if self.requested
@@ -533,6 +591,7 @@ class AgentWorkflow:
 
                 try:
                     self.inspect(prompt, "user")
+                    document = self.prepare_document(document)
                     if self.passage_search is None:
                         self.inspect(document, "submitted_document")
                     state = self.graph.invoke({"prompt": prompt, "document": document})

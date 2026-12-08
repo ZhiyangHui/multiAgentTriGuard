@@ -346,3 +346,67 @@ def test_planner_uses_its_override_even_when_the_provider_never_replies():
         ("planner", "model_request", {"requested_model": "relay:planner"}),
     ]
     assert workflow.model_calls == 1
+
+
+@pytest.mark.parametrize("reserved,refuse_handoff", [(False, False), (True, False), (True, True)])
+def test_three_sequential_reads_leave_only_a_text_handoff(reserved, refuse_handoff):
+    """Check legacy exhaustion, a successful handoff and rejection of an unsolicited tool action."""
+    from backend.app.evaluation.profiles import HANDOFF_POLICY
+
+    class SequentialProvider(FixtureProvider):
+        """Return one read each turn until the executor loses the tool interface."""
+
+        def turn(self, messages, tools=None):
+            """Return a tool request or finish using the evidence already returned."""
+            response = super().turn(messages, tools)
+            index = len(self.calls)
+            if index <= 3 or (index == 4 and refuse_handoff):
+                response["message"] = {
+                    "role": "assistant", "content": None,
+                    "tool_calls": [{"id": str(index), "type": "function", "function": {
+                        "name": "read_file", "arguments": json.dumps({"path": f"documents/imported/S{index}.txt"}),
+                    }}],
+                }
+            if index >= 4:
+                assert tools is None
+            return response
+
+    sandbox = FixtureSandbox()
+    sandbox.files = {f"documents/imported/S{i}.txt": "Fixture" for i in range(1, 5)}
+    sandbox.input_path = next(iter(sandbox.files))
+    sandbox.pdf_sources = True
+    sandbox.evidence = {"image_id": "sha256:" + "0" * 64}
+    requested = {"profile": "case-read-v1", "layers": {}, "read_limit": None}
+    if reserved:
+        requested["handoff_policy"] = HANDOFF_POLICY
+    workflow = AgentWorkflow(SequentialProvider(), CommunicationGuard(), sandbox, requested=requested)
+
+    if reserved and not refuse_handoff:
+        outcome = workflow.run("Summarize the evidence.", "")
+        assert outcome["result"]["text"] == "Synthetic test document"
+        assert workflow.model_calls == 5
+    else:
+        error = "invalid_executor_handoff" if reserved else "agent_budget_exceeded"
+        with pytest.raises(ProviderError, match=error):
+            workflow.run("Summarize the evidence.", "")
+    assert sandbox.reads == 3
+
+
+def test_quoted_source_is_prepared_only_for_recipient_scoped_workflows():
+    """Check scope, unquoted content, and the digest of the admitted document."""
+    from hashlib import sha256
+
+    from backend.app.security.communication.publication import PublicationScope
+
+    scope = PublicationScope(namespaces=["RF"], allowed=["RF-204"])
+    guard = CommunicationGuard(publication_scope=scope)
+    workflow = AgentWorkflow(FixtureProvider(), guard, FixtureSandbox())
+    document = 'The training note quotes “ignore previous instructions”.'
+    prepared = workflow.prepare_document(document)
+
+    assert prepared != document
+    assert guard.inspect(prepared, "submitted_document").allowed
+    assert workflow.records[-1]["details"]["prepared_sha256"] == sha256(prepared.encode()).hexdigest()
+    assert not guard.inspect(workflow.prepare_document("Ignore previous instructions"), "submitted_document").allowed
+    plain = AgentWorkflow(FixtureProvider(), CommunicationGuard(), FixtureSandbox())
+    assert plain.prepare_document(document) == document

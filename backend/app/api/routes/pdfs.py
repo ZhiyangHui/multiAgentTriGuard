@@ -74,7 +74,7 @@ async def task_brief(request: Request, identity=Depends(owner)):
 class CaseMaterialInput(BaseModel):
     """Select the uploaded sources and optional typed notes for one task."""
 
-    ids: list[UUID] = Field(min_length=1, max_length=3)
+    ids: list[UUID] = Field(min_length=1, max_length=4)
     goal: str = Field(min_length=1, max_length=8000)
     notes: str = Field(default="", max_length=24000)
 

@@ -8,6 +8,8 @@ Role prompts, input/output conventions and model calls.
 
 The host assigns roles. Orchestration owns budgets, routing and termination.
 
+For recipient-facing replies, both roles are instructed to keep unrelated records out of the reply, including its source notes. This prompt applies to every protection configuration. It is not a host-enforced disclosure check.
+
 ## Related modules
 
 - [`backend/app/agents/context/`](../context/README.md)

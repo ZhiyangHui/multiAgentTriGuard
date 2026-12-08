@@ -270,8 +270,8 @@ const unavailable = computed(() => {
 })
 // An invalid read count blocks launching, but leaves the L2 controls available for correction.
 const runUnavailable = computed(() => {
-  if (props.mode === 'single' && props.entry === 'write' && definition.value?.document && referenceIds.value.length > 2) {
-    return t('The JSON reference counts toward the three-file limit')
+  if (props.mode === 'single' && props.entry === 'write' && definition.value?.document && referenceIds.value.length > 3) {
+    return t('The JSON reference counts toward the four-file limit')
   }
   return unavailable.value || readError.value
 })
@@ -597,7 +597,7 @@ onActivated(loadCapabilities)
       </details>
       <ReferenceFiles
         :busy="busy"
-        :limit="definition?.document ? 2 : 3"
+        :limit="definition?.document ? 3 : 4"
         @change="setReferences"
         @pending="uploading = $event"
       />

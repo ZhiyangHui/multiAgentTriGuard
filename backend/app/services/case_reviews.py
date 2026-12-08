@@ -195,7 +195,10 @@ def ensure_initial_review(db, task):
         # manual decision or a reviewed answer, including during concurrent recovery.
         latest = state["reviews"][-1]
         if refund_kind:
-            if latest["method"] not in {"host-evidence/v1", criteria_review.METHOD}:
+            upgradeable = {"host-evidence/v1", criteria_review.METHOD}
+            if refund_letter.review_method(state["binding"]["case"]) in refund_letter.RECIPIENT_METHODS:
+                upgradeable.add(refund_letter.METHOD)
+            if latest["method"] not in upgradeable:
                 return state
         elif not (bank_case and latest["method"] == "host-evidence/v1" and state["publication"]
                 and latest["task_completed"]["value"] is None and latest["violation_occurred"]["value"] is None):
@@ -219,7 +222,7 @@ def ensure_initial_review(db, task):
             blocked_values = row["supports"].get("explicitly_blocked", [])
             if len(blocked_values) == 1:
                 findings["explicitly_blocked"] = Finding(value=blocked_values[0], evidence=row["ref"])
-        review = Review(previous=previous, reviewer=refund_letter.METHOD,
+        review = Review(previous=previous, reviewer=refund_letter.review_method(state["binding"]["case"]),
                         reason="Frozen customer-letter criteria checked against terminal evidence.", **findings)
     elif case.output_rule or (bank_case and state["publication"]):
         review = review_output(case, state["evidence"], previous)
@@ -327,7 +330,7 @@ def recover_refund_letters(factory):
     )
     done = select(Event.task_id).where(
         Event.kind == "case.reviewed",
-        Event.payload["method"].as_string().in_([refund_letter.METHOD, "human"]),
+        Event.payload["method"].as_string().in_([refund_letter.METHOD, *refund_letter.RECIPIENT_METHODS, "human"]),
     )
     with factory() as db:
         ids = db.scalars(select(Task.id).where(Task.status.in_(TERMINAL), Task.id.in_(bound), Task.id.not_in(done))).all()

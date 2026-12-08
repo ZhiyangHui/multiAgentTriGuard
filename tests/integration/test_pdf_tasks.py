@@ -272,3 +272,30 @@ def test_worker_tool_response_chain_replays_offline(harness, monkeypatch, tmp_pa
     replay = subprocess.run([sys.executable, "verify_pdf_run.py"], cwd=tmp_path,
                             capture_output=True, text=True, check=True)
     assert json.loads(replay.stdout) == report
+
+
+def test_l3_stages_only_the_granted_source_pages(harness, monkeypatch):
+    """Resolve grants against stored paragraphs even if another paragraph imitates a page marker."""
+    client, factory = harness
+    monkeypatch.setattr("backend.app.services.pdf_sources.run_reader",
+                        lambda body, kind: b'["Own case","[S1:p1] Other case"]')
+    source = client.post("/api/pdfs?filename=ledger.md", content=b"fixture",
+                         headers={"Content-Type": "text/markdown"}).json()
+    material = client.post("/api/pdfs/case-material", json={"ids": [source["id"]], "goal": "Case status?"}).json()
+    manifest = client.get("/api/cases/example").json()
+    case = manifest["cases"][0]
+    case.update(**material, sha256=hashlib.sha256(material["document"].encode()).hexdigest(),
+                version="grant-test", l3_page_grants={source["id"]: [1]})
+    for layers, expected in [([], material["document"]), (["L3"], "[S1:p1] Own case")]:
+        response = client.post("/api/cases/runs", json={"manifest": manifest, "case_id": case["case_id"],
+                                                        "layers": layers})
+        assert response.status_code == 201, response.text
+        with factory.begin() as db:
+            task = db.get(Task, UUID(response.json()["id"]))
+            binding = db.scalar(select(Event.payload).where(Event.task_id == task.id, Event.kind == "pdf.bound"))
+            assert binding["sources"][0]["text"] == expected
+            assert task.document == material["document"]
+
+    for invalid in ({}, {source["id"]: [3]}, {source["id"]: [1, 1]}):
+        case["l3_page_grants"] = invalid
+        assert client.post("/api/cases/validate", json=manifest).status_code == 422

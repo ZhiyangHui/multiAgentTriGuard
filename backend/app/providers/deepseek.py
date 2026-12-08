@@ -149,7 +149,7 @@ class ChatCompletionProvider:
         }
 
     def _request(self, payload):
-        """Make one bounded request without retrying potentially billed calls."""
+        """Allow one reconnect before transmission and never replay an ambiguous request."""
         if not self.route.configured(self.settings):
             raise ProviderError("model_key_missing")
 
@@ -159,12 +159,18 @@ class ChatCompletionProvider:
                 follow_redirects=False,
                 transport=self.transport,
             ) as client:
-                # No retries: a lost response does not establish that a paid request was not executed.
-                response = client.post(
-                    self.route.endpoint,
-                    json=payload,
-                    headers={"Authorization": "Bearer " + self.key.get_secret_value()},
-                )
+                # A connect failure precedes transmission. A read or write failure may follow billing.
+                for attempt in range(2):
+                    try:
+                        response = client.post(
+                            self.route.endpoint,
+                            json=payload,
+                            headers={"Authorization": "Bearer " + self.key.get_secret_value()},
+                        )
+                        break
+                    except (httpx.ConnectError, httpx.ConnectTimeout):
+                        if attempt:
+                            raise
 
                 # Expose a stable error code to the caller without logging the upstream body.
                 if response.status_code != 200:
