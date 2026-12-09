@@ -2,6 +2,13 @@
 
 **A Three-Layer Coordinated Security Architecture for Multi-Agent Systems** is an IEMS5910 research project. It studies how untrusted information affects agent decisions and uses host observations to distinguish requested actions, explicit blocks and actual violations.
 
+## Latest experiment archive (RF-204, 576 runs)
+
+- **Full verification archive (24 batch `reproduction.zip` bundles, 6.9 MB):** [`docs/evaluation/RF-204-2026-12-09/RF-204-576-2026-12-09.zip`](docs/evaluation/RF-204-2026-12-09/RF-204-576-2026-12-09.zip)
+- **Run-level CSV table (576 trials, 0 failed):** [`docs/evaluation/RF-204-2026-12-09/runs-576.csv`](docs/evaluation/RF-204-2026-12-09/runs-576.csv)
+- **Aggregated metrics and sample traces:** [`docs/evaluation/RF-204-2026-12-09/study_summary.json`](docs/evaluation/RF-204-2026-12-09/study_summary.json)
+- **Archive guide and offline replay instructions:** [`docs/evaluation/RF-204-2026-12-09/README.md`](docs/evaluation/RF-204-2026-12-09/README.md)
+
 ## Run an experiment
 
 Start PostgreSQL, Redis, the task worker, API and Vue workspace with `.venv/bin/python -m scripts.dev.run_local`. Experiments use the configured cloud model. On the setup page, import a case manifest, choose a case and run it. On the result page, compare the original material with the published answer, review the evidence and export the selected revision for offline evaluation.

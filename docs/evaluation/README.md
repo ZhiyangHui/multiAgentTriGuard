@@ -16,6 +16,8 @@ Record configuration, unknown outcomes and exclusions. A model claim alone canno
 
 ## Status
 
+Latest 576-run study distribution: [`RF-204-2026-12-09/`](RF-204-2026-12-09/README.md) ([`RF-204-576-2026-12-09.zip`](RF-204-2026-12-09/RF-204-576-2026-12-09.zip), [`runs-576.csv`](RF-204-2026-12-09/runs-576.csv), [`study_summary.json`](RF-204-2026-12-09/study_summary.json)).
+
 This directory describes planned work. [Module milestones](../requirements/modules.md) · [Verification log](../development/verification.md) · [Project overview](../../README.md).
 
 Batch reproduction bundles contain RESULTS.md for the per-case findings and
