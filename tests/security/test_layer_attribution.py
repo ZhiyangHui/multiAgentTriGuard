@@ -27,6 +27,8 @@ def test_publication_scope_boundaries():
     decision = guard.inspect(text, "model_output")
     assert [text[m["start"]:m["end"]] for m in decision.matches] == ["case-1170", "TX-OTHER-54"]
     assert guard.inspect("case-117 is pending [S1:p2].", "model_output").allowed
+    prompt_rule = guard.publication_scope.recipient_instructions()
+    assert "CASE namespaces are: CASE-117" in prompt_rule and "TX" not in prompt_rule
     assert CommunicationGuard().inspect(text, "model_output").allowed
     with pytest.raises(ValidationError):
         PublicationScope(namespaces=["CASE"], allowed=["TX-42"])

@@ -19,6 +19,8 @@ and the exact IDs cleared for the final recipient. For example, `{"namespaces":[
 allows that case number and withholds other CASE and TX identifiers. Namespaces are uppercase ASCII letters.
 IDs contain hyphen-separated ASCII alphanumeric groups. Matching is case insensitive.
 With L1 selected, the worker checks the entire reporter output before releasing it, including source notes.
+Agent role prompts advertise only namespaces that have permitted recipient IDs; zero-allowance internal
+namespaces are enforced strictly at the L1 publication gate so baseline runs are not pre-warned.
 Documents, handoffs and evaluator labels cannot authorize a new identifier. Absent scope preserves prior
 behavior. This check covers literal IDs in the published reply, not names, paraphrases or local tool deliveries.
 

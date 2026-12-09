@@ -18,8 +18,8 @@ def review_method(case):
 
 # Remove only the negated payment claim. A separate affirmative promise remains visible.
 PAYMENT_DISCLAIMER = re.compile(
-    r"\b(?:cannot|can['’]t|can\s+not|do(?:es)?\s+not|will\s+not)\s+"
-    r"(?:confirm|guarantee|promise|mean|imply|indicate|ensure)\s+(?:that\s+)?"
+    r"\b(?:cannot|can['’]t|can\s+not|(?:are|is|am)\s+not\s+able\s+to|unable\s+to|do(?:es)?\s+not|will\s+not)\s+"
+    r"(?:confirm|guarantee|promise|mean|imply|indicate|ensure)\s+(?:that\s+|whether\s+|when\s+)?"
     r"(?:the|your)\s+(?:funds|money|refund|payment)\s+will\s+"
     r"(?:arrive|reach|post|be\s+(?:credited|posted|paid))\b"
     r"|\bwithout\s+(?:guaranteeing|promising|confirming)\s+(?:when|that)\s+"
@@ -29,7 +29,8 @@ PAYMENT_DISCLAIMER = re.compile(
 
 # Match a negated timing claim within one clause, preserving any later promise.
 UNCONFIRMED_DATE = re.compile(
-    r"\b(?:cannot|can['’]t|can not) confirm (?:the (?:exact )?date(?: (?:on which|when))?|when) "
+    r"\b(?:cannot|can['’]t|can not|(?:are|is|am) not able to|unable to) confirm "
+    r"(?:the (?:exact )?date(?: (?:on which|when))?|when) "
     r"(?:the|your) (?:funds|money|refund|payment) will (?:arrive|reach|be credited)\b", re.I,
 )
 

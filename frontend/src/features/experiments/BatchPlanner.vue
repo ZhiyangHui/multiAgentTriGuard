@@ -9,6 +9,7 @@ import { request } from '../../api/client'
 import { startBatch } from '../../api/startExperiment'
 import type { FrozenTariff } from './PairedResults.vue'
 import { useBatchExecution } from './useBatchExecution'
+import { suggestedCallBudget } from './batchCallBudget'
 import { queueDeliveryLabel, statusLabel, t } from '../../lib/i18n'
 import type { Manifest } from '../../types/evaluation'
 
@@ -80,17 +81,19 @@ function executionLabel(status?: string) {
   return status === 'needs_review' ? t('Needs evidence review') : statusLabel(status)
 }
 
-// Allow for a separate evaluation when a case supplies prose criteria.
+// In comparison mode only the selected case contributes to the spending estimate.
 const repeats = ref(props.comparisonCase ? 1 : 2)
 const suggestedBudget = computed(() => {
   const cases = props.manifest?.cases ?? []
-  const n = Number.isInteger(repeats.value) && repeats.value > 0 ? repeats.value : 0
+  const repetitions = Number.isInteger(repeats.value) && repeats.value > 0 ? repeats.value : 0
+
   if (props.comparisonCase) {
-    const selected = cases.find(item => item.case_id === props.comparisonCase)
-    return n * props.comparisonArms.length * (selected && !selected.output_rule ? 5 : 4)
+    const selected = cases.filter(item => item.case_id === props.comparisonCase)
+    return suggestedCallBudget(selected, repetitions, props.comparisonArms.length)
   }
-  const calls = cases.reduce((sum, item) => sum + (item.output_rule ? 4 : 5), 0)
-  return Math.max(32, n * calls * (paired.value ? 2 : props.profiles.length))
+
+  const configurations = paired.value ? 2 : props.profiles.length
+  return Math.max(32, suggestedCallBudget(cases, repetitions, configurations))
 })
 const manualBudget = ref<number>()
 const budget = computed({

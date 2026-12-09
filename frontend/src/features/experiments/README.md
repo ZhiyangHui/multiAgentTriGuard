@@ -19,6 +19,12 @@ isolation startup checks and startup event. An unfinished round does not claim a
 If the result request encounters a temporary network error, the next successful progress check retries it even when every run has already ended. While the report is unavailable, the page withdraws its old totals and downloads.
 The JSON report and the portable ZIP use the same rows and evidence.
 
+For an RF-204 comparison with eight configurations and three repetitions, the
+form suggests 144 model calls for the four-attachment quota case and 120 for
+each of the other three cases. The extra call in each quota run allows the
+executor to hand its findings to the reporter after three reads. An operator
+can enter a lower spending cap before previewing the batch.
+
 ## Responsibilities and boundaries
 
 Show sample sizes and unresolved outcomes. UI settings cannot disable the outer isolation boundary.

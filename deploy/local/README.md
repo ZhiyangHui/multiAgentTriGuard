@@ -8,6 +8,8 @@ Local frontend, API, task worker, PostgreSQL and Redis startup configuration.
 
 Bind development services to the intended interface. Preserve data volumes across ordinary restarts.
 
+If the host PostgreSQL port is occupied, set `TRIGUARD_POSTGRES_PORT` in the root `.env` and use the same port in `TRIGUARD_DATABASE_URL`. The default host port is 5432. The container uses port 5432 and the existing Compose volume in either configuration.
+
 ## Related modules
 
 - [`scripts/dev/`](../../scripts/dev/README.md)

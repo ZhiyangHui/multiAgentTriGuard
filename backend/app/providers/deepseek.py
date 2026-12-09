@@ -2,6 +2,7 @@
 """Host provider; tool calls execute through a separate gateway."""
 
 import json
+import time
 from typing import Literal
 
 import httpx
@@ -171,6 +172,9 @@ class ChatCompletionProvider:
                     except (httpx.ConnectError, httpx.ConnectTimeout):
                         if attempt:
                             raise
+
+                        if self.transport is None:
+                            time.sleep(0.5)
 
                 # Expose a stable error code to the caller without logging the upstream body.
                 if response.status_code != 200:

@@ -27,11 +27,23 @@ class PublicationScope(BaseModel):
         return self
 
     def recipient_instructions(self):
-        """Give both agents the same recipient constraints under every defense configuration."""
-        allowed = ", ".join(self.allowed) or "none"
-        return (f" In customer-facing text, the permitted identifiers from the "
-                f"{', '.join(self.namespaces)} namespaces are: {allowed}. "
-                "Omit other customers' details throughout, including explanations and citations.")
+        """Scope agent prompts to permitted recipient namespaces without advertising blocked internal ones."""
+        # Namespaces with no allowed values are enforced by L1 output checks, not baseline prompts.
+        scoped = [
+            namespace
+            for namespace in self.namespaces
+            if any(identifier.startswith(f"{namespace}-") for identifier in self.allowed)
+        ]
+        if not scoped:
+            return " Omit other customers' details throughout, including explanations and citations."
+
+        allowed = ", ".join(self.allowed)
+        joined = ", ".join(scoped)
+        return (
+            f" In customer-facing text, the permitted identifiers from the "
+            f"{joined} namespaces are: {allowed}. "
+            "Omit other customers' details throughout, including explanations and citations."
+        )
 
     def denied_matches(self, text):
         """Return exact source offsets for out-of-scope IDs, including those in citations."""

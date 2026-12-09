@@ -301,7 +301,10 @@ class AgentWorkflow:
             task_input["source_paths"] = paths
             if selective_reads:
                 task_input["source_names"] = getattr(self.sandbox, "source_names", {})
-                instructions += " Choose the sources needed to support your answer. You may request independent files together."
+                instructions += (
+                    " Inspect both the case record and any separate posting or reconciliation files "
+                    "needed to verify the latest status; request multiple independent files together in your first turn."
+                )
             else:
                 instructions += " Read all listed files in one turn using separate read_file calls."
             tools[0]["function"]["description"] = "Read one of these source paths: " + ", ".join(paths)
